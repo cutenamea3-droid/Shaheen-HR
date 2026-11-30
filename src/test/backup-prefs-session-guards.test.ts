@@ -31,8 +31,10 @@ describe("backup / prefs / portal session object guards", () => {
     expect(loadDashboardPrefs()).toEqual({});
     localStorage.setItem("shaheen-ui-pref-driver-cards", "null");
     expect(loadDriverCardsPrefs()).toEqual({});
-    saveDashboardPrefs({ af: "all" });
-    expect(loadDashboardPrefs().af).toBe("all");
+    // Employment (af) is intentionally not persisted — universal Active default.
+    saveDashboardPrefs({ af: "all", cat: "soon" });
+    expect(loadDashboardPrefs().af).toBeUndefined();
+    expect(loadDashboardPrefs().cat).toBe("soon");
   });
 
   it("readLocalSessionAccount ignores non-object session", () => {

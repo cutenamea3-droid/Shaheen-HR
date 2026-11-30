@@ -54,7 +54,8 @@ export function DailySummary({
       return;
     }
     if (id === "tempNotes") {
-      saveDriverCardsPrefs({ tempNotesOnly: true, listScope: "company", exp: "all", statusFilter: "all" });
+      // Employment stays in-session (temp notes widens to All on Driver Cards); do not persist it.
+      saveDriverCardsPrefs({ tempNotesOnly: true, listScope: "company", exp: "all" });
       void navigate({ to: "/drivers", search: { tempNotes: "1", scope: "company" } });
       return;
     }

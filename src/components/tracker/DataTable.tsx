@@ -33,7 +33,15 @@ import { TempNotesBadge } from "./TempNotesBadge";
 import { DensityToggle } from "./DensityToggle";
 import { FilterGroup, FilterRack } from "./FilterRack";
 import { useDensity } from "@/lib/density";
-import { loadDataTablePrefs, saveDataTablePrefs } from "@/lib/uiprefs";
+import {
+  defaultAlertsOnly,
+  defaultDataTableEmployment,
+} from "@/lib/compliance-default-filters";
+import {
+  loadDataTablePrefs,
+  resetComplianceDefaultFilterStorage,
+  saveDataTablePrefs,
+} from "@/lib/uiprefs";
 import { useWorkMode } from "@/lib/workmode";
 import { useViewMode } from "@/lib/viewmode";
 import { setResizeLock, useResizeLock } from "@/lib/resizelock";
@@ -45,9 +53,6 @@ const asText = (v: unknown) => (v == null ? "" : typeof v === "string" ? v : Str
 type Filter = "all" | "active" | "inactive";
 /** The six main sections that must list the same drivers line by line. */
 const CORE = ["dmv", "medical", "queries", "ssccdl", "docs", "info"];
-
-/** Active-only by default; Inactive Drivers section defaults to inactive. */
-const defaultFilter = (id: string): Filter => (id === "inactive" ? "inactive" : "active");
 
 export function DataTable({
   sectionId,
@@ -71,22 +76,22 @@ export function DataTable({
       }
     : rawSec;
   const [q, setQ] = useState("");
-  const [filter, setFilterState] = useState<Filter>(
-    () => loadDataTablePrefs(sectionId).filter ?? defaultFilter(sectionId),
-  );
+  // Employment + Issues: universal defaults on enter — never restore from storage.
+  const [filter, setFilterState] = useState<Filter>(() => defaultDataTableEmployment(sectionId));
   const [listScope, setListScopeState] = useState<ListScope>(
     () => loadDataTablePrefs(sectionId).listScope ?? "company",
   );
-  const [alertsOnly, setAlertsOnlyState] = useState(false);
+  const [alertsOnly, setAlertsOnlyState] = useState(() => defaultAlertsOnly());
   useEffect(() => {
+    resetComplianceDefaultFilterStorage();
     const p = loadDataTablePrefs(sectionId);
-    setFilterState(p.filter ?? defaultFilter(sectionId));
+    setFilterState(defaultDataTableEmployment(sectionId));
     setListScopeState(p.listScope ?? "company");
-    setAlertsOnlyState(localStorage.getItem(`shaheen-issues-only-${sectionId}`) === "1");
+    setAlertsOnlyState(defaultAlertsOnly());
   }, [sectionId]);
   const setFilter = (v: Filter) => {
+    // In-section only — do not persist Employment (re-entry restores Active).
     setFilterState(v);
-    saveDataTablePrefs(sectionId, { filter: v });
   };
   const setListScope = (v: ListScope) => {
     setListScopeState(v);
@@ -99,9 +104,9 @@ export function DataTable({
     keepRef.current = new Set();
   }, [sectionId]);
   const setAlertsOnly = (v: boolean) => {
+    // In-section only — do not persist Issues (re-entry restores Show All).
     keepRef.current = new Set();
     setAlertsOnlyState(v);
-    localStorage.setItem(`shaheen-issues-only-${sectionId}`, v ? "1" : "0");
   };
   const [showRules, setShowRules] = useState(true);
   const work = useWorkMode();

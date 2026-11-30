@@ -1,7 +1,15 @@
 /**
  * Remember UI-only filter / layout preferences in localStorage.
  * Never write driver, employee, payroll, or auth data here.
+ *
+ * Employment Status + Issues (Show All / Only Issues) are NOT persisted —
+ * see `@/lib/compliance-default-filters`. They always open Active + Show All.
  */
+
+import {
+  clearComplianceDefaultFilterOverrides,
+  omitComplianceDefaultFilterFields,
+} from "@/lib/compliance-default-filters";
 
 function readJson<T>(key: string): T | null {
   try {
@@ -25,6 +33,7 @@ function writeJson(key: string, value: unknown) {
 
 export type DriverCardsPrefs = {
   listScope?: "company" | "owner_operator" | "new";
+  /** @deprecated Not restored — universal default is Active. Kept optional for old JSON. */
   statusFilter?: "active" | "leave" | "inactive" | "all";
   exp?: "all" | "expired" | "d15" | "d30" | "compliant";
   tempNotesOnly?: boolean;
@@ -32,10 +41,12 @@ export type DriverCardsPrefs = {
 
 export type DataTablePrefs = {
   listScope?: "company" | "owner_operator" | "new";
+  /** @deprecated Not restored — universal default is Active (Inactive section → inactive). */
   filter?: "all" | "active" | "inactive";
 };
 
 export type DashboardPrefs = {
+  /** @deprecated Not restored — universal default is Active. */
   af?: "active" | "inactive" | "all";
   exp?: "all" | "expired" | "d15" | "d30" | "compliant";
   cat?: "all" | "expired" | "soon" | "applied" | "missing" | "notes";
@@ -52,25 +63,38 @@ const DATA_TABLE = (sectionId: string) => `shaheen-ui-pref-table-${sectionId}`;
 const DASHBOARD = "shaheen-ui-pref-dashboard";
 const ATTENDANCE = "shaheen-ui-pref-attendance";
 
+function stripDefaultFilterFields<T extends Record<string, unknown>>(raw: T | null): T {
+  if (!raw) return {} as T;
+  return omitComplianceDefaultFilterFields(raw);
+}
+
+/** Call once when opening a Compliance filter surface so stale overrides cannot win. */
+export function resetComplianceDefaultFilterStorage() {
+  clearComplianceDefaultFilterOverrides();
+}
+
 export function loadDriverCardsPrefs(): DriverCardsPrefs {
-  return readJson<DriverCardsPrefs>(DRIVER_CARDS) ?? {};
+  return stripDefaultFilterFields(readJson<DriverCardsPrefs>(DRIVER_CARDS));
 }
 export function saveDriverCardsPrefs(p: DriverCardsPrefs) {
-  writeJson(DRIVER_CARDS, { ...loadDriverCardsPrefs(), ...p });
+  const next = stripDefaultFilterFields({ ...loadDriverCardsPrefs(), ...p });
+  writeJson(DRIVER_CARDS, next);
 }
 
 export function loadDataTablePrefs(sectionId: string): DataTablePrefs {
-  return readJson<DataTablePrefs>(DATA_TABLE(sectionId)) ?? {};
+  return stripDefaultFilterFields(readJson<DataTablePrefs>(DATA_TABLE(sectionId)));
 }
 export function saveDataTablePrefs(sectionId: string, p: DataTablePrefs) {
-  writeJson(DATA_TABLE(sectionId), { ...loadDataTablePrefs(sectionId), ...p });
+  const next = stripDefaultFilterFields({ ...loadDataTablePrefs(sectionId), ...p });
+  writeJson(DATA_TABLE(sectionId), next);
 }
 
 export function loadDashboardPrefs(): DashboardPrefs {
-  return readJson<DashboardPrefs>(DASHBOARD) ?? {};
+  return stripDefaultFilterFields(readJson<DashboardPrefs>(DASHBOARD));
 }
 export function saveDashboardPrefs(p: DashboardPrefs) {
-  writeJson(DASHBOARD, { ...loadDashboardPrefs(), ...p });
+  const next = stripDefaultFilterFields({ ...loadDashboardPrefs(), ...p });
+  writeJson(DASHBOARD, next);
 }
 
 export function loadAttendancePrefs(): AttendancePrefs {
