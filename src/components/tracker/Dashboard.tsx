@@ -36,7 +36,12 @@ import {
 import { isNewDriver, isOwnerOperator } from "@/lib/driver-meta";
 import { downloadReportPdf } from "@/lib/pdf";
 import { useData } from "@/lib/store";
-import { loadDashboardPrefs, saveDashboardPrefs } from "@/lib/uiprefs";
+import { COMPLIANCE_DEFAULT_EMPLOYMENT } from "@/lib/compliance-default-filters";
+import {
+  loadDashboardPrefs,
+  resetComplianceDefaultFilterStorage,
+  saveDashboardPrefs,
+} from "@/lib/uiprefs";
 import { Chip } from "./cells";
 import { DailySummary } from "./DailySummary";
 import { DensityToggle } from "./DensityToggle";
@@ -69,13 +74,17 @@ type ActiveF = "active" | "inactive" | "all";
 export function Dashboard() {
   const data = useData();
   const prefs = loadDashboardPrefs();
-  const [af, setAfState] = useState<ActiveF>(() => prefs.af ?? "active");
+  // Employment: universal Active on enter — never restore af from storage.
+  const [af, setAfState] = useState<ActiveF>(() => COMPLIANCE_DEFAULT_EMPLOYMENT);
   const [exp, setExpState] = useState<ExpFilter>(() => prefs.exp ?? "all");
   const [focusCat, setFocusCat] = useState<Cat>(() => prefs.cat ?? "all");
   const [q, setQ] = useState("");
+  useEffect(() => {
+    resetComplianceDefaultFilterStorage();
+  }, []);
   const setAf = (v: ActiveF) => {
+    // In-section only — do not persist Employment.
     setAfState(v);
-    saveDashboardPrefs({ af: v });
   };
   const setExp = (v: ExpFilter) => {
     setExpState(v);

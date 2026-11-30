@@ -46,7 +46,12 @@ import {
 } from "@/lib/driver-selectors";
 import { deleteDriver, setCell, useData } from "@/lib/store";
 import { useDensity } from "@/lib/density";
-import { loadDriverCardsPrefs, saveDriverCardsPrefs } from "@/lib/uiprefs";
+import { COMPLIANCE_DEFAULT_EMPLOYMENT } from "@/lib/compliance-default-filters";
+import {
+  loadDriverCardsPrefs,
+  resetComplianceDefaultFilterStorage,
+  saveDriverCardsPrefs,
+} from "@/lib/uiprefs";
 import { useViewMode } from "@/lib/viewmode";
 import { ActiveToggle, DateCell, EditableText, StatusToggle } from "./cells";
 import { CompletionDetails } from "./CompletionDetails";
@@ -105,8 +110,9 @@ export function DriverCards({
   const navigate = useNavigate();
   const prefs = loadDriverCardsPrefs();
   const [q, setQ] = useState("");
-  const [statusFilter, setStatusFilterState] = useState<StatusFilter>(
-    () => prefs.statusFilter ?? "active",
+  // Employment: universal Active on enter (temp-notes deep-link widens to All in-session).
+  const [statusFilter, setStatusFilterState] = useState<StatusFilter>(() =>
+    initialTempNotes ? "all" : COMPLIANCE_DEFAULT_EMPLOYMENT,
   );
   const [listScope, setListScopeState] = useState<ListScope>(
     () => initialScope ?? prefs.listScope ?? "company",
@@ -116,8 +122,8 @@ export function DriverCards({
     () => initialTempNotes ?? prefs.tempNotesOnly ?? false,
   );
   const setStatusFilter = (v: StatusFilter) => {
+    // In-section only — do not persist Employment.
     setStatusFilterState(v);
-    saveDriverCardsPrefs({ statusFilter: v });
   };
   const setListScope = (v: ListScope) => {
     setListScopeState(v);
@@ -132,22 +138,32 @@ export function DriverCards({
     setTempNotesOnlyState(v);
     saveDriverCardsPrefs({
       tempNotesOnly: v,
-      ...(v ? { statusFilter: "all" as const, exp: "all" as const } : {}),
+      ...(v ? { exp: "all" as const } : {}),
     });
     if (v) {
       setStatusFilterState("all");
       setExpState("all");
+    } else {
+      setStatusFilterState(COMPLIANCE_DEFAULT_EMPLOYMENT);
     }
   };
   const view = useViewMode();
   const density = useDensity();
   const [openId, setOpenId] = useState<string | null>(null);
 
+  // Strip stale Employment/Issues storage so remount cannot restore them.
+  useEffect(() => {
+    resetComplianceDefaultFilterStorage();
+  }, []);
+
   // Deep-link from Daily Summary chips (scope / exp / temp notes).
   useEffect(() => {
     if (initialScope) setListScopeState(initialScope);
     if (initialExp) setExpState(initialExp);
-    if (initialTempNotes != null) setTempNotesOnlyState(initialTempNotes);
+    if (initialTempNotes != null) {
+      setTempNotesOnlyState(initialTempNotes);
+      if (initialTempNotes) setStatusFilterState("all");
+    }
   }, [initialScope, initialExp, initialTempNotes]);
 
   const duplicateWarnings = useMemo(() => findDuplicateDriverWarnings(data), [data]);
