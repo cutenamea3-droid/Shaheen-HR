@@ -4,6 +4,7 @@ import {
   SYNTHETIC_EMPLOYEES,
   useEmployeeFinanceMock,
 } from "@/admin/lib/employee-finance-mock";
+import { useEmployeeFinanceLive } from "@/admin/lib/employee-finance-live";
 import {
   BANK_PROFILE_LABEL,
   EMPLOYMENT_STATUS_LABEL,
@@ -50,20 +51,25 @@ export function EmployeeDirectory() {
     const m = new Map(liveEmployees.map((e) => [e.id, e]));
     return m;
   }, [liveEmployees]);
-  const meta = useEmployeeFinanceMock((s) => s.meta);
-  const ensureMeta = useEmployeeFinanceMock((s) => s.ensureMeta);
-  const setStatus = useEmployeeFinanceMock((s) => s.setStatus);
-  const currentBanking = useEmployeeFinanceMock((s) => s.currentBanking);
-  const bankingHistory = useEmployeeFinanceMock((s) => s.bankingHistory);
-  const addBankingChange = useEmployeeFinanceMock((s) => s.addBankingChange);
-  const toggleReveal = useEmployeeFinanceMock((s) => s.toggleReveal);
-  const revealAccountIds = useEmployeeFinanceMock((s) => s.revealAccountIds);
-  const getRevealedPlaintext = useEmployeeFinanceMock((s) => s.getRevealedPlaintext);
-  const setJoiningDate = useEmployeeFinanceMock((s) => s.setJoiningDate);
-  const setDesignation = useEmployeeFinanceMock((s) => s.setDesignation);
-  const resetMockSeed = useEmployeeFinanceMock((s) => s.resetMockSeed);
   const financeMode = getEmployeeFinanceMode();
   const showMockUi = shouldShowFinanceMockUi();
+  const mockMeta = useEmployeeFinanceMock((s) => s.meta);
+  const liveMeta = useEmployeeFinanceLive((s) => s.meta);
+  const mockRevealIds = useEmployeeFinanceMock((s) => s.revealAccountIds);
+  const liveRevealIds = useEmployeeFinanceLive((s) => s.revealAccountIds);
+  const meta = showMockUi ? mockMeta : liveMeta;
+  const revealAccountIds = showMockUi ? mockRevealIds : liveRevealIds;
+  const finance = showMockUi ? useEmployeeFinanceMock.getState() : useEmployeeFinanceLive.getState();
+  const ensureMeta = finance.ensureMeta;
+  const setStatus = finance.setStatus;
+  const currentBanking = finance.currentBanking;
+  const bankingHistory = finance.bankingHistory;
+  const addBankingChange = finance.addBankingChange;
+  const toggleReveal = finance.toggleReveal;
+  const getRevealedPlaintext = finance.getRevealedPlaintext;
+  const setJoiningDate = finance.setJoiningDate;
+  const setDesignation = finance.setDesignation;
+  const resetMockSeed = useEmployeeFinanceMock.getState().resetMockSeed;
 
   const [statusFilter, setStatusFilter] = useState<"all" | EmploymentStatus>("active");
   const [bankFilter, setBankFilter] = useState<"all" | BankProfileCompleteness>("all");
@@ -181,7 +187,7 @@ export function EmployeeDirectory() {
         sub={
           showMockUi
             ? "Reuse Team employee IDs. Banking never writes to localStorage or app_state. Joining date is date-only finance meta — it does not overwrite Team leave-accrual joinMonth."
-            : "Live Team roster from Admin cloud. Delete confirms before soft-remove from Directory — attendance and other modules stay intact."
+            : "Live Team roster from Admin cloud. Salary meta + masked banking sync via app_state (full IBAN stays session-only). Delete soft-removes without wiping attendance."
         }
         right={
           showMockUi ? (
@@ -196,13 +202,12 @@ export function EmployeeDirectory() {
         <div className="rounded-lg border border-warn/40 bg-warn-soft px-3 py-2 text-sm font-semibold text-warn" role="status">
           Mode: {employeeFinanceModeLabel(financeMode)}. Synthetic MOCK banking for UI tests.
           Institution list ref {PK_PAYMENT_INSTITUTIONS_REF_DATE} (incl. Easypaisa, JazzCash, SadaPay, NayaPay wallets).
-          Migration SQL is in-repo awaiting separate production apply approval. Gate release behind Attendance sync (PR #19)
-          verified — do not claim live cloud persistence from mock alone.
+          Dedicated secure vault SQL remains owner-gated — mock chrome is opt-in only.
         </div>
       ) : (
         <div className="rounded-lg border border-primary/30 bg-primary/5 px-3 py-2 text-sm font-semibold text-foreground" role="status">
-          Mode: {employeeFinanceModeLabel(financeMode)}. Roster synced with Admin Team / attendance.
-          Delete asks for confirmation and soft-removes from this Directory without wiping unrelated cloud data.
+          Mode: {employeeFinanceModeLabel(financeMode)}. Roster + finance meta + masked accounts sync with Admin cloud.
+          Full IBAN reveal is session-only. Dedicated secure vault tables still need owner-approved migration.
         </div>
       )}
 
@@ -215,7 +220,7 @@ export function EmployeeDirectory() {
         ) : (
           <>
             Help: Status filter defaults to Active. Use Delete to soft-remove someone from the Team Directory after
-            confirm. Banking vault stays off until secure finance migration is approved.
+            confirm. Masked banking + joining/designation persist; full IBAN is never written to cloud.
           </>
         )}
       </p>

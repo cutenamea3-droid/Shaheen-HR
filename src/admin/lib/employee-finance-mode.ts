@@ -1,12 +1,13 @@
 /**
  * Employee finance backend mode.
  *
- * Production client handoff: Directory uses the live Admin Team roster
- * (hr-attendance-v1 localStorage + Supabase app_state). Synthetic MOCK
- * banking chrome is opt-in only — never replaces live employees.
+ * Production: Directory uses the live Admin Team roster + `hrFinance` cloud
+ * slice (masked banking / salary payments). Synthetic MOCK chrome is opt-in
+ * only — never replaces live employees.
  *
- * Secure IBAN vault remains flag-gated until migration is owner-approved.
- * NEVER writes banking to localStorage / app_state in mock or live modes.
+ * Secure IBAN vault (full account refs in dedicated tables) remains flag-gated
+ * until migration is owner-approved. Live mode never persists full IBAN —
+ * only last4 + institution in app_state.
  */
 import { isPreviewIsolated } from "@/lib/preview-isolated";
 
@@ -33,6 +34,6 @@ export function shouldShowFinanceMockUi(): boolean {
 
 export function employeeFinanceModeLabel(mode: EmployeeFinanceMode = getEmployeeFinanceMode()): string {
   if (mode === "secure") return "Secure backend (Admin tables + audited RPCs)";
-  if (mode === "live") return "Live Team roster (Admin cloud)";
+  if (mode === "live") return "Live Team + finance (Admin cloud, masked banking)";
   return "Mock session only — banking not persisted";
 }

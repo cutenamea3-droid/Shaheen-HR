@@ -129,13 +129,24 @@ describe("employee-finance-mock security", () => {
     useEmployeeFinanceMock.getState().resetMockSeed();
   });
 
-  it("does not use localStorage persist and stays off sync keys", () => {
+  it("does not use localStorage persist and stays off top-level banking/payments keys", () => {
     const g = employeeFinancePersistenceGuard();
     expect(g.usesLocalStorage).toBe(false);
     expect(HR_SYNC_KEYS).not.toContain("banking" as never);
     expect(HR_SYNC_KEYS).not.toContain("payments" as never);
     expect(HR_SYNC_KEYS).not.toContain("employeeFinance" as never);
-    expect(HR_SYNC_KEYS).toEqual(["depts", "employees", "records", "perf", "tasks", "settings", "team", "logs"]);
+    expect(HR_SYNC_KEYS).toContain("hrFinance");
+    expect([...HR_SYNC_KEYS]).toEqual([
+      "depts",
+      "employees",
+      "records",
+      "perf",
+      "tasks",
+      "settings",
+      "team",
+      "logs",
+      "hrFinance",
+    ]);
   });
 
   it("requires confirm to deactivate and reactivates same id", () => {

@@ -3,6 +3,8 @@ import { useApp } from "@/admin/lib/store";
 import { prettyDate } from "@/admin/lib/calc";
 import { buildHrToday, openTasksDue, type HrTodayIssueKind } from "@/admin/lib/hr-today";
 import { useEmployeeFinanceMock } from "@/admin/lib/employee-finance-mock";
+import { useEmployeeFinanceLive } from "@/admin/lib/employee-finance-live";
+import { shouldShowFinanceMockUi } from "@/admin/lib/employee-finance-mode";
 import { useAdminNav, type AttFocus } from "@/admin/lib/admin-nav";
 import { useHrReminders } from "@/admin/lib/hr-reminders";
 import { useHrAuditHistory } from "@/admin/lib/hr-audit-history";
@@ -57,8 +59,13 @@ export function MyHrToday(_props: { localOnly?: boolean } = {}) {
   const records =
     recordsRaw && typeof recordsRaw === "object" && !Array.isArray(recordsRaw) ? recordsRaw : {};
   const tasks = Array.isArray(tasksRaw) ? tasksRaw : [];
-  const currentBanking = useEmployeeFinanceMock((s) => s.currentBanking);
-  const ensureMeta = useEmployeeFinanceMock((s) => s.ensureMeta);
+  const showMockUi = shouldShowFinanceMockUi();
+  // Subscribe so banking completeness chips refresh after live edits.
+  useEmployeeFinanceMock((s) => s.banking);
+  useEmployeeFinanceLive((s) => s.banking);
+  const finance = showMockUi ? useEmployeeFinanceMock.getState() : useEmployeeFinanceLive.getState();
+  const currentBanking = finance.currentBanking;
+  const ensureMeta = finance.ensureMeta;
   const requestTab = useAdminNav((s) => s.requestTab);
   const requestAttendance = useAdminNav((s) => s.requestAttendance);
   // Select stable store slices — NEVER call dueOnOrBefore/openFollowUps inside the

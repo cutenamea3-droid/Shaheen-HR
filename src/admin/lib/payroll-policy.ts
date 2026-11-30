@@ -5,11 +5,14 @@
  * - Never invent working-day divisors (26/27). Unset → Needs Policy Confirmation.
  * - PKR 2000/day was historical for additional days — configurable via additionalDayRatePkr.
  * - Bonus ≠ OT ≠ Additional Days.
- * - Policy lives in session mock memory — never unprotected app_state.
+ * - Policy persists locally + syncs via `app_state.data.hrFinance` (no IBAN).
  */
 
 import { create } from "zustand";
+import { persist } from "zustand/middleware";
 import { assertWholePkr } from "./salary-payments";
+
+export const HR_PAYROLL_POLICY_STORAGE_KEY = "hr-payroll-policy-v1";
 
 /** Historical default used in past periods — not a locked formula. */
 export const HISTORICAL_ADDITIONAL_DAY_RATE_PKR = 2000;
@@ -135,80 +138,99 @@ export function asPayrollPolicy(v: unknown): PayrollPolicy {
     : { ...DEFAULT_PAYROLL_POLICY };
 }
 
-export const usePayrollPolicyStore = create<PolicyState>()((set) => ({
-  policy: { ...DEFAULT_PAYROLL_POLICY },
+export const usePayrollPolicyStore = create<PolicyState>()(
+  persist(
+    (set) => ({
+      policy: { ...DEFAULT_PAYROLL_POLICY },
 
-  setAdditionalDayRate: (pkr) => {
-    try {
-      const v = assertWholePkr(pkr);
-      if (v <= 0) return { ok: false, error: "Additional day rate must be positive whole PKR" };
-      set((s) => ({
-        policy: { ...asPayrollPolicy(s.policy), additionalDayRatePkr: v, updatedAt: Date.now() },
-      }));
-      return { ok: true };
-    } catch (e) {
-      return { ok: false, error: e instanceof Error ? e.message : "Invalid rate" };
-    }
-  },
+      setAdditionalDayRate: (pkr) => {
+        try {
+          const v = assertWholePkr(pkr);
+          if (v <= 0) return { ok: false, error: "Additional day rate must be positive whole PKR" };
+          set((s) => ({
+            policy: { ...asPayrollPolicy(s.policy), additionalDayRatePkr: v, updatedAt: Date.now() },
+          }));
+          return { ok: true };
+        } catch (e) {
+          return { ok: false, error: e instanceof Error ? e.message : "Invalid rate" };
+        }
+      },
 
-  setOvertimeHourlyRate: (pkr) => {
-    try {
-      if (pkr == null) {
+      setOvertimeHourlyRate: (pkr) => {
+        try {
+          if (pkr == null) {
+            set((s) => ({
+              policy: { ...asPayrollPolicy(s.policy), overtimeHourlyRatePkr: null, updatedAt: Date.now() },
+            }));
+            return { ok: true };
+          }
+          const v = assertWholePkr(pkr);
+          if (v <= 0) return { ok: false, error: "OT hourly rate must be positive whole PKR" };
+          set((s) => ({
+            policy: { ...asPayrollPolicy(s.policy), overtimeHourlyRatePkr: v, updatedAt: Date.now() },
+          }));
+          return { ok: true };
+        } catch (e) {
+          return { ok: false, error: e instanceof Error ? e.message : "Invalid rate" };
+        }
+      },
+
+      setWorkingDaysDivisor: (n) => {
+        if (n == null) {
+          set((s) => ({
+            policy: {
+              ...asPayrollPolicy(s.policy),
+              workingDaysDivisor: null,
+              divisorPolicyConfirmed: false,
+              updatedAt: Date.now(),
+            },
+          }));
+          return { ok: true };
+        }
+        if (!Number.isFinite(n) || n <= 0 || Math.floor(n) !== n) {
+          return { ok: false, error: "Divisor must be a positive whole number, or cleared" };
+        }
+        // Changing divisor clears confirmation — owner must re-confirm (no silent 26/27).
         set((s) => ({
-          policy: { ...asPayrollPolicy(s.policy), overtimeHourlyRatePkr: null, updatedAt: Date.now() },
+          policy: {
+            ...asPayrollPolicy(s.policy),
+            workingDaysDivisor: n,
+            divisorPolicyConfirmed: false,
+            updatedAt: Date.now(),
+          },
         }));
         return { ok: true };
-      }
-      const v = assertWholePkr(pkr);
-      if (v <= 0) return { ok: false, error: "OT hourly rate must be positive whole PKR" };
-      set((s) => ({
-        policy: { ...asPayrollPolicy(s.policy), overtimeHourlyRatePkr: v, updatedAt: Date.now() },
-      }));
-      return { ok: true };
-    } catch (e) {
-      return { ok: false, error: e instanceof Error ? e.message : "Invalid rate" };
-    }
-  },
-
-  setWorkingDaysDivisor: (n) => {
-    if (n == null) {
-      set((s) => ({
-        policy: {
-          ...asPayrollPolicy(s.policy),
-          workingDaysDivisor: null,
-          divisorPolicyConfirmed: false,
-          updatedAt: Date.now(),
-        },
-      }));
-      return { ok: true };
-    }
-    if (!Number.isFinite(n) || n <= 0 || Math.floor(n) !== n) {
-      return { ok: false, error: "Divisor must be a positive whole number, or cleared" };
-    }
-    // Changing divisor clears confirmation — owner must re-confirm (no silent 26/27).
-    set((s) => ({
-      policy: {
-        ...asPayrollPolicy(s.policy),
-        workingDaysDivisor: n,
-        divisorPolicyConfirmed: false,
-        updatedAt: Date.now(),
       },
-    }));
-    return { ok: true };
-  },
 
-  confirmDivisorPolicy: (confirmed) =>
-    set((s) => ({
-      policy: {
-        ...asPayrollPolicy(s.policy),
-        divisorPolicyConfirmed: confirmed,
-        updatedAt: Date.now(),
+      confirmDivisorPolicy: (confirmed) =>
+        set((s) => ({
+          policy: {
+            ...asPayrollPolicy(s.policy),
+            divisorPolicyConfirmed: confirmed,
+            updatedAt: Date.now(),
+          },
+        })),
+
+      resetPolicy: () => set({ policy: { ...DEFAULT_PAYROLL_POLICY } }),
+    }),
+    {
+      name: HR_PAYROLL_POLICY_STORAGE_KEY,
+      partialize: (s) => ({ policy: s.policy }),
+      merge: (persisted, current) => {
+        const raw =
+          persisted && typeof persisted === "object" && !Array.isArray(persisted)
+            ? (persisted as Partial<PolicyState>)
+            : {};
+        return { ...current, policy: asPayrollPolicy(raw.policy) };
       },
-    })),
+    },
+  ),
+);
 
-  resetPolicy: () => set({ policy: { ...DEFAULT_PAYROLL_POLICY } }),
-}));
-
-export function payrollPolicyPersistenceGuard(): { usesLocalStorage: false; syncKeysSafe: true } {
-  return { usesLocalStorage: false, syncKeysSafe: true };
+export function payrollPolicyPersistenceGuard(): {
+  usesLocalStorage: true;
+  syncKeysSafe: true;
+  syncKey: "hrFinance";
+} {
+  return { usesLocalStorage: true, syncKeysSafe: true, syncKey: "hrFinance" };
 }

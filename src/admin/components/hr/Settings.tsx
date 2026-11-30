@@ -5,6 +5,7 @@ import { normalizeDept, useApp } from "@/admin/lib/store";
 import { fmtTime, parseTime } from "@/admin/lib/calc";
 import { normalizeTasks } from "@/admin/lib/normalize-tasks";
 import { DEFAULT_MACHINE_TZ, MACHINE_TZ_OPTIONS, normalizeMachineTimeZone } from "@/admin/lib/punch-tz";
+import { exportHrFinanceBlob, importHrFinanceBlob } from "@/admin/lib/hr-finance-sync";
 import type { Dept } from "@/admin/lib/types";
 import { SectionTitle, TimeInput, Toggle } from "./common";
 
@@ -99,7 +100,8 @@ export function healAttendanceBackupData(
 
 export function downloadBackup() {
   const s = useApp.getState();
-  const data = Object.fromEntries(BACKUP_KEYS.map((k) => [k, s[k]]));
+  const attendance = Object.fromEntries(BACKUP_KEYS.map((k) => [k, s[k]]));
+  const data = { ...attendance, hrFinance: exportHrFinanceBlob() };
   const blob = new Blob([JSON.stringify({ app: "hr-attendance", version: 1, exportedAt: new Date().toISOString(), data }, null, 2)], { type: "application/json" });
   const a = document.createElement("a");
   a.href = URL.createObjectURL(blob);
@@ -127,6 +129,7 @@ export async function restoreBackup(file: File) {
     if (!confirm("Restore this backup? It will REPLACE all current attendance data on this dashboard. Download a backup of the current data first if you need it.")) return;
     const cur = useApp.getState();
     useApp.setState(healAttendanceBackupData(data as Record<string, unknown>, cur) as never);
+    if ("hrFinance" in data) importHrFinanceBlob(data.hrFinance);
     toast.success("Backup restored — saving to cloud");
   } catch {
     toast.error("Could not read this file");

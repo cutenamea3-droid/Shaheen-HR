@@ -83,10 +83,11 @@ describe("salary payments — Actual Paid ≠ Payable", () => {
     expect(row?.amountPaidPkr).toBe(0);
   });
 
-  it("keeps banking/salary off HR_SYNC_KEYS", () => {
+  it("keeps raw banking/payments keys off HR_SYNC_KEYS (live uses hrFinance)", () => {
     expect(employeeFinancePersistenceGuard().usesLocalStorage).toBe(false);
     expect(HR_SYNC_KEYS).not.toContain("payments" as never);
     expect(HR_SYNC_KEYS).not.toContain("banking" as never);
+    expect(HR_SYNC_KEYS).toContain("hrFinance");
   });
 });
 
@@ -124,7 +125,8 @@ describe("OT approval — Bonus ≠ OT ≠ Additional Days", () => {
     const addl = approvedMinutesForEmployee(useOtApprovalStore.getState().rows, "e1", "2026-11", "additional_day");
     expect(ot.minutes).toBe(120);
     expect(addl.days).toBe(0);
-    expect(otApprovalPersistenceGuard().usesLocalStorage).toBe(false);
+    expect(otApprovalPersistenceGuard().usesLocalStorage).toBe(true);
+    expect(otApprovalPersistenceGuard().syncKey).toBe("hrFinance");
   });
 });
 
@@ -220,7 +222,8 @@ describe("payroll verify — Payable vs Actual Paid + Bonus line", () => {
 
     const sum = summarizePayrollVerify([row]);
     expect(sum.actualPaidPkr).toBe(50000);
-    expect(bonusPersistenceGuard().usesLocalStorage).toBe(false);
+    expect(bonusPersistenceGuard().usesLocalStorage).toBe(true);
+    expect(bonusPersistenceGuard().syncKey).toBe("hrFinance");
   });
 
   it("whole PKR only", () => {

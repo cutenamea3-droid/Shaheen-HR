@@ -24,7 +24,8 @@ describe("salary + portal list Array.isArray guards", () => {
     );
     expect(src).toMatch(/const payments = Array\.isArray\(paymentsRaw\)/);
     expect(src).toMatch(/const banking = Array\.isArray\(bankingRaw\)/);
-    expect(src).toMatch(/const paymentEvents = useEmployeeFinanceMock\(\(s\) => s\.paymentEvents\)/);
+    expect(src).toMatch(/paymentEvents = showMockUi \? mockPaymentEvents : livePaymentEvents/);
+    expect(src).toMatch(/useEmployeeFinanceLive\(\(s\) => s\.paymentEvents\)/);
     expect(src).not.toMatch(/Array\.isArray\(paymentEventsRaw\)/);
   });
 

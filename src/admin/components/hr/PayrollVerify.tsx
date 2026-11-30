@@ -1,6 +1,7 @@
 import { useMemo, useRef, useState } from "react";
 import { useApp } from "@/admin/lib/store";
 import { SYNTHETIC_EMPLOYEES, useEmployeeFinanceMock } from "@/admin/lib/employee-finance-mock";
+import { useEmployeeFinanceLive } from "@/admin/lib/employee-finance-live";
 import { shouldShowFinanceMockUi } from "@/admin/lib/employee-finance-mode";
 import { useOtApprovalStore } from "@/admin/lib/ot-approval";
 import {
@@ -18,7 +19,10 @@ const asText = (v: unknown) => (v == null ? "" : typeof v === "string" ? v : Str
 export function PayrollVerify() {
   const liveEmployeesRaw = useApp((s) => s.employees);
   const liveEmployees = Array.isArray(liveEmployeesRaw) ? liveEmployeesRaw : [];
-  const paymentsRaw = useEmployeeFinanceMock((s) => s.payments);
+  const showMockUi = shouldShowFinanceMockUi();
+  const mockPayments = useEmployeeFinanceMock((s) => s.payments);
+  const livePayments = useEmployeeFinanceLive((s) => s.payments);
+  const paymentsRaw = showMockUi ? mockPayments : livePayments;
   const payments = Array.isArray(paymentsRaw) ? paymentsRaw : [];
   const approvalsRaw = useOtApprovalStore((s) => s.rows);
   const approvals =
@@ -45,7 +49,6 @@ export function PayrollVerify() {
   const [bonusDraft, setBonusDraft] = useState<Record<string, string>>({});
   const [err, setErr] = useState("");
 
-  const showMockUi = shouldShowFinanceMockUi();
   const roster = useMemo(() => {
     const ids = new Map<string, string>();
     for (const e of liveEmployees) ids.set(e.id, e.name);
@@ -138,9 +141,10 @@ export function PayrollVerify() {
       </div>
 
       <div className="admin-emp-card space-y-3">
-        <h3 className="font-bold">Pay policy (session)</h3>
+        <h3 className="font-bold">Pay policy</h3>
         <p className="text-sm text-muted-foreground">
-          Not stored in attendance <code>app_state</code>. Changing the divisor clears confirmation.
+          Stored under Admin <code>app_state.hrFinance</code> (masked finance slice). Changing the divisor clears
+          confirmation.
         </p>
         <div className="grid gap-3 sm:grid-cols-3">
           <label className="text-sm">
