@@ -69,8 +69,9 @@ describe("Batch 1 attendance sync tests 1–17", () => {
     expect(c.message).toContain("Not Synced");
   });
 
-  it("5. local-only reconnect treated as unsynced (protect pending edits)", () => {
-    expect(reconnectTreatAsUnsynced({ unsyncedFlag: false, localOnlyFlag: true })).toBe(true);
+  it("5. local-only idle alone is not unsynced; real edits still protect", () => {
+    expect(reconnectTreatAsUnsynced({ unsyncedFlag: false, localOnlyFlag: true })).toBe(false);
+    expect(reconnectTreatAsUnsynced({ unsyncedFlag: true, localOnlyFlag: true })).toBe(true);
   });
 
   it("6. empty/missing cloud never apply_cloud (empty-state-on-failed-read class)", () => {

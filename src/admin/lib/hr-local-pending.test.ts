@@ -69,17 +69,22 @@ describe("hr-local-pending flags", () => {
 });
 
 describe("reconnectTreatAsUnsynced", () => {
-  it("is true when either unsynced or local-only flag is set", () => {
+  it("is true only for real unsynced edits — local-only idle Auth death alone is false", () => {
     expect(reconnectTreatAsUnsynced({ unsyncedFlag: false, localOnlyFlag: false })).toBe(false);
     expect(reconnectTreatAsUnsynced({ unsyncedFlag: true, localOnlyFlag: false })).toBe(true);
-    expect(reconnectTreatAsUnsynced({ unsyncedFlag: false, localOnlyFlag: true })).toBe(true);
+    // Multi-day JWT expiry with no local edits must not sticky-trap Not Synced.
+    expect(reconnectTreatAsUnsynced({ unsyncedFlag: false, localOnlyFlag: true })).toBe(false);
     expect(reconnectTreatAsUnsynced({ unsyncedFlag: true, localOnlyFlag: true })).toBe(true);
   });
 
-  it("with treat-as-unsynced, decideHrSync keeps local over meaningful cloud (no silent overwrite)", () => {
-    const treat = reconnectTreatAsUnsynced({ unsyncedFlag: false, localOnlyFlag: true });
+  it("with unsynced edits, decideHrSync keeps local over meaningful cloud (no silent overwrite)", () => {
+    const treat = reconnectTreatAsUnsynced({ unsyncedFlag: true, localOnlyFlag: true });
     expect(decideHrSync(richLocal, richCloud, { unsynced: treat })).toBe("keep_local");
-    expect(decideHrSync(richLocal, richCloud, { unsynced: false })).toBe("apply_cloud");
+    expect(
+      decideHrSync(richLocal, richCloud, {
+        unsynced: reconnectTreatAsUnsynced({ unsyncedFlag: false, localOnlyFlag: true }),
+      }),
+    ).toBe("apply_cloud");
   });
 });
 

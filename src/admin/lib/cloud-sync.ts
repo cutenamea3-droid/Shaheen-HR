@@ -232,8 +232,9 @@ function openConflict(cloudData: unknown, stamp: string) {
 }
 
 /**
- * While signed in with a local-only session (no Supabase Auth), mark real local
- * attendance as pending so a later cloud reconnect never silently applies cloud.
+ * While signed in with a local-only session (no Supabase Auth), pause cloud sync.
+ * Mark pending **only on real edits** during the pause — never stamp existing
+ * roster/attendance as unsynced merely because JWT expired (2–4 day idle trap).
  */
 export async function startLocalOnlyGuard() {
   if (isPreviewIsolated()) {
@@ -245,11 +246,7 @@ export async function startLocalOnlyGuard() {
   setHrLocalOnlySessionFlag(true);
   setStatus("paused");
   await whenAttendanceHydrated();
-  const local = snapshot();
-  // Protect existing meaningful local — local-only never confirmed a cloud match.
-  if (!isHrSeedLike(local) && !isHrPayloadEmpty(local)) {
-    markHrPendingUnsynced();
-  }
+  // Baseline after hydrate: Auth death alone must not invent hr-attendance-unsynced.
   let last = JSON.stringify(snapshot());
   localOnlyUnsub = useApp.subscribe(() => {
     const now = JSON.stringify(snapshot());

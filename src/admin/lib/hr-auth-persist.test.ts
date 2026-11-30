@@ -2,6 +2,8 @@ import { describe, expect, it, vi } from "vitest";
 import {
   clearHrAuthPersistArtifacts,
   ensureHrAuthPersisted,
+  isHrSessionExpired,
+  maintainHrAuthSession,
   readHrAuthSessionBackup,
   readHrCloudEmailHint,
   recoverHrAuthSession,
@@ -31,6 +33,13 @@ const sample = {
   user: { id: "uid-1", email: "hr.compliance@gmail.com" },
 };
 
+const refreshed = {
+  ...sample,
+  access_token: "at-2",
+  refresh_token: "rt-2",
+  expires_at: 9999999999,
+};
+
 describe("hr-auth-persist", () => {
   it("dual-writes session backup + cloud email hint", () => {
     const store = memStore();
@@ -55,6 +64,20 @@ describe("hr-auth-persist", () => {
     expect(readHrAuthSessionBackup(store)?.refresh_token).toBe("rt-1");
   });
 
+  it("isHrSessionExpired respects expires_at skew (days-idle class)", () => {
+    const now = 1_700_000_000;
+    expect(isHrSessionExpired({ ...sample, expires_at: now - 10 }, { nowSec: now, skewSec: 120 })).toBe(
+      true,
+    );
+    expect(isHrSessionExpired({ ...sample, expires_at: now + 30 }, { nowSec: now, skewSec: 120 })).toBe(
+      true,
+    );
+    expect(isHrSessionExpired({ ...sample, expires_at: now + 600 }, { nowSec: now, skewSec: 120 })).toBe(
+      false,
+    );
+    expect(isHrSessionExpired({ ...sample, expires_at: null }, { nowSec: now })).toBe(false);
+  });
+
   it("recoverHrAuthSession prefers live getSession, then backup setSession", async () => {
     const store = memStore();
     writeHrAuthSessionBackup(sample, store);
@@ -77,18 +100,80 @@ describe("hr-auth-persist", () => {
   it("recoverHrAuthSession returns existing session without touching backup path", async () => {
     const store = memStore();
     const setSession = vi.fn();
+    const refreshSession = vi.fn();
     const session = await recoverHrAuthSession(
       {
         getSession: vi.fn(async () => ({ data: { session: sample } })),
         setSession,
-        refreshSession: vi.fn(),
+        refreshSession,
         getUser: vi.fn(),
       },
       { store, delayMs: 0, sleep: async () => undefined },
     );
     expect(session?.user?.id).toBe("uid-1");
     expect(setSession).not.toHaveBeenCalled();
+    expect(refreshSession).not.toHaveBeenCalled();
     expect(readHrCloudEmailHint(store)).toBe("hr.compliance@gmail.com");
+  });
+
+  it("recover refreshes expired access JWT before claiming Cloud Saved (2–4 day idle)", async () => {
+    const store = memStore();
+    const now = 1_700_000_000;
+    const stale = { ...sample, expires_at: now - 3 * 24 * 3600 };
+    const refreshSession = vi.fn(async () => ({ data: { session: refreshed }, error: null }));
+    const session = await recoverHrAuthSession(
+      {
+        getSession: vi.fn(async () => ({ data: { session: stale } })),
+        setSession: vi.fn(),
+        refreshSession,
+        getUser: vi.fn(),
+      },
+      { store, delayMs: 0, sleep: async () => undefined, nowSec: now, skewSec: 120 },
+    );
+    expect(refreshSession).toHaveBeenCalled();
+    expect(session?.access_token).toBe("at-2");
+    expect(readHrAuthSessionBackup(store)?.refresh_token).toBe("rt-2");
+  });
+
+  it("recover uses backup setSession + refresh when primary Auth key is cleared", async () => {
+    const store = memStore();
+    const now = 1_700_000_000;
+    writeHrAuthSessionBackup({ ...sample, expires_at: now - 100 }, store);
+    const setSession = vi.fn(async () => ({
+      data: { session: { ...sample, expires_at: now - 100 } },
+      error: null,
+    }));
+    const refreshSession = vi.fn(async () => ({ data: { session: refreshed }, error: null }));
+    const session = await recoverHrAuthSession(
+      {
+        getSession: vi.fn(async () => ({ data: { session: null } })),
+        setSession,
+        refreshSession,
+        getUser: vi.fn(async () => ({ data: { user: null } })),
+      },
+      { store, delayMs: 0, sleep: async () => undefined, nowSec: now },
+    );
+    expect(setSession).toHaveBeenCalled();
+    expect(refreshSession).toHaveBeenCalled();
+    expect(session?.access_token).toBe("at-2");
+  });
+
+  it("maintainHrAuthSession refreshes near-expiry and rewrites backup", async () => {
+    const store = memStore();
+    const now = 1_700_000_000;
+    const near = { ...sample, expires_at: now + 30 };
+    const refreshSession = vi.fn(async () => ({ data: { session: refreshed }, error: null }));
+    const session = await maintainHrAuthSession(
+      {
+        getSession: vi.fn(async () => ({ data: { session: near } })),
+        setSession: vi.fn(),
+        refreshSession,
+        getUser: vi.fn(),
+      },
+      { store, nowSec: now, skewSec: 120 },
+    );
+    expect(session?.access_token).toBe("at-2");
+    expect(readHrAuthSessionBackup(store)?.access_token).toBe("at-2");
   });
 
   it("resolveHrReconnectEmail prefers local session, then cloud hint, then fallback", () => {
