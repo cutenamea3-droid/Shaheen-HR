@@ -9,6 +9,11 @@ export type ShiftVarianceResult = {
   lateMin: number;
   lateLevel: "none" | "grace" | "late";
   earlyOutMin: number;
+  /**
+   * Overnight gap: punch-in after morning end and before evening start
+   * (e.g. 10:00 AM for 5 PM–5 AM After Hours). Not Late — needs review / Manual Override.
+   */
+  earlyStartMin: number;
   onTime: boolean;
   shiftNotConfigured: boolean;
 };
@@ -18,7 +23,7 @@ function isFiniteMin(n: unknown): n is number {
 }
 
 /** Adjust a punch onto the shift timeline when the shift crosses midnight. */
-function onShiftTimeline(punch: number, end: number, overnight: boolean): number {
+export function onShiftTimeline(punch: number, end: number, overnight: boolean): number {
   if (!overnight) return punch;
   // Morning-side punch (at/before shift end clock) belongs to the post-midnight leg.
   if (punch <= end) return punch + 1440;
@@ -41,6 +46,7 @@ export function shiftVariance(
     lateMin: 0,
     lateLevel: "none",
     earlyOutMin: 0,
+    earlyStartMin: 0,
     onTime: false,
     shiftNotConfigured: true,
   };
@@ -73,6 +79,7 @@ export function shiftVariance(
       lateMin: 0,
       lateLevel: "none",
       earlyOutMin: 0,
+      earlyStartMin: 0,
       onTime: false,
       shiftNotConfigured: false,
     };
@@ -85,14 +92,23 @@ export function shiftVariance(
 
   let lateMin = 0;
   let lateLevel: ShiftVarianceResult["lateLevel"] = "none";
+  let earlyStartMin = 0;
+  /** Far-before overnight start (e.g. 10 AM vs 5 PM) — anomaly / AM-PM review, not normal early clock-in. */
+  const EARLY_START_ANOMALY_MIN = 120;
   if (r.in != null && isFiniteMin(r.in)) {
     const pin = onShiftTimeline(r.in, dept.end, overnight);
-    // Day shift: early arrival (pin < start) must NOT wrap +1440 (that produced Late +1428).
-    // Overnight: morning-side pin is wrapped above; evening early (end < pin < start) stays as-is → negative late.
-    const late = pin - start;
-    if (late > 0) {
-      lateMin = late;
-      lateLevel = late <= grace ? "grace" : "late";
+    const gapBeforeStart = overnight && r.in > dept.end && r.in < start ? start - r.in : 0;
+    // Overnight: small early (≤2h) = normal early arrival (On Time). Large gap = Early Start anomaly.
+    if (gapBeforeStart > EARLY_START_ANOMALY_MIN) {
+      earlyStartMin = gapBeforeStart;
+    } else {
+      // Day shift: early arrival (pin < start) must NOT wrap +1440 (that produced Late +1428).
+      // Overnight: morning-side pin is wrapped above; evening early stays as-is → negative late.
+      const late = pin - start;
+      if (late > 0) {
+        lateMin = late;
+        lateLevel = late <= grace ? "grace" : "late";
+      }
     }
   }
 
@@ -105,7 +121,9 @@ export function shiftVariance(
 
   const showLate = lateLevel === "late";
   // Under grace counts as On Time for the pill (calc still records grace separately).
-  const onTime = (r.in != null || r.out != null) && !showLate && earlyOutMin === 0;
+  // Early-start anomaly is never "On Time" even if Early Out alone would allow it.
+  const onTime =
+    (r.in != null || r.out != null) && !showLate && earlyOutMin === 0 && earlyStartMin === 0;
 
   return {
     configured: true,
@@ -113,6 +131,7 @@ export function shiftVariance(
     lateMin: showLate ? lateMin : 0,
     lateLevel,
     earlyOutMin,
+    earlyStartMin,
     onTime,
     shiftNotConfigured: false,
   };

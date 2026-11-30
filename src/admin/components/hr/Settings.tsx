@@ -4,6 +4,7 @@ import { toast } from "sonner";
 import { normalizeDept, useApp } from "@/admin/lib/store";
 import { fmtTime, parseTime } from "@/admin/lib/calc";
 import { normalizeTasks } from "@/admin/lib/normalize-tasks";
+import { DEFAULT_MACHINE_TZ, MACHINE_TZ_OPTIONS, normalizeMachineTimeZone } from "@/admin/lib/punch-tz";
 import type { Dept } from "@/admin/lib/types";
 import { SectionTitle, TimeInput, Toggle } from "./common";
 
@@ -20,9 +21,23 @@ export function SettingsPanel() {
   return (
     <div className="space-y-8">
       <section>
-        <SectionTitle title="Rules" sub="All times are machine (USA) time. Values feed existing calc — UI layout only here." />
+        <SectionTitle title="Rules" sub="Punch pastes use the machine timezone below (ZKBioLink USA device by default). Values feed existing calc." />
         <div className="admin-emp-card grid gap-3 md:grid-cols-3">
           <label className="md:col-span-3"><span className="lbl">Company name (on PDFs)</span><input className="field" data-testid="admin-company-name" value={asText(settings.company)} onChange={(e) => setSettings({ company: e.target.value })} onInput={(e) => setSettings({ company: (e.target as HTMLInputElement).value })} /></label>
+          <label className="md:col-span-3">
+            <span className="lbl">Machine punch timezone</span>
+            <select
+              className="field"
+              data-testid="admin-machine-timezone"
+              value={normalizeMachineTimeZone(settings.machineTimeZone ?? DEFAULT_MACHINE_TZ)}
+              onChange={(e) => setSettings({ machineTimeZone: e.target.value })}
+            >
+              {MACHINE_TZ_OPTIONS.map((o) => (
+                <option key={o.value} value={o.value}>{o.label}</option>
+              ))}
+            </select>
+            <span className="admin-form-hint">Device / work-location zone for full timestamps. Clock-only pastes stay as wall minutes.</span>
+          </label>
           {num("grace", "Late grace (min)")}
           {num("breakMin", "Break allowed (min)")}
           {num("breakLeeway", "Break leeway (min)")}

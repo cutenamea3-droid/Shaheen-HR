@@ -6132,7 +6132,8 @@
     "overpay": true,
     "breakMin": 45,
     "breakLeeway": 3,
-    "satTargetHours": 4
+    "satTargetHours": 4,
+    "machineTimeZone": "America/Los_Angeles"
   },
   "team": [
     {
