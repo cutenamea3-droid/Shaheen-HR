@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { fmtTime, isCompleteTimeDraft, parseTime } from "@/admin/lib/calc";
+import { reportStatusClass, type ReportTone } from "@/admin/lib/report-status";
 
 export const todayStr = () => {
   const d = new Date();
@@ -90,9 +91,10 @@ export function Toggle({ checked, onChange, label }: { checked: boolean; onChang
   );
 }
 
-export function Tone({ tone, children }: { tone?: "red" | "green" | "blue" | undefined; children: React.ReactNode }) {
-  const cls = tone === "red" ? "text-destructive font-semibold" : tone === "green" ? "text-success font-semibold" : tone === "blue" ? "text-info font-semibold" : "";
-  return <span className={cls}>{children}</span>;
+/** Report / badge tone — Good/Average/Poor via shared report-status system. */
+export function Tone({ tone, children }: { tone?: ReportTone | undefined; children: React.ReactNode }) {
+  const cls = reportStatusClass(tone);
+  return <span className={cls || undefined}>{children}</span>;
 }
 
 export function SectionTitle({ title, sub, right }: { title: string; sub?: string; right?: React.ReactNode }) {

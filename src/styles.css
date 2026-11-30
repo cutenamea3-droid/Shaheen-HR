@@ -955,6 +955,11 @@ body:has(.admin-theme) { background-color: var(--brand-soft-white, #F7F8FA); }
   --success: var(--brand-green);
   --info: var(--brand-blue);
   --warning: #B45309;
+  /* Report status typography (Good / Average / Poor) — high contrast on light bg */
+  --report-status-good: #166534;
+  --report-status-average: #956500;
+  --report-status-poor: #B91C1C;
+  --report-status-note: #B91C1C;
   --border: color-mix(in srgb, var(--brand-slate) 12%, #e5e7eb);
   --input: color-mix(in srgb, var(--brand-slate) 16%, #e5e7eb);
   --ring: var(--brand-orange);
@@ -1450,4 +1455,59 @@ body:not(:has(.admin-theme)):not(:has(.cv-theme)) {
 .ui-glow::before,
 .panel::before {
   filter: none;
+}
+
+/* ---------- Report status typography (Good / Average / Poor) ---------- */
+.admin-theme .report-status {
+  font-size: inherit;
+  line-height: inherit;
+}
+.admin-theme .report-status--good {
+  color: var(--report-status-good, #166534);
+  font-weight: 700;
+}
+.admin-theme .report-status--average {
+  color: var(--report-status-average, #956500);
+  font-weight: 700;
+}
+.admin-theme .report-status--poor {
+  color: var(--report-status-poor, #B91C1C);
+  font-weight: 700;
+}
+.admin-theme .report-status--note {
+  color: var(--report-status-note, #B91C1C);
+  font-weight: 400;
+}
+/* Dark mode: keep exact status hues on a light chip so contrast stays strong (no neon/pale). */
+.dark .admin-theme .report-status--good,
+.dark .report-status--good {
+  color: #166534;
+  background: color-mix(in srgb, #166534 12%, #ffffff);
+  border-radius: 0.25rem;
+  padding: 0.05em 0.35em;
+}
+.dark .admin-theme .report-status--average,
+.dark .report-status--average {
+  color: #956500;
+  background: color-mix(in srgb, #956500 12%, #ffffff);
+  border-radius: 0.25rem;
+  padding: 0.05em 0.35em;
+}
+.dark .admin-theme .report-status--poor,
+.dark .report-status--poor {
+  color: #B91C1C;
+  background: color-mix(in srgb, #B91C1C 12%, #ffffff);
+  border-radius: 0.25rem;
+  padding: 0.05em 0.35em;
+}
+.dark .admin-theme .report-status--note,
+.dark .report-status--note {
+  color: #B91C1C;
+  font-weight: 400;
+}
+@media print {
+  .admin-theme .report-status--good { color: #166534 !important; font-weight: 700 !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .admin-theme .report-status--average { color: #956500 !important; font-weight: 700 !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .admin-theme .report-status--poor { color: #B91C1C !important; font-weight: 700 !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .admin-theme .report-status--note { color: #B91C1C !important; font-weight: 400 !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 }

@@ -80,7 +80,7 @@ export function shiftVariance(
     };
   }
 
-  if (r.status === "leave" || r.status === "absent") {
+  if (r.status === "leave" || r.status === "absent" || r.status === "company_off" || r.status === "comp_off") {
     return { ...empty, configured: true, skipped: true, shiftNotConfigured: false };
   }
 

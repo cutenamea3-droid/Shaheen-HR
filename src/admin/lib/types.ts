@@ -27,7 +27,7 @@ export type Employee = {
    */
   deptAssignments?: DeptAssignment[];
 };
-export type Status = "present" | "leave" | "absent" | "half";
+export type Status = "present" | "leave" | "absent" | "half" | "company_off" | "comp_off";
 /** Automatic = ZKBioLink/calc; Manual Override = HR-verified totals (re-import must not overwrite). */
 export type EntryMode = "automatic" | "manual_override";
 /** Schedule / punch warnings HR may explicitly resolve under Manual Attendance. */

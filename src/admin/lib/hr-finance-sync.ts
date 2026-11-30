@@ -3,6 +3,7 @@
  * Bridges live finance, OT approvals, bonuses, payroll policy, expenses, audit.
  */
 import { useBonusStore } from "./bonus-store";
+import { useCompanyOffStore } from "./company-off-store";
 import { useEmployeeFinanceLive } from "./employee-finance-live";
 import { useExpensesStore } from "./expenses-store";
 import { defaultExpenseCategories } from "./expenses-logic";
@@ -38,6 +39,12 @@ export function exportHrFinanceBlob(): HrFinanceBlob {
       audit: Array.isArray(expenses.audit) ? expenses.audit : [],
     },
     hrAudit: useHrAuditHistory.getState().events,
+    companyOff: {
+      events: useCompanyOffStore.getState().events,
+      credits: useCompanyOffStore.getState().credits,
+      extraPays: useCompanyOffStore.getState().extraPays,
+      outcomes: useCompanyOffStore.getState().outcomes,
+    },
   });
 }
 
@@ -62,6 +69,12 @@ export function importHrFinanceBlob(raw: unknown): void {
     audit: blob.expenses.audit,
   });
   useHrAuditHistory.setState({ events: blob.hrAudit });
+  useCompanyOffStore.setState({
+    events: blob.companyOff.events,
+    credits: blob.companyOff.credits,
+    extraPays: blob.companyOff.extraPays,
+    outcomes: blob.companyOff.outcomes,
+  });
 }
 
 type Unsub = () => void;
@@ -75,6 +88,7 @@ export function subscribeHrFinance(listener: () => void): Unsub {
     usePayrollPolicyStore.subscribe(listener),
     useExpensesStore.subscribe(listener),
     useHrAuditHistory.subscribe(listener),
+    useCompanyOffStore.subscribe(listener),
   ];
   return () => unsubs.forEach((u) => u());
 }

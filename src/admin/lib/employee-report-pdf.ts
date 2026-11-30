@@ -5,6 +5,7 @@
 import { jsPDF } from "jspdf";
 import autoTable from "jspdf-autotable";
 import { fmtHours, shortDate } from "./calc";
+import { reportStatusPdfStyles, toneFromStatusLabel } from "./report-status";
 import { RATING_LABEL, type Rating } from "./types";
 import type { Data } from "./reports";
 import { buildMonthlyReportModel, monthLabel, type EmpMonth } from "./monthly-report-model";
@@ -159,6 +160,15 @@ function renderEmployee(doc: jsPDF, emp: EmpMonth, opts: {
     styles: { fontSize: 9.5, cellPadding: 3 },
     headStyles: { fillColor: PDF_THEME.forest, textColor: PDF_THEME.white },
     margin: { left: MARGIN.left, right: MARGIN.right },
+    didParseCell: (h) => {
+      if (h.section !== "body" || h.column.index !== 0) return;
+      const label = Array.isArray(h.row.raw) ? String(h.row.raw[0] ?? "") : "";
+      const styles = reportStatusPdfStyles(toneFromStatusLabel(label));
+      if (styles) {
+        h.cell.styles.textColor = styles.textColor;
+        h.cell.styles.fontStyle = styles.fontStyle;
+      }
+    },
   });
   y = ((doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable?.finalY ?? y) + 14;
 

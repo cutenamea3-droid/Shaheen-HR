@@ -203,7 +203,7 @@ export function Performance() {
                     <ul className="space-y-1 text-sm">
                       {facts.map((f, i) => (
                         <li key={`${f.kind}-${i}`}>
-                          <Tone tone="red">
+                          <Tone tone="note">
                             {asText(f.kind)}: {asText(f.detail)}
                           </Tone>
                         </li>

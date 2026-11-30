@@ -2,7 +2,7 @@ import { useMemo, useRef, useState } from "react";
 import { useApp } from "@/admin/lib/store";
 import { monthDays } from "@/admin/lib/calc";
 import {
-  dailyAttendance, dailyCombined, dailyPerformance, downloadCsv, downloadPdf, downloadPayrollCsv,
+  dailyAttendance, dailyCombined, dailyPerformance, downloadCsv, downloadExcel, downloadPdf, downloadPayrollCsv,
   monthlyAttendance, monthlyOvertime, monthlyPerformance, type Table,
 } from "@/admin/lib/reports";
 import { downloadMonthlyPdf, type MonthlyPdfMode } from "@/admin/lib/monthly-pdf";
@@ -23,6 +23,7 @@ function Card({ title, sub, make, name }: { title: string; sub: string; make: ()
       </div>
       <div className="admin-toolbar">
         <button type="button" className="btn-primary" onClick={() => void downloadPdf(make(), company, `${name}.pdf`)}>PDF</button>
+        <button type="button" className="btn-ghost" onClick={() => downloadExcel(make(), `${name}.xls`)}>Excel</button>
         <button type="button" className="btn-ghost" onClick={() => downloadCsv(make(), `${name}.csv`)}>CSV</button>
       </div>
     </div>

@@ -5,6 +5,7 @@
 import { jsPDF } from "jspdf";
 import autoTable from "jspdf-autotable";
 import { fmtHours } from "./calc";
+import { REPORT_STATUS, reportStatusPdfStyles, toneFromStatusLabel } from "./report-status";
 import type { Data } from "./reports";
 import {
   buildMonthlyReportModel,
@@ -25,7 +26,10 @@ export const PDF_THEME = {
   charcoal: [32, 42, 54] as [number, number, number],
   muted: [90, 100, 112] as [number, number, number],
   line: [200, 208, 200] as [number, number, number],
-  warn: [176, 48, 48] as [number, number, number],
+  warn: REPORT_STATUS.note.rgb,
+  statusGood: REPORT_STATUS.good.rgb,
+  statusAverage: REPORT_STATUS.average.rgb,
+  statusPoor: REPORT_STATUS.poor.rgb,
   white: [255, 255, 255] as [number, number, number],
   zebra: [248, 250, 248] as [number, number, number],
 };
@@ -230,10 +234,24 @@ function table(
   return lastY(doc) + 14;
 }
 
-function warnCell(t: string | number, on: boolean): string | { content: string; styles: { textColor: [number, number, number]; fontStyle: "bold" } } {
+function warnCell(
+  t: string | number,
+  on: boolean,
+): string | { content: string; styles: { textColor: [number, number, number]; fontStyle: "bold" | "normal" } } {
   const content = String(t);
   if (!on) return content;
-  return { content, styles: { textColor: PDF_THEME.warn, fontStyle: "bold" } };
+  // Attendance warn counts use note red (regular) — not bold Poor status labels.
+  const styles = reportStatusPdfStyles("note")!;
+  return { content, styles };
+}
+
+function ratingStatusCell(
+  label: string,
+): string | { content: string; styles: { textColor: [number, number, number]; fontStyle: "bold" | "normal" } } {
+  const tone = toneFromStatusLabel(label);
+  const styles = reportStatusPdfStyles(tone);
+  if (!styles) return label;
+  return { content: label, styles };
 }
 
 function legend(doc: jsPDF, y: number, chrome: Parameters<typeof drawPageChrome>[1]): number {
@@ -297,8 +315,10 @@ function renderNotes(
     n.employee,
     n.date,
     n.source === "attendance" ? "Attendance" : "Performance",
-    n.rating ?? "—",
-    n.text,
+    n.rating ? ratingStatusCell(n.rating) : "—",
+    n.text
+      ? { content: n.text, styles: reportStatusPdfStyles("note")! }
+      : "",
   ]);
   return table(doc, y, ["#", "Employee", "Date", "Source", "Rating", "Note / reason"], rows, {
     widths: {

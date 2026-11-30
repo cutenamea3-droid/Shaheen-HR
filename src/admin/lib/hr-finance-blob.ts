@@ -11,6 +11,12 @@ import type {
   SalaryPaymentRecord,
 } from "./employee-finance-types";
 import type { BonusRecord } from "./bonus-store";
+import type {
+  CompanyOffEvent,
+  CompanyOffOutcomeRow,
+  CompOffCredit,
+  HolidayExtraPayRow,
+} from "./company-off-store";
 import type { ExpenseAuditEvent, ExpenseBudget, ExpenseCategory, ExpenseRecord, ExpenseTemplate } from "./expenses-types";
 import { defaultExpenseCategories } from "./expenses-logic";
 import type { HrAuditEvent } from "./hr-audit-history";
@@ -40,6 +46,13 @@ export type HrFinanceBlob = {
   payrollPolicy: PayrollPolicy;
   expenses: HrFinanceExpensesSlice;
   hrAudit: HrAuditEvent[];
+  /** Company Paid Off / Comp Off / Extra holiday pay (salary daily rate). */
+  companyOff: {
+    events: CompanyOffEvent[];
+    credits: CompOffCredit[];
+    extraPays: HolidayExtraPayRow[];
+    outcomes: CompanyOffOutcomeRow[];
+  };
 };
 
 const asArr = <T,>(v: unknown): T[] => (Array.isArray(v) ? (v as T[]) : []);
@@ -134,6 +147,7 @@ export function emptyHrFinanceBlob(): HrFinanceBlob {
       audit: [],
     },
     hrAudit: [],
+    companyOff: { events: [], credits: [], extraPays: [], outcomes: [] },
   };
 }
 
@@ -164,5 +178,14 @@ export function healHrFinanceBlob(raw: unknown): HrFinanceBlob {
     hrAudit: asArr<unknown>(o.hrAudit)
       .map((e) => normalizeHrAuditEvent(e))
       .filter((e): e is HrAuditEvent => !!e),
+    companyOff: (() => {
+      const co = asObj<Record<string, unknown>>(o.companyOff) ?? {};
+      return {
+        events: asArr<CompanyOffEvent>(co.events).filter((e) => e && typeof e === "object"),
+        credits: asArr<CompOffCredit>(co.credits).filter((e) => e && typeof e === "object"),
+        extraPays: asArr<HolidayExtraPayRow>(co.extraPays).filter((e) => e && typeof e === "object"),
+        outcomes: asArr<CompanyOffOutcomeRow>(co.outcomes).filter((e) => e && typeof e === "object"),
+      };
+    })(),
   };
 }

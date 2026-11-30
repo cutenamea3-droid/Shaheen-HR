@@ -211,10 +211,17 @@ describe("payroll verify — Payable vs Actual Paid + Bonus line", () => {
       bonusNote: "festival",
     });
 
-    expect(row.lines.map((l) => l.kind)).toEqual(["basic", "overtime", "additional_day", "bonus"]);
+    expect(row.lines.map((l) => l.kind)).toEqual([
+      "basic",
+      "overtime",
+      "additional_day",
+      "holiday_extra",
+      "bonus",
+    ]);
     expect(row.lines.find((l) => l.kind === "bonus")?.amountPkr).toBe(10000);
     expect(row.lines.find((l) => l.kind === "overtime")?.amountPkr).toBe(1000);
     expect(row.lines.find((l) => l.kind === "additional_day")?.amountPkr).toBe(2000);
+    expect(row.lines.find((l) => l.kind === "holiday_extra")?.amountPkr).toBe(0);
     expect(row.actualPaidPkr).toBe(50000);
     expect(row.payablePkr).toBe(100000 + 1000 + 2000 + 10000);
     expect(row.variancePkr).toBe(row.payablePkr - 50000);

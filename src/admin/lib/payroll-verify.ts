@@ -17,7 +17,7 @@ import {
 import type { OtApprovalRow } from "./ot-approval";
 import { approvedMinutesForEmployee } from "./ot-approval";
 
-export type PayableLineKind = "basic" | "overtime" | "additional_day" | "bonus";
+export type PayableLineKind = "basic" | "overtime" | "additional_day" | "bonus" | "holiday_extra";
 
 export type PayableLine = {
   kind: PayableLineKind;
@@ -63,6 +63,10 @@ export function buildPayrollVerifyRow(input: {
   payment: SalaryPaymentRecord | undefined;
   bonusPkr?: number;
   bonusNote?: string;
+  /** Approved company-holiday extra pay (salary daily rate) — never PKR 2,000 addl-day. */
+  holidayExtraPkr?: number;
+  holidayExtraNote?: string;
+  holidayExtraNeedsPolicy?: boolean;
 }): PayrollVerifyRow {
   const ot = approvedMinutesForEmployee(input.approvals, input.employeeId, input.month, "overtime");
   const addl = approvedMinutesForEmployee(input.approvals, input.employeeId, input.month, "additional_day");
@@ -95,7 +99,29 @@ export function buildPayrollVerifyRow(input: {
     label: "Approved additional days",
     amountPkr: addlPay.ok ? addlPay.amountPkr : null,
     gate: addlPay.ok ? null : addlPay,
-    detail: `${addl.days} approved day(s) × configurable day rate (historical ref Rs ${input.policy.additionalDayRatePkr})`,
+    detail: `${addl.days} approved day(s) × configurable day rate (historical ref Rs ${input.policy.additionalDayRatePkr}) · not company holiday pay`,
+  });
+
+  const holidayExtra = input.holidayExtraPkr ?? 0;
+  const holidayGate: PolicyDenied | null = input.holidayExtraNeedsPolicy
+    ? {
+        ok: false,
+        code: "needs_policy_confirmation",
+        message: "Needs Policy Confirmation: holiday daily rate requires confirmed working-days divisor",
+      }
+    : null;
+  lines.push({
+    kind: "holiday_extra",
+    label: "Company holiday extra (daily rate)",
+    amountPkr: holidayGate ? null : holidayExtra,
+    gate: holidayGate,
+    detail:
+      (input.holidayExtraNote == null
+        ? ""
+        : typeof input.holidayExtraNote === "string"
+          ? input.holidayExtraNote.trim()
+          : String(input.holidayExtraNote).trim()) ||
+      "Salary-based daily rate (basic ÷ divisor) — never PKR 2,000 ordinary additional-day rate",
   });
 
   const bonus = input.bonusPkr ?? 0;
@@ -110,7 +136,7 @@ export function buildPayrollVerifyRow(input: {
         : typeof input.bonusNote === "string"
           ? input.bonusNote.trim()
           : String(input.bonusNote).trim()) ||
-      "Separate from OT and Additional days — never auto-merged",
+      "Separate from OT, Additional days, and holiday extra — never auto-merged",
   });
 
   let payablePkr = 0;

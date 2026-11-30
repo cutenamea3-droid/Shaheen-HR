@@ -1,9 +1,15 @@
 import { jsPDF } from "jspdf";
 import autoTable from "jspdf-autotable";
 import { calcDay, fmtHours, fmtTime, monthDays, prettyDate, shortDate, type DayCalc } from "./calc";
+import {
+  ratingTone,
+  reportStatusInlineStyle,
+  reportStatusPdfStyles,
+  type ReportTone,
+} from "./report-status";
 import { RATING_LABEL, type DayRec, type Dept, type Employee, type Perf, type Rating, type Settings } from "./types";
 
-export type Tone = "red" | "green" | "blue";
+export type Tone = ReportTone;
 export type Cell = { t: string; c?: Tone | undefined };
 export type Table = { title: string; head: string[]; rows: Cell[][]; widths?: number[]; noWrapFirst?: boolean };
 export type Data = {
@@ -15,8 +21,7 @@ export type Data = {
 };
 
 const C = (t: string | number, c?: Tone): Cell => ({ t: String(t), c });
-export const ratingTone = (r: Rating | ""): Tone | undefined =>
-  r === "excellent" ? "blue" : r === "good" ? "green" : r === "needs" || r === "poor" ? "red" : undefined;
+export { ratingTone };
 const shiftText = (d?: Dept) => (d ? `${fmtTime(d.start)} – ${fmtTime(d.end)}` : "—");
 
 export function autoNote(c: DayCalc) {
@@ -25,13 +30,20 @@ export function autoNote(c: DayCalc) {
 }
 
 function punchCell(rec: DayRec, c: DayCalc, k: "in" | "bin" | "bout" | "out"): Cell {
-  if (rec.status === "leave") return C("Leave");
-  if (rec.status === "absent") return C("Absent", "red");
+  if (rec.status === "leave" || rec.status === "company_off" || rec.status === "comp_off") {
+    if (rec.status === "company_off") return C("Company Paid Off");
+    if (rec.status === "comp_off") return C("Compensatory Paid Off");
+    return C("Leave");
+  }
+  if (rec.status === "absent") return C("Absent", "note");
   if ((k === "bin" || k === "bout") && (c.isSat || rec.noBreak)) return C("No break");
   const missing = Array.isArray(c.missing) ? c.missing : [];
-  if (missing.includes(k)) return C("Miss punch", "red");
+  if (missing.includes(k)) return C("Miss punch", "note");
   const v = rec[k];
-  const tone = (k === "in" && c.lateLevel === "late") || ((k === "bin" || k === "bout") && c.breakLevel === "over") ? "red" : undefined;
+  const tone =
+    (k === "in" && c.lateLevel === "late") || ((k === "bin" || k === "bout") && c.breakLevel === "over")
+      ? "note"
+      : undefined;
   return C(fmtTime(v), tone);
 }
 
@@ -69,11 +81,11 @@ function attendanceCells(x: ReturnType<typeof dayRows>[number]): Cell[] {
     punchCell(rec, c, "bin"),
     punchCell(rec, c, "bout"),
     punchCell(rec, c, "out"),
-    C(c.breakTaken != null ? `${c.breakTaken}m` : "—", c.breakLevel === "over" ? "red" : undefined),
-    C(c.worked != null ? fmtHours(c.worked) : "—", c.satTargetMiss ? "red" : undefined),
+    C(c.breakTaken != null ? `${c.breakTaken}m` : "—", c.breakLevel === "over" ? "note" : undefined),
+    C(c.worked != null ? fmtHours(c.worked) : "—", c.satTargetMiss ? "note" : undefined),
     C(c.overtimeMin ? fmtHours(c.overtimeMin) : "—"),
-    C(remarks, violations.length ? "red" : undefined),
-    C(rec.note),
+    C(remarks, violations.length ? "note" : undefined),
+    C(rec.note, rec.note ? "note" : undefined),
   ];
 }
 
@@ -86,13 +98,14 @@ export function dailyAttendance(data: Data, date: string): Table {
 export function dailyPerformance(data: Data, date: string): Table {
   const rows = dayRows(data, date).map((x) => {
     const tone = ratingTone(x.p?.rating ?? "");
+    const noteText = x.p?.note ?? "";
     return [
       C(x.i + 1),
       C(x.e.name),
       C(x.dept?.name ?? "—"),
       C(x.p?.rating ? RATING_LABEL[x.p.rating] : "Not rated", tone),
-      C(autoNote(x.c) || "None", (Array.isArray(x.c.violations) ? x.c.violations : []).length ? "red" : undefined),
-      C(x.p?.note ?? "", tone),
+      C(autoNote(x.c) || "None", (Array.isArray(x.c.violations) ? x.c.violations : []).length ? "note" : undefined),
+      C(noteText, noteText ? "note" : undefined),
     ];
   });
   return { title: `Daily Performance Report — ${prettyDate(date)}`, head: ["#", "Employee", "Dept", "Performance", "Violations", "Performance note"], rows };
@@ -102,7 +115,15 @@ export function dailyCombined(data: Data, date: string): Table {
   const rows = dayRows(data, date).map((x) => {
     const tone = ratingTone(x.p?.rating ?? "");
     const a = attendanceCells(x);
-    return [...a.slice(0, 3), ...a.slice(4, 10), a[10]!, a[11]!, C(x.p?.rating ? RATING_LABEL[x.p.rating] : "—", tone), C([x.rec!.note, x.p?.note].filter(Boolean).join(" | "), tone)];
+    const notes = [x.rec!.note, x.p?.note].filter(Boolean).join(" | ");
+    return [
+      ...a.slice(0, 3),
+      ...a.slice(4, 10),
+      a[10]!,
+      a[11]!,
+      C(x.p?.rating ? RATING_LABEL[x.p.rating] : "—", tone),
+      C(notes, notes ? "note" : undefined),
+    ];
   });
   return {
     title: `Daily Attendance & Performance — ${prettyDate(date)}`,
@@ -153,17 +174,22 @@ export function monthlyAttendance(data: Data, month: string): Table[] {
       C(worked.length),
       C(fmtHours(hours)),
       C(list(grace)),
-      C(list(late), late.length ? "red" : undefined),
-      C(list(ob), ob.length ? "red" : undefined),
-      C(list(miss), miss.length ? "red" : undefined),
+      C(list(late), late.length ? "note" : undefined),
+      C(list(ob), ob.length ? "note" : undefined),
+      C(list(miss), miss.length ? "note" : undefined),
       C(list(halfs)),
       C(paid),
-      C(unpaid, unpaid ? "red" : undefined),
-      C(absent, absent ? "red" : undefined),
-      C(list(sat), sat.length ? "red" : undefined),
+      C(unpaid, unpaid ? "note" : undefined),
+      C(absent, absent ? "note" : undefined),
+      C(list(sat), sat.length ? "note" : undefined),
     ]);
     m.filter((x) => x.rec.note || x.p?.note).forEach((x) =>
-      notes.push([C(shortName(e.name)), C(shortDate(x.d)), C(x.rec.note), C(x.p?.note ?? "")]),
+      notes.push([
+        C(shortName(e.name)),
+        C(shortDate(x.d)),
+        C(x.rec.note, x.rec.note ? "note" : undefined),
+        C(x.p?.note ?? "", x.p?.note ? "note" : undefined),
+      ]),
     );
   });
   return [
@@ -189,13 +215,20 @@ export function monthlyPerformance(data: Data, month: string): Table[] {
     rows.push([
       C(i + 1),
       C(e.name),
-      C(cnt("excellent"), cnt("excellent") ? "blue" : undefined),
-      C(cnt("good"), cnt("good") ? "green" : undefined),
-      C(cnt("average")),
-      C(list(bad), bad.length ? "red" : undefined),
-      C(list(viol), viol.length ? "red" : undefined),
+      C(cnt("excellent"), cnt("excellent") ? "good" : undefined),
+      C(cnt("good"), cnt("good") ? "good" : undefined),
+      C(cnt("average"), cnt("average") ? "average" : undefined),
+      C(list(bad), bad.length ? "poor" : undefined),
+      C(list(viol), viol.length ? "note" : undefined),
     ]);
-    m.filter((x) => x.p?.note).forEach((x) => notes.push([C(shortName(e.name)), C(shortDate(x.d)), C(x.p?.rating ? RATING_LABEL[x.p.rating] : "—", ratingTone(x.p!.rating)), C(x.p!.note, ratingTone(x.p!.rating))]));
+    m.filter((x) => x.p?.note).forEach((x) =>
+      notes.push([
+        C(shortName(e.name)),
+        C(shortDate(x.d)),
+        C(x.p?.rating ? RATING_LABEL[x.p.rating] : "—", ratingTone(x.p!.rating)),
+        C(x.p!.note, "note"),
+      ]),
+    );
   });
   return [
     { title: `Monthly Performance Report — ${monthLabel(month)}`, head: ["#", "Employee", "Excellent", "Good", "Average", "Needs impr. / Poor", "Violation days"], rows },
@@ -235,8 +268,6 @@ export function monthLabel(month: unknown) {
   const [y = 2026, m = 1] = key.split("-").map(Number);
   return new Date(y, m - 1, 1).toLocaleDateString("en-US", { month: "long", year: "numeric" });
 }
-
-const TONE: Record<Tone, [number, number, number]> = { red: [200, 30, 30], green: [20, 130, 60], blue: [25, 80, 200] };
 
 let logoData: string | null = null;
 async function loadLogo() {
@@ -282,9 +313,10 @@ export async function downloadPdf(tables: Table[], company: string, filename: st
       didParseCell: (h) => {
         if (h.section !== "body") return;
         const tone = rows[h.row.index]?.[h.column.index]?.c;
-        if (tone) {
-          h.cell.styles.textColor = TONE[tone];
-          h.cell.styles.fontStyle = "bold";
+        const styles = reportStatusPdfStyles(tone);
+        if (styles) {
+          h.cell.styles.textColor = styles.textColor;
+          h.cell.styles.fontStyle = styles.fontStyle;
         }
       },
     });
@@ -301,6 +333,47 @@ export async function downloadPdf(tables: Table[], company: string, filename: st
     }
   });
   doc.save(filename);
+}
+
+/**
+ * Excel-friendly HTML workbook with inline Good/Average/Poor styles.
+ * Excel opens .xls HTML; colors/bold match the shared report-status system.
+ */
+export function downloadExcel(tables: Table[], filename: string) {
+  const esc = (s: string) =>
+    String(s)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  const list = Array.isArray(tables) ? tables : [];
+  const parts = list.map((t) => {
+    const head = Array.isArray(t.head) ? t.head : [];
+    const rows = Array.isArray(t.rows) ? t.rows : [];
+    const th = head.map((h) => `<th>${esc(h)}</th>`).join("");
+    const body = rows
+      .map((r) => {
+        const cells = (Array.isArray(r) ? r : [])
+          .map((c) => {
+            const st = reportStatusInlineStyle(c.c);
+            const style = st
+              ? `color:${st.color};font-weight:${st.fontWeight};`
+              : "";
+            return `<td style="${style}">${esc(c.t).replace(/\n/g, "<br/>")}</td>`;
+          })
+          .join("");
+        return `<tr>${cells}</tr>`;
+      })
+      .join("");
+    return `<h3>${esc(t.title)}</h3><table border="1" cellpadding="4" cellspacing="0"><thead><tr>${th}</tr></thead><tbody>${body}</tbody></table>`;
+  });
+  const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>Shaheen Reports</title></head><body>${parts.join("<br/>")}</body></html>`;
+  const blob = new Blob([html], { type: "application/vnd.ms-excel;charset=utf-8" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = filename.endsWith(".xls") ? filename : `${filename.replace(/\.csv$/i, "")}.xls`;
+  a.click();
+  URL.revokeObjectURL(a.href);
 }
 
 export function downloadCsv(tables: Table[], filename: string) {
@@ -376,7 +449,7 @@ export function payrollSummary(data: Data, from: string, to: string): PayrollRow
         daysAbsent++;
         continue;
       }
-      if (rec.status === "leave") continue;
+      if (rec.status === "leave" || rec.status === "company_off" || rec.status === "comp_off") continue;
       if (rec.status === "present" || rec.status === "half") daysPresent++;
       const c = calcDay(e, dept, d, rec, data.settings);
       if (c.extraDay) {

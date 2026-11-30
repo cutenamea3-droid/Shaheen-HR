@@ -4,6 +4,7 @@ import {
   BarChart3,
   CalendarClock,
   CalendarDays,
+  CalendarOff,
   ChevronsLeft,
   ChevronsRight,
   ClipboardList,
@@ -29,6 +30,7 @@ import { SystemLogs } from "@/admin/components/hr/SystemLogs";
 import { Overtime } from "@/admin/components/hr/Overtime";
 import { EmployeeDirectory } from "@/admin/components/hr/EmployeeDirectory";
 import { LeaveManagement } from "@/admin/components/hr/LeaveManagement";
+import { CompanyPaidOff } from "@/admin/components/hr/CompanyPaidOff";
 import { MyHrToday } from "@/admin/components/hr/MyHrToday";
 import { SalaryPayments } from "@/admin/components/hr/SalaryPayments";
 import { ExpensesManagement } from "@/admin/components/hr/ExpensesManagement";
@@ -464,6 +466,7 @@ const TABS = [
   ["overview", "Overview", Overview, BarChart3],
   ["attendance", "Attendance", Attendance, CalendarClock],
   ["leave", "Leave", LeaveManagement, CalendarDays],
+  ["company-off", "Company Off", CompanyPaidOff, CalendarOff],
   ["performance", "Performance", Performance, Star],
   ["overtime", "Overtime", Overtime, Timer],
   ["reports", "CEO Reports", Reports, FileText],
@@ -477,7 +480,7 @@ const TABS = [
   ["settings", "Settings", SettingsPanel, Settings],
 ] as const;
 
-const OPS_IDS = new Set(["hr-today", "overview", "attendance", "leave", "performance", "overtime"]);
+const OPS_IDS = new Set(["hr-today", "overview", "attendance", "leave", "company-off", "performance", "overtime"]);
 const REPORT_IDS = new Set(["reports", "audit-history", "tasks"]);
 const PEOPLE_IDS = new Set(["team", "directory"]);
 const FINANCE_IDS = new Set(["salary-pay", "payroll-verify", "expenses"]);
@@ -488,6 +491,7 @@ const TAB_TITLE: Record<string, string> = {
   overview: "Overview",
   attendance: "Attendance",
   leave: "Leave Management",
+  "company-off": "Company Paid Off & Comp Days",
   performance: "Performance & Follow-Ups",
   overtime: "Overtime & Approval",
   reports: "CEO Reports",
