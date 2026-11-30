@@ -1,7 +1,7 @@
 /**
  * DMV DEL Completed + Enrolled tracking — stored on DMV Row jsonb only.
  * Never mutates Future Plan text (cells[7]) or DMV status dropdown.
- * Never auto-sets enrolled when DEL flips on.
+ * Never auto-sets enrolled when DEL flips on. Toggles are independent.
  */
 import {
   cellsOf,
@@ -11,7 +11,14 @@ import {
   type Row,
 } from "./sections";
 
-export type EnrollmentPhase = "del_pending" | "enrollment_pending" | "enrollment_complete";
+export type EnrollmentPhase =
+  | "del_pending"
+  | "enrollment_pending"
+  | "enrollment_complete"
+  | "enrolled_only";
+
+/** Compact DMV table filter ids (pill-aligned). */
+export type EnrollmentFilterId = "all" | "del" | "enrolled";
 
 export type DmvEnrollmentPatch = {
   delCompleted?: boolean;
@@ -35,23 +42,26 @@ export function isEnrolled(row: EnrollmentFlags | null | undefined): boolean {
   return Boolean(row?.enrolled);
 }
 
-/** Derived workflow phase from toggles. Enrolled without DEL still counts as DEL Pending. */
+/** Derived state from independent toggles (history / audit labels). */
 export function enrollmentPhase(row: EnrollmentFlags | null | undefined): EnrollmentPhase {
   const del = isDelCompleted(row);
   const en = isEnrolled(row);
   if (del && en) return "enrollment_complete";
   if (del) return "enrollment_pending";
+  if (en) return "enrolled_only";
   return "del_pending";
 }
 
 export function enrollmentPhaseLabel(phase: EnrollmentPhase): string {
   switch (phase) {
     case "enrollment_complete":
-      return "Enrollment Complete";
+      return "DEL + Enrolled";
     case "enrollment_pending":
-      return "DEL Done — Enrollment Pending";
+      return "DEL";
+    case "enrolled_only":
+      return "Enrolled";
     default:
-      return "DEL Pending";
+      return "Neither";
   }
 }
 
@@ -59,13 +69,29 @@ export function enrollmentPhaseLabelOf(row: EnrollmentFlags | null | undefined):
   return enrollmentPhaseLabel(enrollmentPhase(row));
 }
 
-/** True when row matches the workflow filter (all = always). */
+/** True when row matches the compact filter (all / DEL on / Enrolled on). */
 export function matchesEnrollmentFilter(
   row: EnrollmentFlags | null | undefined,
-  filter: EnrollmentPhase | "all",
+  filter: EnrollmentFilterId,
 ): boolean {
   if (filter === "all") return true;
-  return enrollmentPhase(row) === filter;
+  if (filter === "del") return isDelCompleted(row);
+  if (filter === "enrolled") return isEnrolled(row);
+  return true;
+}
+
+/** Heal persisted table prefs from the prior workflow filter ids. */
+export function healEnrollmentFilter(raw: unknown): EnrollmentFilterId {
+  if (raw === "del" || raw === "enrolled" || raw === "all") return raw;
+  // Legacy workflow chips → neutral All (compact filter replaced phases).
+  if (
+    raw === "del_pending" ||
+    raw === "enrollment_pending" ||
+    raw === "enrollment_complete"
+  ) {
+    return "all";
+  }
+  return "all";
 }
 
 function asIsoDate(raw: unknown): string {
@@ -104,7 +130,9 @@ function healHistoryEntry(raw: unknown): DelEnrollmentHistoryEntry | null {
             ? "enrollment_complete"
             : delCompleted
               ? "enrollment_pending"
-              : "del_pending",
+              : enrolled
+                ? "enrolled_only"
+                : "del_pending",
         );
   const note = typeof e.note === "string" ? e.note : undefined;
   return note != null && note !== ""
@@ -134,7 +162,7 @@ export function delEnrollmentHistoryOf(data: AppData, driverId: string): DelEnro
  * Patch DEL/Enrolled on a single DMV row (by row id).
  * Preserves cells (including Future Plan text) exactly.
  * Never auto-enrolls when DEL becomes true.
- * Turning DEL off also clears enrolled (workflow reset) with history.
+ * Toggles are independent — clearing DEL does not clear enrolled.
  */
 export function applyDmvEnrollment(
   data: AppData,
@@ -155,17 +183,8 @@ export function applyDmvEnrollment(
     const prevEnDate = asIsoDate(r.enrolledDate);
     const prevFollow = asFollowUp(r.delEnrollmentFollowUp);
 
-    let nextDel = patch.delCompleted !== undefined ? Boolean(patch.delCompleted) : prevDel;
-    let nextEn = patch.enrolled !== undefined ? Boolean(patch.enrolled) : prevEn;
-
-    // Never auto-enroll from DEL. If DEL is cleared, clear enrolled too (cannot complete without DEL).
-    if (patch.delCompleted === false) {
-      nextEn = false;
-    }
-    // Enrolled without DEL is not a valid complete state — ignore enroll-on until DEL is done.
-    if (nextEn && !nextDel) {
-      nextEn = false;
-    }
+    const nextDel = patch.delCompleted !== undefined ? Boolean(patch.delCompleted) : prevDel;
+    const nextEn = patch.enrolled !== undefined ? Boolean(patch.enrolled) : prevEn;
 
     let nextDelDate =
       patch.delCompletedDate !== undefined ? asIsoDate(patch.delCompletedDate) : prevDelDate;
@@ -179,7 +198,7 @@ export function applyDmvEnrollment(
     if (!nextDel) nextDelDate = "";
     if (!nextEn) nextEnDate = "";
 
-    // Stamp dates when toggles flip on and no date provided.
+    // Stamp dates when toggles flip on and no date provided (kept in jsonb; no UI inputs).
     if (nextDel && !prevDel && patch.delCompletedDate === undefined && !nextDelDate) {
       nextDelDate = new Date(at).toISOString().slice(0, 10);
     }
@@ -201,10 +220,12 @@ export function applyDmvEnrollment(
         ? "enrollment_complete"
         : nextDel
           ? "enrollment_pending"
-          : "del_pending",
+          : nextEn
+            ? "enrolled_only"
+            : "del_pending",
     );
     const notes: string[] = [];
-    if (nextDel !== prevDel) notes.push(nextDel ? "DEL Completed on" : "DEL Completed off");
+    if (nextDel !== prevDel) notes.push(nextDel ? "DEL on" : "DEL off");
     if (nextEn !== prevEn) notes.push(nextEn ? "Enrolled on" : "Enrolled off");
     if (nextDelDate !== prevDelDate) notes.push(`DEL date → ${nextDelDate || "cleared"}`);
     if (nextEnDate !== prevEnDate) notes.push(`Enrolled date → ${nextEnDate || "cleared"}`);

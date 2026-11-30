@@ -1,20 +1,23 @@
 /**
- * DMV DEL Completed + Enrolled — phase labels, no auto-enroll, plan text preserved.
+ * DMV DEL + Enrolled — independent compact pills, plan text preserved.
  */
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { FuturePlanCell } from "@/components/tracker/FuturePlanCell";
+import { DmvEnrollmentControls } from "@/components/tracker/DmvEnrollmentControls";
 import { setFuturePlanExpanded } from "@/lib/future-plan-expand";
 import {
   applyDmvEnrollment,
   enrollmentPhase,
   enrollmentPhaseLabel,
   enrollmentPhaseLabelOf,
+  healEnrollmentFilter,
   matchesEnrollmentFilter,
 } from "@/lib/dmv-enrollment";
 import { buildComplianceHistory } from "@/lib/compliance-history";
 import { buildSeed, SECTIONS, type AppData, type Row } from "@/lib/sections";
 import type { FuturePlanSuggestion } from "@/lib/plan-dates";
+import * as store from "@/lib/store";
 
 function clone<T>(x: T): T {
   return JSON.parse(JSON.stringify(x)) as T;
@@ -57,23 +60,36 @@ afterEach(() => {
 });
 
 describe("enrollmentPhase", () => {
-  test("neither → DEL Pending", () => {
+  test("neither → Neither", () => {
     expect(enrollmentPhase({})).toBe("del_pending");
-    expect(enrollmentPhaseLabel("del_pending")).toBe("DEL Pending");
+    expect(enrollmentPhaseLabel("del_pending")).toBe("Neither");
   });
 
-  test("DEL only → DEL Done — Enrollment Pending", () => {
+  test("DEL only → DEL", () => {
     expect(enrollmentPhase({ delCompleted: true })).toBe("enrollment_pending");
-    expect(enrollmentPhaseLabel("enrollment_pending")).toBe("DEL Done — Enrollment Pending");
+    expect(enrollmentPhaseLabel("enrollment_pending")).toBe("DEL");
   });
 
-  test("both → Enrollment Complete", () => {
+  test("Enrolled only → Enrolled", () => {
+    expect(enrollmentPhase({ enrolled: true })).toBe("enrolled_only");
+    expect(enrollmentPhaseLabel("enrolled_only")).toBe("Enrolled");
+  });
+
+  test("both → DEL + Enrolled", () => {
     expect(enrollmentPhase({ delCompleted: true, enrolled: true })).toBe("enrollment_complete");
-    expect(enrollmentPhaseLabel("enrollment_complete")).toBe("Enrollment Complete");
+    expect(enrollmentPhaseLabel("enrollment_complete")).toBe("DEL + Enrolled");
   });
+});
 
-  test("enrolled without DEL still DEL Pending", () => {
-    expect(enrollmentPhase({ enrolled: true })).toBe("del_pending");
+describe("healEnrollmentFilter", () => {
+  test("accepts compact ids and heals legacy workflow ids to all", () => {
+    expect(healEnrollmentFilter("all")).toBe("all");
+    expect(healEnrollmentFilter("del")).toBe("del");
+    expect(healEnrollmentFilter("enrolled")).toBe("enrolled");
+    expect(healEnrollmentFilter("del_pending")).toBe("all");
+    expect(healEnrollmentFilter("enrollment_pending")).toBe("all");
+    expect(healEnrollmentFilter("enrollment_complete")).toBe("all");
+    expect(healEnrollmentFilter(undefined)).toBe("all");
   });
 });
 
@@ -82,7 +98,6 @@ describe("applyDmvEnrollment", () => {
     let data = clone(buildSeed());
     const row = firstDmv(data);
     const planBefore = row.cells[7] ?? "";
-    // Ensure there is plan text to protect
     data = {
       ...data,
       sections: {
@@ -102,36 +117,39 @@ describe("applyDmvEnrollment", () => {
     expect(after.delCompleted).toBe(true);
     expect(after.enrolled).toBeFalsy();
     expect(after.cells[7]).toBe("KEEP THIS PLAN EXACTLY");
-    expect(enrollmentPhaseLabelOf(after)).toBe("DEL Done — Enrollment Pending");
+    expect(enrollmentPhaseLabelOf(after)).toBe("DEL");
     expect(after.delEnrollmentHistory?.length).toBe(1);
+    expect(after.delCompletedDate).toBe("2023-11-14");
     void planBefore;
   });
 
-  test("enrolled requires DEL; clearing DEL clears enrolled", () => {
+  test("toggles are independent — Enrolled without DEL; clearing DEL keeps Enrolled", () => {
     let data = clone(buildSeed());
     const row = firstDmv(data);
-    data = applyDmvEnrollment(data, row.id, { delCompleted: true }, 1);
-    data = applyDmvEnrollment(data, row.id, { enrolled: true }, 2);
+
+    // Enrolled alone is allowed
+    data = applyDmvEnrollment(data, row.id, { enrolled: true }, 3);
     let after = data.sections.dmv.rows.find((r) => r.id === row.id)!;
+    expect(after.enrolled).toBe(true);
+    expect(after.delCompleted).toBeFalsy();
+    expect(enrollmentPhase(after)).toBe("enrolled_only");
+
+    // Both on
+    data = applyDmvEnrollment(data, row.id, { delCompleted: true }, 4);
+    after = data.sections.dmv.rows.find((r) => r.id === row.id)!;
+    expect(after.delCompleted).toBe(true);
     expect(after.enrolled).toBe(true);
     expect(enrollmentPhase(after)).toBe("enrollment_complete");
 
-    // Attempt enroll without DEL on a fresh row — ignored
-    data = clone(buildSeed());
-    const r2 = firstDmv(data);
-    data = applyDmvEnrollment(data, r2.id, { enrolled: true }, 3);
-    after = data.sections.dmv.rows.find((r) => r.id === r2.id)!;
-    expect(after.enrolled).toBeFalsy();
-
-    // Clear DEL clears enrolled
-    data = applyDmvEnrollment(data, r2.id, { delCompleted: true, enrolled: true }, 4);
-    data = applyDmvEnrollment(data, r2.id, { delCompleted: false }, 5);
-    after = data.sections.dmv.rows.find((r) => r.id === r2.id)!;
+    // Clear DEL keeps Enrolled
+    data = applyDmvEnrollment(data, row.id, { delCompleted: false }, 5);
+    after = data.sections.dmv.rows.find((r) => r.id === row.id)!;
     expect(after.delCompleted).toBe(false);
-    expect(after.enrolled).toBe(false);
+    expect(after.enrolled).toBe(true);
+    expect(enrollmentPhase(after)).toBe("enrolled_only");
   });
 
-  test("does not touch medical or other sections; filter matches phases", () => {
+  test("does not touch medical; compact filter matches DEL / Enrolled flags", () => {
     let data = clone(buildSeed());
     const row = firstDmv(data);
     const medBefore = JSON.stringify(data.sections.medical);
@@ -139,9 +157,13 @@ describe("applyDmvEnrollment", () => {
     expect(JSON.stringify(data.sections.medical)).toBe(medBefore);
     const after = data.sections.dmv.rows.find((r) => r.id === row.id)!;
     expect(matchesEnrollmentFilter(after, "all")).toBe(true);
-    expect(matchesEnrollmentFilter(after, "enrollment_pending")).toBe(true);
-    expect(matchesEnrollmentFilter(after, "del_pending")).toBe(false);
-    expect(matchesEnrollmentFilter(after, "enrollment_complete")).toBe(false);
+    expect(matchesEnrollmentFilter(after, "del")).toBe(true);
+    expect(matchesEnrollmentFilter(after, "enrolled")).toBe(false);
+
+    data = applyDmvEnrollment(data, row.id, { enrolled: true }, 11);
+    const both = data.sections.dmv.rows.find((r) => r.id === row.id)!;
+    expect(matchesEnrollmentFilter(both, "del")).toBe(true);
+    expect(matchesEnrollmentFilter(both, "enrolled")).toBe(true);
   });
 
   test("compliance history includes DEL enrollment events", () => {
@@ -154,7 +176,7 @@ describe("applyDmvEnrollment", () => {
 });
 
 describe("FuturePlanCell DMV enrollment UI", () => {
-  test("shows toggles for dmv when row provided; not for medical", () => {
+  test("shows compact pills for dmv when row provided; not for medical", () => {
     const row: Row = {
       id: "r1",
       driverId: "d1",
@@ -176,8 +198,10 @@ describe("FuturePlanCell DMV enrollment UI", () => {
     );
     expect(screen.getByText(/My Saved Future Plan/i)).toBeTruthy();
     expect(screen.getByText("Manual plan text")).toBeTruthy();
-    expect(screen.getByText("DEL Pending")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "DEL Completed" })).toBeTruthy();
+    expect(screen.queryByText("DEL Pending")).toBeNull();
+    expect(screen.queryByText(/Follow-up/i)).toBeNull();
+    expect(screen.queryByLabelText(/DEL date/i)).toBeNull();
+    expect(screen.getByRole("button", { name: "DEL" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Enrolled" })).toBeTruthy();
     unmount();
 
@@ -193,8 +217,8 @@ describe("FuturePlanCell DMV enrollment UI", () => {
         compact
       />,
     );
-    expect(screen.queryByRole("button", { name: "DEL Completed" })).toBeNull();
-    expect(screen.queryByText("DEL Pending")).toBeNull();
+    expect(screen.queryByRole("button", { name: "DEL" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Enrolled" })).toBeNull();
   });
 
   test("DMV statusOptions unchanged — no DEL/Enrolled status strings", () => {
@@ -214,20 +238,37 @@ describe("FuturePlanCell DMV enrollment UI", () => {
 });
 
 describe("DmvEnrollmentControls interactions", () => {
-  test("Enrolled button disabled until DEL Completed", () => {
+  test("Enrolled is enabled without DEL; both pills toggle independently", () => {
+    const setSpy = vi.spyOn(store, "setDmvEnrollment").mockImplementation(() => {});
     const row: Row = { id: "r1", driverId: "d1", cells: Array(10).fill("") };
-    render(
-      <FuturePlanCell
-        sectionId="dmv"
-        rowId="r1"
-        planCol={7}
-        value=""
-        onSave={() => {}}
-        suggestion={suggestion()}
-        row={row}
-        compact
-      />,
+    render(<DmvEnrollmentControls row={row} compact />);
+
+    const delBtn = screen.getByRole("button", { name: "DEL" });
+    const enBtn = screen.getByRole("button", { name: "Enrolled" });
+    expect(enBtn).not.toBeDisabled();
+    expect(delBtn).toHaveAttribute("aria-pressed", "false");
+    expect(enBtn).toHaveAttribute("aria-pressed", "false");
+
+    fireEvent.click(enBtn);
+    expect(setSpy).toHaveBeenCalledWith("r1", { enrolled: true });
+
+    fireEvent.click(delBtn);
+    expect(setSpy).toHaveBeenCalledWith("r1", { delCompleted: true });
+  });
+
+  test("ON pills show pressed state with checkmark path", () => {
+    const row: Row = {
+      id: "r2",
+      driverId: "d2",
+      cells: Array(10).fill(""),
+      delCompleted: true,
+      enrolled: true,
+    };
+    render(<DmvEnrollmentControls row={row} />);
+    expect(screen.getByRole("button", { name: "DEL" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: "Enrolled" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
     );
-    expect(screen.getByRole("button", { name: "Enrolled" })).toBeDisabled();
   });
 });

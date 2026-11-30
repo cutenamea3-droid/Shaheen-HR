@@ -43,8 +43,18 @@ export type DataTablePrefs = {
   listScope?: "company" | "owner_operator" | "new";
   /** @deprecated Not restored — universal default is Active (Inactive section → inactive). */
   filter?: "all" | "active" | "inactive";
-  /** DMV-only enrollment workflow filter (UI prefs only — never driver data). */
-  enrollmentFilter?: "all" | "del_pending" | "enrollment_pending" | "enrollment_complete";
+  /**
+   * DMV-only compact enrollment filter (UI prefs only — never driver data).
+   * Legacy workflow ids (del_pending / enrollment_pending / enrollment_complete)
+   * are healed to "all" by healEnrollmentFilter when loading the table.
+   */
+  enrollmentFilter?:
+    | "all"
+    | "del"
+    | "enrolled"
+    | "del_pending"
+    | "enrollment_pending"
+    | "enrollment_complete";
 };
 
 export type DashboardPrefs = {
