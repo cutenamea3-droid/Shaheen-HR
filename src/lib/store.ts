@@ -732,7 +732,7 @@ export function setDriverDateOfHire(driverId: string, next: string) {
 }
 
 /**
- * DMV DEL Completed / Enrolled toggles for one DMV row.
+ * DMV DEL / Enrolled independent pill toggles for one DMV row.
  * Persists on tracker_sections dmv jsonb via normal dirty flush.
  * Does not mutate Future Plan text or status dropdown. Never auto-enrolls from DEL.
  */

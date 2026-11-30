@@ -17,8 +17,9 @@ import { analyzeRow, complianceScore, rowIsActive, statusExpiryCol } from "@/lib
 import { suggestPlanForCell } from "@/lib/plan-dates";
 import { isNewDriver, listScopeOf, matchesListScope, type ListScope } from "@/lib/driver-meta";
 import {
+  healEnrollmentFilter,
   matchesEnrollmentFilter,
-  type EnrollmentPhase,
+  type EnrollmentFilterId,
 } from "@/lib/dmv-enrollment";
 import { cellsOf, headersOf, rowsOf, sectionById } from "@/lib/sections";
 import {
@@ -55,16 +56,14 @@ const asText = (v: unknown) => (v == null ? "" : typeof v === "string" ? v : Str
 
 /** Employment filter — "Show all" excludes New Drivers (use New scope instead). */
 type Filter = "all" | "active" | "inactive";
-type EnrollmentFilter = "all" | EnrollmentPhase;
 /** The six main sections that must list the same drivers line by line. */
 const CORE = ["dmv", "medical", "queries", "ssccdl", "docs", "info"];
 
-/** DMV-only enrollment workflow chips (orthogonal to Employment / Issues defaults). */
-const ENROLLMENT_FILTERS: { id: EnrollmentFilter; label: string }[] = [
+/** Compact DMV filter chips aligned to the DEL / Enrolled pills. */
+const ENROLLMENT_FILTERS: { id: EnrollmentFilterId; label: string }[] = [
   { id: "all", label: "All" },
-  { id: "del_pending", label: "DEL Pending" },
-  { id: "enrollment_pending", label: "Enrollment Pending" },
-  { id: "enrollment_complete", label: "Enrollment Complete" },
+  { id: "del", label: "DEL" },
+  { id: "enrolled", label: "Enrolled" },
 ];
 
 export function DataTable({
@@ -94,10 +93,10 @@ export function DataTable({
   const [listScope, setListScopeState] = useState<ListScope>(
     () => loadDataTablePrefs(sectionId).listScope ?? "company",
   );
-  const [enrollmentFilter, setEnrollmentFilterState] = useState<EnrollmentFilter>(
+  const [enrollmentFilter, setEnrollmentFilterState] = useState<EnrollmentFilterId>(
     () =>
       sectionId === "dmv"
-        ? (loadDataTablePrefs(sectionId).enrollmentFilter ?? "all")
+        ? healEnrollmentFilter(loadDataTablePrefs(sectionId).enrollmentFilter)
         : "all",
   );
   const [alertsOnly, setAlertsOnlyState] = useState(() => defaultAlertsOnly());
@@ -107,7 +106,7 @@ export function DataTable({
     setFilterState(defaultDataTableEmployment(sectionId));
     setListScopeState(p.listScope ?? "company");
     setEnrollmentFilterState(
-      sectionId === "dmv" ? (p.enrollmentFilter ?? "all") : "all",
+      sectionId === "dmv" ? healEnrollmentFilter(p.enrollmentFilter) : "all",
     );
     setAlertsOnlyState(defaultAlertsOnly());
   }, [sectionId]);
@@ -119,7 +118,7 @@ export function DataTable({
     setListScopeState(v);
     saveDataTablePrefs(sectionId, { listScope: v });
   };
-  const setEnrollmentFilter = (v: EnrollmentFilter) => {
+  const setEnrollmentFilter = (v: EnrollmentFilterId) => {
     setEnrollmentFilterState(v);
     if (sectionId === "dmv") saveDataTablePrefs(sectionId, { enrollmentFilter: v });
   };
