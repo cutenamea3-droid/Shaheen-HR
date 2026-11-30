@@ -80,9 +80,15 @@ export type DayRec = {
   resolvedWarnings?: AttendanceWarningKind[];
   /**
    * Temporary Month-End provisional Present — counts for salary prep, not finalized.
-   * Optional until Temporary Attendance feature is enabled; row colors read this flag.
    */
   provisional?: boolean;
+  provisionalBy?: string;
+  provisionalAt?: number;
+  provisionalReason?: string;
+  /** Status before provisional was applied (audit). */
+  provisionalOriginalStatus?: Status;
+  /** pending | reconciled | needs_review */
+  reconciliationStatus?: "pending" | "reconciled" | "needs_review";
 };
 export type Rating = "excellent" | "good" | "average" | "needs" | "poor";
 export type Perf = { rating: Rating | ""; note: string };
@@ -106,6 +112,11 @@ export type Settings = {
    * Default America/Los_Angeles (USA machine time). Optional Asia/Karachi for work-location.
    */
   machineTimeZone?: string;
+  /**
+   * Optional Temporary Month-End Attendance — OFF by default.
+   * When ON, HR may mark selected employees Present — Provisional.
+   */
+  temporaryMonthEndEnabled?: boolean;
 };
 
 export const emptyRec = (): DayRec => ({

@@ -320,6 +320,11 @@ export function healHrBlob(
         typeof settingsRaw.machineTimeZone === "string" && settingsRaw.machineTimeZone.trim()
           ? settingsRaw.machineTimeZone.trim()
           : fallback.settings.machineTimeZone ?? "America/Los_Angeles",
+      temporaryMonthEndEnabled: Boolean(
+        (settingsRaw as Settings).temporaryMonthEndEnabled ??
+          fallback.settings.temporaryMonthEndEnabled ??
+          false,
+      ),
     },
   };
 }
@@ -463,6 +468,7 @@ export const useApp = create<State>()(
             if (k in p) next[k] = asFinite(p[k], base[k]);
           }
           if ("overpay" in p) next.overpay = Boolean(p.overpay);
+          if ("temporaryMonthEndEnabled" in p) next.temporaryMonthEndEnabled = Boolean(p.temporaryMonthEndEnabled);
           if ("machineTimeZone" in p) {
             const tz = asText(p.machineTimeZone).trim();
             next.machineTimeZone = tz || "America/Los_Angeles";

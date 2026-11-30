@@ -17,7 +17,10 @@ export type HrAuditKind =
   | "reminder_add"
   | "reminder_done"
   | "attendance_manual_override"
-  | "attendance_override_revert";
+  | "attendance_override_revert"
+  | "attendance_provisional_apply"
+  | "attendance_provisional_remove"
+  | "attendance_provisional_reconcile";
 
 export type HrAuditEvent = {
   id: string;
@@ -46,6 +49,9 @@ const KIND_SET = new Set<string>(Object.keys({
   reminder_done: 1,
   attendance_manual_override: 1,
   attendance_override_revert: 1,
+  attendance_provisional_apply: 1,
+  attendance_provisional_remove: 1,
+  attendance_provisional_reconcile: 1,
 } satisfies Record<HrAuditKind, 1>));
 
 /** Coerce audit event scalars so React never receives object children. */
@@ -85,6 +91,9 @@ export const AUDIT_KIND_LABEL: Record<HrAuditKind, string> = {
   reminder_done: "HR reminder completed",
   attendance_manual_override: "Manual HR Override",
   attendance_override_revert: "Override reverted to Automatic",
+  attendance_provisional_apply: "Temporary Present applied",
+  attendance_provisional_remove: "Temporary Present removed",
+  attendance_provisional_reconcile: "Provisional reconciled",
 };
 
 type State = {

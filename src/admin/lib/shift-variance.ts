@@ -84,6 +84,22 @@ export function shiftVariance(
     return { ...empty, configured: true, skipped: true, shiftNotConfigured: false };
   }
 
+  // Provisional Present with pending out — no Early Out / Late-as-complete chips for unfinished shift.
+  if (r.provisional && r.out == null) {
+    const hrVerified = isManualOverride(r) && !!r.hrVerified;
+    return {
+      configured: true,
+      skipped: true,
+      lateMin: 0,
+      lateLevel: "none",
+      earlyOutMin: 0,
+      earlyStartMin: 0,
+      onTime: false,
+      shiftNotConfigured: false,
+      hrVerified,
+    };
+  }
+
   const wd = weekday(opts.date);
   const isSat = wd === 6;
   const isSun = wd === 0;

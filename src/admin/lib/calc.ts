@@ -185,6 +185,8 @@ export function calcDay(emp: Employee, dept: Dept | undefined, date: string, rec
     bout = adj(bout);
   }
 
+  const provisional = !!rec.provisional;
+
   // Missing punches (one miss-punch per day, no matter how many are missing)
   if (pin == null) c.missing.push("in");
   if (!noBreakDay) {
@@ -194,8 +196,16 @@ export function calcDay(emp: Employee, dept: Dept | undefined, date: string, rec
   if (pout == null) c.missing.push("out");
   if (c.missing.length) {
     c.missPunch = true;
+    // Provisional: do not invent out; suppress miss-out violation while hours pending.
+    const onlyOutMissing =
+      provisional && pout == null && pin != null && c.missing.every((k) => k === "out" || k === "bin" || k === "bout");
     // Manual verified total hours: missing punches are audit context, not active violations.
-    if (!(manual && verifiedMin != null) && !hasResolvedWarning(rec, "miss_punch")) {
+    if (provisional && (onlyOutMissing || pout == null)) {
+      c.flags.push("Present — Provisional (hours pending)");
+      c.missPunch = false;
+      // Keep missing list for UI, but no performance violation for pending out.
+      c.violations = c.violations.filter((v) => v !== "Miss punch");
+    } else if (!(manual && verifiedMin != null) && !hasResolvedWarning(rec, "miss_punch")) {
       c.flags.push(`Miss punch (${c.missing.map((k) => LABEL[k]).join(", ")})`);
       c.violations.push("Miss punch");
     } else if (manual && verifiedMin != null) {
@@ -209,13 +219,28 @@ export function calcDay(emp: Employee, dept: Dept | undefined, date: string, rec
     c.manualWorked = true;
   } else if (pin != null && pout != null && pout > pin) {
     c.worked = pout - pin;
+  } else if (provisional) {
+    // Never invent total hours for provisional
+    c.worked = null;
+    c.flags.push(c.flags.includes("Present — Provisional (hours pending)") ? "" : "Present — Provisional (hours pending)");
+    c.flags = c.flags.filter(Boolean);
   }
 
   const half = rec.status === "half";
   if (half) c.flags.push(`Half day${rec.halfReason ? `: ${rec.halfReason}` : ""}`);
   if (c.hrVerified) c.flags.push("HR Verified");
+  if (provisional && !c.flags.some((f) => f.includes("Provisional"))) {
+    c.flags.push("Present — Provisional (hours pending)");
+  }
 
-  if (extraDayType) {
+  // Provisional must not auto-create OT / extra day / double shift — still allow late findings.
+  if (provisional) {
+    c.overtimeMin = 0;
+    c.extraDay = false;
+    c.extraDayMin = 0;
+  }
+
+  if (extraDayType && !provisional) {
     c.extraDay = true;
     c.extraDayMin = rec.extraHours != null ? Math.round(rec.extraHours * 60) : c.worked ?? 0;
     c.flags.push(`Additional day (${fmtHours(c.extraDayMin)} h)`);
@@ -231,7 +256,7 @@ export function calcDay(emp: Employee, dept: Dept | undefined, date: string, rec
       c.flags.push(f);
       c.violations.push(f);
     }
-    if (rec.otMarked && c.worked != null) {
+    if (!provisional && rec.otMarked && c.worked != null) {
       c.overtimeMin = rec.otMode === "custom" ? Math.round(rec.otHours * 60) : Math.max(0, c.worked - c.expected);
     }
   } else {
@@ -294,10 +319,10 @@ export function calcDay(emp: Employee, dept: Dept | undefined, date: string, rec
     ) {
       c.shortMin = c.expected - c.worked;
     }
-    if (rec.otMarked && c.worked != null) {
+    if (!provisional && rec.otMarked && c.worked != null) {
       c.overtimeMin = rec.otMode === "custom" ? Math.round(rec.otHours * 60) : Math.max(0, c.worked - shiftLen);
     }
-    if (emp.afterHours && rec.doubleShift && c.worked != null) {
+    if (!provisional && emp.afterHours && rec.doubleShift && c.worked != null) {
       const ext = rec.extraHours != null ? Math.round(rec.extraHours * 60) : Math.max(0, c.worked - shiftLen);
       c.extraDay = true;
       c.extraDayMin = ext;
