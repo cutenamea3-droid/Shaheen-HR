@@ -1,3 +1,4 @@
+import { hasResolvedWarning, isManualOverride, verifiedWorkedMinutes } from "./attendance-override";
 import type { DayRec, Dept, Employee, Settings } from "./types";
 
 /** Parse a pasted machine time ("5:59 AM", "05:59:12", "17:02") into minutes after midnight. */
@@ -99,6 +100,9 @@ export type DayCalc = {
   shortMin: number;
   flags: string[]; // human readable, for notes
   violations: string[]; // flags that count against performance
+  /** Worked minutes came from Manual Total Worked Hours. */
+  manualWorked?: boolean;
+  hrVerified?: boolean;
 };
 
 const LABEL = { in: "punch in", bin: "break in", bout: "break out", out: "punch out" } as const;
@@ -155,6 +159,9 @@ export function calcDay(emp: Employee, dept: Dept | undefined, date: string, rec
   c.naturalExtraDay = (isSun && !emp.afterHours) || (isSat && emp.afterHours);
   const extraDayType = c.naturalExtraDay || !!rec.extraMarked;
   const noBreakDay = isSat || rec.noBreak;
+  const manual = isManualOverride(rec);
+  const verifiedMin = manual ? verifiedWorkedMinutes(rec) : null;
+  c.hrVerified = !!rec.hrVerified && manual;
 
   let pin = rec.in;
   let bin = noBreakDay ? null : rec.bin;
@@ -177,14 +184,26 @@ export function calcDay(emp: Employee, dept: Dept | undefined, date: string, rec
   if (pout == null) c.missing.push("out");
   if (c.missing.length) {
     c.missPunch = true;
-    c.flags.push(`Miss punch (${c.missing.map((k) => LABEL[k]).join(", ")})`);
-    c.violations.push("Miss punch");
+    // Manual verified total hours: missing punches are audit context, not active violations.
+    if (!(manual && verifiedMin != null) && !hasResolvedWarning(rec, "miss_punch")) {
+      c.flags.push(`Miss punch (${c.missing.map((k) => LABEL[k]).join(", ")})`);
+      c.violations.push("Miss punch");
+    } else if (manual && verifiedMin != null) {
+      c.flags.push("Original punches retained — total hours HR verified");
+      c.missPunch = false;
+    }
   }
 
-  if (pin != null && pout != null && pout > pin) c.worked = pout - pin;
+  if (verifiedMin != null) {
+    c.worked = verifiedMin;
+    c.manualWorked = true;
+  } else if (pin != null && pout != null && pout > pin) {
+    c.worked = pout - pin;
+  }
 
   const half = rec.status === "half";
   if (half) c.flags.push(`Half day${rec.halfReason ? `: ${rec.halfReason}` : ""}`);
+  if (c.hrVerified) c.flags.push("HR Verified");
 
   if (extraDayType) {
     c.extraDay = true;
@@ -195,7 +214,7 @@ export function calcDay(emp: Employee, dept: Dept | undefined, date: string, rec
 
   if (isSat) {
     c.expected = Math.round(s.satTargetHours * 60);
-    if (c.worked != null && c.worked < c.expected) {
+    if (c.worked != null && c.worked < c.expected && !hasResolvedWarning(rec, "short")) {
       c.satTargetMiss = true;
       c.shortMin = c.expected - c.worked;
       const f = `Saturday target missed (${fmtHours(c.worked)} of ${s.satTargetHours} h)`;
@@ -207,33 +226,37 @@ export function calcDay(emp: Employee, dept: Dept | undefined, date: string, rec
     }
   } else {
     c.expected = half ? Math.round(shiftLen / 2) : shiftLen;
-    // Late — overnight after-hours: morning-side punch-in is on the post-midnight leg (+24h).
+    // Late / early-start — overnight after-hours morning-side punch-in uses +24h.
+    // Resolved warnings stay in DayRec audit but are not active violations.
     if (pin != null && !half) {
-      let latePin = pin;
-      if (emp.afterHours && dept && dept.end <= dept.start && pin <= dept.end) {
-        latePin = pin + 1440;
-      }
-      const late = latePin - start;
-      if (late > 0) {
-        c.lateMin = late;
-        if (late <= s.grace) {
-          c.lateLevel = "grace";
-          c.flags.push(`Late ${late} min (under grace)`);
-        } else {
-          c.lateLevel = "late";
-          c.flags.push(`Late ${late} min`);
-          c.violations.push(`Late ${late} min`);
-        }
-      } else if (
-        emp.afterHours &&
-        dept &&
+      const overnightGap =
+        !!emp.afterHours &&
+        !!dept &&
         dept.end <= dept.start &&
         pin > dept.end &&
         pin < start &&
-        start - pin > 120
-      ) {
-        // Far before evening start (e.g. 10:00 AM vs 5 PM–5 AM) — anomalous early start, not Late.
-        c.flags.push(`Early start ${start - pin} min before shift`);
+        start - pin > 120;
+      if (overnightGap) {
+        if (!hasResolvedWarning(rec, "early_start")) {
+          c.flags.push(`Early start ${start - pin} min before shift`);
+        }
+      } else if (!hasResolvedWarning(rec, "late")) {
+        let latePin = pin;
+        if (emp.afterHours && dept && dept.end <= dept.start && pin <= dept.end) {
+          latePin = pin + 1440;
+        }
+        const late = latePin - start;
+        if (late > 0) {
+          c.lateMin = late;
+          if (late <= s.grace) {
+            c.lateLevel = "grace";
+            c.flags.push(`Late ${late} min (under grace)`);
+          } else {
+            c.lateLevel = "late";
+            c.flags.push(`Late ${late} min`);
+            c.violations.push(`Late ${late} min`);
+          }
+        }
       }
     }
     // Break
@@ -246,14 +269,21 @@ export function calcDay(emp: Employee, dept: Dept | undefined, date: string, rec
         if (over <= s.breakLeeway) {
           c.breakLevel = "leeway";
           c.flags.push(`${over} min over break (leeway)`);
-        } else {
+        } else if (!hasResolvedWarning(rec, "break_over")) {
           c.breakLevel = "over";
           c.flags.push(`${over} min over break`);
           c.violations.push(`${over} min over break`);
         }
       }
     }
-    if (c.worked != null && c.worked < c.expected && !c.missPunch) c.shortMin = c.expected - c.worked;
+    if (
+      c.worked != null &&
+      c.worked < c.expected &&
+      !c.missPunch &&
+      !hasResolvedWarning(rec, "short")
+    ) {
+      c.shortMin = c.expected - c.worked;
+    }
     if (rec.otMarked && c.worked != null) {
       c.overtimeMin = rec.otMode === "custom" ? Math.round(rec.otHours * 60) : Math.max(0, c.worked - shiftLen);
     }

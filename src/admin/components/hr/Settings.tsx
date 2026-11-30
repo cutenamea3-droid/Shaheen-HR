@@ -37,7 +37,7 @@ export function SettingsPanel() {
                 <option key={o.value} value={o.value}>{o.label}</option>
               ))}
             </select>
-            <span className="admin-form-hint">Device / work-location zone for full timestamps. Clock-only pastes stay as wall minutes.</span>
+            <span className="admin-form-hint">ZKBioLink device is typically USA Pacific (America/Los_Angeles). Work location Asia/Karachi available for dated pastes. Clock-only pastes stay as wall minutes.</span>
           </label>
           {num("grace", "Late grace (min)")}
           {num("breakMin", "Break allowed (min)")}
