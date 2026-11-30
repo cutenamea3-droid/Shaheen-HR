@@ -399,7 +399,7 @@ export function ComplianceDrBackupControls({ className = "" }: { className?: str
               {status.lastCounts.drugEvents ?? "—"} · rates {status.lastCounts.rateCards ?? "—"} ·
               activity {status.lastCounts.portalActivity ?? "—"}
             </li>
-            <li data-automatic-backup-status>Automatic Backup: {autoStatus.message}</li>
+            <li data-automatic-backup-status>{autoStatus.message}</li>
             <li>
               Off-site configured: {String(schedule.offSiteConfigured)} · Scheduler active:{" "}
               {String(schedule.schedulerActive)}
