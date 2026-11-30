@@ -4,6 +4,7 @@ import { computeFuturePlanHighlight, planRuleFor } from "@/lib/plan-dates";
 import type { Row } from "@/lib/sections";
 import { EditableText } from "./cells";
 import { DmvEnrollmentControls } from "./DmvEnrollmentControls";
+import { ClearinghouseQueryControls } from "./ClearinghouseQueryControls";
 import { FuturePlanSuggest } from "./FuturePlanSuggest";
 
 /** Derive highlight when a full row is unavailable (unit tests / partial mounts). */
@@ -123,6 +124,12 @@ export function FuturePlanCell({
       />
       {sectionId === "dmv" && row ? (
         <DmvEnrollmentControls row={row} {...(compact ? { compact: true } : {})} />
+      ) : null}
+      {sectionId === "queries" && row && planCol === 6 ? (
+        <ClearinghouseQueryControls
+          row={row}
+          {...(compact ? { compact: true } : {})}
+        />
       ) : null}
       <FuturePlanSuggest
         suggestion={suggestion}

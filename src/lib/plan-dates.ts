@@ -234,10 +234,14 @@ export function buildFuturePlanSuggestion(
   }
 
   if (!expiryRaw.trim() || isOldExpiry(expiryRaw)) {
+    // New driver / Old / blank → no invented plan; blank automatic suggestion copy.
+    const placeholderText = isOldExpiry(expiryRaw)
+      ? "No automatic suggestion available"
+      : SUGGESTION_UNAVAILABLE;
     return {
       ...base,
       available: false,
-      text: SUGGESTION_UNAVAILABLE,
+      text: placeholderText,
       reminderDate: null,
       reminderISO: null,
       reminderLabel: null,
@@ -247,7 +251,9 @@ export function buildFuturePlanSuggestion(
       overdue: false,
       overdueDays: null,
       suppressReapply: false,
-      suppressReason: null,
+      suppressReason: isOldExpiry(expiryRaw)
+        ? "Placeholder expiry — no automatic Future Plan"
+        : null,
     };
   }
 

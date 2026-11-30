@@ -129,10 +129,16 @@ describe("calendar date arithmetic", () => {
 describe("suggestion safety", () => {
   test("missing / invalid / Old → unavailable message", () => {
     const rule = planRuleFor("queries", 6)!;
-    for (const exp of ["", "Missing", " Old", "not-a-date"]) {
+    for (const exp of ["", "Missing", "not-a-date"]) {
       const s = buildFuturePlanSuggestion(rule, row(["D", "Valid", exp, "", "", "", "", "", "Active", ""]));
       expect(s.available).toBe(false);
       expect(s.text).toBe(SUGGESTION_UNAVAILABLE);
+    }
+    // Clearinghouse placeholders ("Old" / "New driver") → explicit blank suggestion copy
+    for (const exp of [" Old", "New driver"]) {
+      const s = buildFuturePlanSuggestion(rule, row(["D", "Valid", exp, "", "", "", "", "", "Active", ""]));
+      expect(s.available).toBe(false);
+      expect(s.text).toBe("No automatic suggestion available");
     }
   });
 

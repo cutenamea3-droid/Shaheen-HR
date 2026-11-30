@@ -55,6 +55,18 @@ export type DataTablePrefs = {
     | "del_pending"
     | "enrollment_pending"
     | "enrollment_complete";
+  /** Queries/Clearinghouse workflow filter (UI prefs only — never invents driver data). */
+  clearinghouseQueryFilter?:
+    | "all"
+    | "pre_employment"
+    | "annual_limited"
+    | "annual_full"
+    | "current"
+    | "historical"
+    | "multiple_active"
+    | "missing_required"
+    | "annual_due_soon"
+    | "needs_review";
 };
 
 export type DashboardPrefs = {

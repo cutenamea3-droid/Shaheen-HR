@@ -24,6 +24,15 @@ import {
   enrollmentPhaseLabelOf,
   type DmvEnrollmentPatch,
 } from "./dmv-enrollment";
+import {
+  applyAnnualQueryType,
+  applyArchiveCurrentQueries,
+  applyReturningDriverPeriod,
+  queriesRowDriverName,
+  typeLabel,
+  type ReturningDriverOpts,
+} from "./clearinghouse-queries";
+import type { QueryType } from "./sections";
 import { getDriverDrugTestMode } from "./driver-hr/drug-test-mode";
 import { useDrugTestMock } from "./driver-hr/drug-test-mock";
 import {
@@ -763,6 +772,86 @@ export function setDmvEnrollment(rowId: string, patch: DmvEnrollmentPatch) {
       /* never block saves */
     }
   }
+}
+
+/**
+ * Annual Query Full / Limited toggle (Queries row jsonb).
+ * Preserves all cells including Future Plans. Consent representation only — not FMCSA claim.
+ */
+export function setAnnualQueryType(rowId: string, nextType: QueryType) {
+  const before = rowsOf(state.sections.queries).find((r) => r.id === rowId);
+  const prevCells = before ? [...cellsOf(before)] : null;
+  update((d) => applyAnnualQueryType(d, rowId, nextType));
+  const after = rowsOf(state.sections.queries).find((r) => r.id === rowId);
+  if (prevCells && after) {
+    const nextCells = cellsOf(after);
+    for (let i = 0; i < Math.max(prevCells.length, nextCells.length); i++) {
+      if ((prevCells[i] ?? "") !== (nextCells[i] ?? "")) {
+        console.error("setAnnualQueryType must not mutate Queries cells");
+        break;
+      }
+    }
+  }
+  if (after) {
+    const name = queriesRowDriverName(after);
+    try {
+      void import("./portal-local").then(({ logLocalActivity }) => {
+        logLocalActivity({
+          actorName: "Driver Compliance",
+          action: `Clearinghouse Annual type → ${typeLabel(nextType)} on ${name}`,
+          sectionId: "queries",
+        });
+      });
+    } catch {
+      /* never block saves */
+    }
+  }
+}
+
+/**
+ * Returning driver: archive current queries to history; new Pre-Employment Full primary.
+ * Same driverId — never deletes prior Annual documents.
+ */
+export function startReturningDriverPeriod(rowId: string, opts?: ReturningDriverOpts) {
+  const before = rowsOf(state.sections.queries).find((r) => r.id === rowId);
+  const prevPlans = before
+    ? {
+        annual: cellsOf(before)[6] ?? "",
+        pre: cellsOf(before)[7] ?? "",
+      }
+    : null;
+  update((d) => applyReturningDriverPeriod(d, rowId, opts ?? {}));
+  const after = rowsOf(state.sections.queries).find((r) => r.id === rowId);
+  // Prior plans must survive in clearinghouseQueries history (not silently dropped).
+  if (prevPlans && after) {
+    const hist = after.clearinghouseQueries ?? [];
+    const hasAnnPlan =
+      !prevPlans.annual || hist.some((q) => (q.futurePlan ?? "") === prevPlans.annual);
+    const hasPrePlan =
+      !prevPlans.pre || hist.some((q) => (q.futurePlan ?? "") === prevPlans.pre);
+    if (!hasAnnPlan || !hasPrePlan) {
+      console.error("startReturningDriverPeriod must preserve prior Future Plans in history");
+    }
+  }
+  if (after) {
+    const name = queriesRowDriverName(after);
+    try {
+      void import("./portal-local").then(({ logLocalActivity }) => {
+        logLocalActivity({
+          actorName: "Driver Compliance",
+          action: `Clearinghouse return period — new Pre-Employment primary on ${name}`,
+          sectionId: "queries",
+        });
+      });
+    } catch {
+      /* never block saves */
+    }
+  }
+}
+
+/** Snapshot current Annual + Pre-Emp into history without clearing live cells. */
+export function archiveClearinghouseQueries(rowId: string) {
+  update((d) => applyArchiveCurrentQueries(d, rowId));
 }
 
 export function resetToSpreadsheet() {

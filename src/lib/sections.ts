@@ -87,11 +87,11 @@ export const SECTIONS: SectionDef[] = [
       "tempnote",
     ],
     rules: [
-      "New drivers get a Pre-Employment Query first; the Annual Query starts one year later.",
-      "Annual & Pre-Employment expirations turn amber 2 weeks (14 days) before they expire — each column is judged on its own.",
-      "Type Old in an expiration to skip amber/red for that column only.",
-      "Annual and Pre-Employment Future Plans highlight with their own expiration (14 days before).",
-      "Red = expired or Missing · Blue = Applied · Yellow = a note is written.",
+      "Pre-Employment = Full Query (primary for the current employment period). Annual = Limited or Full — choose with the toggle; unset Annual type → Needs Review.",
+      "Newer Annual does not delete Pre-Employment — use Query History for Old/Historical records. Returning drivers get a new Pre-Employment Full primary; prior Annual is retained.",
+      "\"New driver\" and \"Old\" in an expiration are placeholders — not calendar dates. No fake expiry alerts or automatic Future Plans from them (distinct from lifecycle Old/Historical).",
+      "Annual & Pre-Employment real dates turn amber 14 calendar days before expiry — one authoritative Annual deadline per employment period.",
+      "Full/Limited toggles never claim FMCSA consent or run real Clearinghouse queries. Red = expired or Missing · Blue = Applied · Yellow = a note is written · Gray = historical/placeholder.",
       "Temporary Note never highlights — use it for short reminders only.",
     ],
     statusOptions: STATUS_ALL,
@@ -205,6 +205,62 @@ export interface DelEnrollmentHistoryEntry {
   note?: string;
 }
 
+/** Clearinghouse query purpose (Queries rows only). */
+export type QueryPurpose = "pre_employment" | "annual" | "follow_on";
+/** Full vs Limited — never invent on migration; Annual may be unset → Needs Review. */
+export type QueryType = "full" | "limited";
+/** Current/Active vs Old/Historical — distinct from text placeholder "Old". */
+export type QueryLifecycle = "current" | "historical";
+/** Org designation only — not regulatory clearance proof. */
+export type QueryDesignation = "primary" | "secondary";
+/**
+ * Consent representation for UI/audit only.
+ * Never claims FMCSA electronic/general consent was obtained via this app.
+ */
+export type QueryConsent =
+  | "full_electronic"
+  | "limited_general"
+  | "unknown"
+  | "not_claimed";
+
+/** One Clearinghouse query document / history row (jsonb on Queries Row). */
+export interface ClearinghouseQueryRecord {
+  id: string;
+  driverId: string;
+  employmentPeriodId: string;
+  purpose: QueryPurpose;
+  /** null = unset / Needs Review (do not invent Limited or Full). */
+  queryType: QueryType | null;
+  lifecycle: QueryLifecycle;
+  designation: QueryDesignation;
+  completedDate?: string;
+  /** May hold placeholder text ("New driver"/"Old") copied from cells — never invent ISO. */
+  expiryDate?: string;
+  status?: string;
+  result?: string;
+  consent?: QueryConsent;
+  documentRef?: string;
+  notes?: string;
+  futurePlan?: string;
+  linkedQueryId?: string;
+  lastUpdatedAt: number;
+  createdAt: number;
+  /** Current table slot mapping; null when history-only / follow-on. */
+  slot?: "annual" | "pre_employment" | null;
+  needsReview?: boolean;
+  reviewReason?: string;
+}
+
+/** Employment period for returning-driver tracking (Queries jsonb). */
+export interface EmploymentPeriod {
+  id: string;
+  driverId: string;
+  startedAt?: string;
+  endedAt?: string;
+  label?: string;
+  active: boolean;
+}
+
 export interface Row {
   id: string;
   driverId: string;
@@ -249,6 +305,18 @@ export interface Row {
   delEnrollmentFollowUp?: string;
   /** Field-level audit for DEL/enrollment changes on this DMV row. */
   delEnrollmentHistory?: DelEnrollmentHistoryEntry[];
+  /**
+   * Queries-only: Annual Full vs Limited. Missing/null = unset (Needs Review) —
+   * never invent on load. Pre-Employment is always Full by purpose.
+   */
+  annualQueryType?: QueryType | null;
+  /** Queries-only: employment periods for returning drivers. */
+  employmentPeriods?: EmploymentPeriod[];
+  /**
+   * Queries-only: historical + metadata query records.
+   * Current Annual/Pre-Emp cells remain source of truth for live columns.
+   */
+  clearinghouseQueries?: ClearinghouseQueryRecord[];
 }
 
 /** Safe cells array for corrupt/missing cloud rows — never assume `row.cells` is an array or that entries are strings. */

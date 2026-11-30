@@ -21,6 +21,11 @@ import {
   matchesEnrollmentFilter,
   type EnrollmentFilterId,
 } from "@/lib/dmv-enrollment";
+import {
+  CLEARINGHOUSE_QUERY_FILTERS,
+  matchesClearinghouseQueryFilter,
+  type ClearinghouseQueryFilter,
+} from "@/lib/clearinghouse-queries";
 import { cellsOf, headersOf, rowsOf, sectionById } from "@/lib/sections";
 import {
   addRowForDriver,
@@ -99,6 +104,12 @@ export function DataTable({
         ? healEnrollmentFilter(loadDataTablePrefs(sectionId).enrollmentFilter)
         : "all",
   );
+  const [chQueryFilter, setChQueryFilterState] = useState<ClearinghouseQueryFilter>(
+    () =>
+      sectionId === "queries"
+        ? (loadDataTablePrefs(sectionId).clearinghouseQueryFilter ?? "all")
+        : "all",
+  );
   const [alertsOnly, setAlertsOnlyState] = useState(() => defaultAlertsOnly());
   useEffect(() => {
     resetComplianceDefaultFilterStorage();
@@ -107,6 +118,9 @@ export function DataTable({
     setListScopeState(p.listScope ?? "company");
     setEnrollmentFilterState(
       sectionId === "dmv" ? healEnrollmentFilter(p.enrollmentFilter) : "all",
+    );
+    setChQueryFilterState(
+      sectionId === "queries" ? (p.clearinghouseQueryFilter ?? "all") : "all",
     );
     setAlertsOnlyState(defaultAlertsOnly());
   }, [sectionId]);
@@ -121,6 +135,12 @@ export function DataTable({
   const setEnrollmentFilter = (v: EnrollmentFilterId) => {
     setEnrollmentFilterState(v);
     if (sectionId === "dmv") saveDataTablePrefs(sectionId, { enrollmentFilter: v });
+  };
+  const setChQueryFilter = (v: ClearinghouseQueryFilter) => {
+    setChQueryFilterState(v);
+    if (sectionId === "queries") {
+      saveDataTablePrefs(sectionId, { clearinghouseQueryFilter: v });
+    }
   };
   // rows shown under "Only Issues" stay on screen after being fixed, until Refresh
   const keepRef = useRef(new Set<string>());
@@ -194,6 +214,12 @@ export function DataTable({
         if (filter === "inactive" && a.active) return false;
       }
       if (sectionId === "dmv" && !matchesEnrollmentFilter(a.row, enrollmentFilter)) {
+        return false;
+      }
+      if (
+        sectionId === "queries" &&
+        !matchesClearinghouseQueryFilter(a.row, chQueryFilter)
+      ) {
         return false;
       }
       if (alertsOnly) {
@@ -438,6 +464,31 @@ export function DataTable({
                     className={cn(
                       "tracker-filter-btn",
                       enrollmentFilter === f.id && "tracker-filter-btn-on",
+                    )}
+                  >
+                    {f.label}
+                  </button>
+                ))}
+              </div>
+            </FilterGroup>
+          )}
+          {sectionId === "queries" && (
+            <FilterGroup label="Clearinghouse">
+              <div
+                className="tracker-filter-group flex-wrap"
+                role="group"
+                aria-label="Clearinghouse query filter"
+              >
+                {CLEARINGHOUSE_QUERY_FILTERS.map((f) => (
+                  <button
+                    key={f.id}
+                    type="button"
+                    onClick={() => setChQueryFilter(f.id)}
+                    aria-pressed={chQueryFilter === f.id}
+                    data-ch-filter={f.id}
+                    className={cn(
+                      "tracker-filter-btn",
+                      chQueryFilter === f.id && "tracker-filter-btn-on",
                     )}
                   >
                     {f.label}
