@@ -89,10 +89,19 @@ const filled = (v: unknown) => {
   return s.trim() !== "";
 };
 
-/** Case-insensitive "old" in an expiration cell — skip amber/red for that column. */
+/**
+ * Placeholder expiry text ("Old", "New driver", …) — skip amber/red and never invent dates.
+ * Distinct from lifecycle Old/Historical on Clearinghouse query records.
+ */
 export function isOldExpiry(v: unknown) {
+  // Lazy import pattern avoided — keep logic in clearinghouse-queries and re-export here
+  // via duplicated matcher so alerts stays usable without circular init issues.
   const s = v == null ? "" : typeof v === "string" ? v : String(v);
-  return s.toLowerCase().includes("old");
+  const t = s.trim().toLowerCase();
+  if (!t) return false;
+  if (/^\d{4}-\d{2}-\d{2}/.test(t)) return false;
+  if (/^new\s*driver\b/.test(t)) return true;
+  return t.includes("old");
 }
 
 /**
@@ -292,10 +301,34 @@ export function analyzeRow(def: SectionDef, headers: string[], row: Row) {
     case "queries": {
       // Annual (cols 1–2) and Pre-Employment (cols 3–4) evaluated independently.
       // Plan columns are not mirrored here — empty plan ≠ highlight / pink row.
+      // Placeholders ("New driver"/"Old") never invent expiry alerts.
+      // One authoritative Annual date alert per row (avoid duplicate period noise).
       push(statusIssue(c[1], 1, "Annual Query", c[2]));
-      push(dateIssue(c[2], 14, 2, "Annual Query"));
+      if (!isOldExpiry(c[2])) {
+        push(dateIssue(c[2], 14, 2, "Annual Query"));
+      }
       push(statusIssue(c[3], 3, "Pre-Employment Query", c[4]));
-      push(dateIssue(c[4], 14, 4, "Pre-Emp Query"));
+      if (!isOldExpiry(c[4])) {
+        push(dateIssue(c[4], 14, 4, "Pre-Emp Query"));
+      }
+      // Annual type unset on a real-dated Annual → Needs Review (org flag, warn tone).
+      const annType = row.annualQueryType;
+      if (
+        (annType == null || annType === undefined) &&
+        !isOldExpiry(c[2]) &&
+        (c[2] ?? "").trim() &&
+        !/^\s*$/.test(c[2] ?? "")
+      ) {
+        // Only when expiry looks like a real date (parseable path inside dateIssue).
+        const looksIso = /^\d{4}-\d{2}-\d{2}/.test((c[2] ?? "").trim());
+        if (looksIso) {
+          push({
+            tone: "warn",
+            label: "Annual Query: Needs Review — choose Limited or Full",
+            col: 1,
+          });
+        }
+      }
       noteIssues();
       break;
     }

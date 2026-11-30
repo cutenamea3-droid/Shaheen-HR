@@ -11,6 +11,13 @@
 import { fmtDate } from "./alerts";
 import { classHistoryOf, rosterHistoryOf, rosterKindOf, driverClassOf } from "./driver-meta";
 import { delEnrollmentHistoryOf } from "./dmv-enrollment";
+import {
+  designationLabel,
+  healClearinghouseQueries,
+  lifecycleLabel,
+  purposeLabel,
+  typeLabel,
+} from "./clearinghouse-queries";
 import { SECTIONS, cellsOf, rowsOf, type AppData } from "./sections";
 import type { LocalActivity } from "./portal-local";
 import type { SensitiveAuditEntry } from "./driver-hr/sensitive-audit";
@@ -20,6 +27,7 @@ export type HistorySource =
   | "class_history"
   | "roster_history"
   | "del_enrollment_history"
+  | "clearinghouse_query_history"
   | "portal_activity"
   | "sensitive_audit";
 
@@ -181,6 +189,26 @@ export function buildComplianceHistory(
         sectionId: "dmv",
       });
     }
+
+    const qRow = rowsOf(data.sections.queries).find((x) => x.driverId === driverId);
+    if (qRow) {
+      // Persisted jsonb only — never flood timeline with derived live-slot views.
+      for (const q of healClearinghouseQueries(qRow.clearinghouseQueries)) {
+        const at = asAtMs(q.lastUpdatedAt) ?? asAtMs(q.createdAt);
+        if (at == null || at === 0) continue;
+        events.push({
+          id: `ch-query:${driverId}:${q.id}:${at}`,
+          at,
+          atLabel: labelTime(at),
+          source: "clearinghouse_query_history",
+          title: `Clearinghouse ${purposeLabel(q.purpose)}`,
+          detail: `${name}: ${lifecycleLabel(q.lifecycle)} · ${designationLabel(q.designation)} · ${typeLabel(q.queryType)}${q.needsReview ? " · Needs Review" : ""}.`,
+          driverId,
+          actor: null,
+          sectionId: "queries",
+        });
+      }
+    }
   }
 
   // Portal activity — section-level; attribute to a driver only when action text contains the name.
@@ -299,6 +327,8 @@ export function historySourceLabel(source: HistorySource): string {
       return "Roster history";
     case "del_enrollment_history":
       return "DEL / Enrollment";
+    case "clearinghouse_query_history":
+      return "Clearinghouse queries";
     case "portal_activity":
       return "Portal activity";
     case "sensitive_audit":
