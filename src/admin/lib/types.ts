@@ -32,12 +32,7 @@ export type Status = "present" | "leave" | "absent" | "half" | "company_off" | "
 export type EntryMode = "automatic" | "manual_override";
 /** Schedule / punch warnings HR may explicitly resolve under Manual Attendance. */
 export type AttendanceWarningKind =
-  | "late"
-  | "early_out"
-  | "early_start"
-  | "miss_punch"
-  | "short"
-  | "break_over";
+  "late" | "early_out" | "early_start" | "miss_punch" | "short" | "break_over";
 export type DayRec = {
   status: Status;
   in: number | null;
@@ -78,6 +73,11 @@ export type DayRec = {
   hrVerified?: boolean;
   /** Warnings HR explicitly resolved (original findings stay in audit / originals). */
   resolvedWarnings?: AttendanceWarningKind[];
+  /**
+   * Present on an approved company holiday with real/verified work.
+   * Earns at most one compensatory credit per holiday event (not per midnight cross).
+   */
+  holidayWorked?: boolean;
   /**
    * Temporary Month-End provisional Present — counts for salary prep, not finalized.
    */

@@ -17,7 +17,13 @@ import type {
   CompOffCredit,
   HolidayExtraPayRow,
 } from "./company-off-store";
-import type { ExpenseAuditEvent, ExpenseBudget, ExpenseCategory, ExpenseRecord, ExpenseTemplate } from "./expenses-types";
+import type {
+  ExpenseAuditEvent,
+  ExpenseBudget,
+  ExpenseCategory,
+  ExpenseRecord,
+  ExpenseTemplate,
+} from "./expenses-types";
 import { defaultExpenseCategories } from "./expenses-logic";
 import type { HrAuditEvent } from "./hr-audit-history";
 import { normalizeHrAuditEvent } from "./hr-audit-history";
@@ -55,7 +61,7 @@ export type HrFinanceBlob = {
   };
 };
 
-const asArr = <T,>(v: unknown): T[] => (Array.isArray(v) ? (v as T[]) : []);
+const asArr = <T>(v: unknown): T[] => (Array.isArray(v) ? (v as T[]) : []);
 const asObj = <T extends object>(v: unknown): T | null =>
   v && typeof v === "object" && !Array.isArray(v) ? (v as T) : null;
 const asText = (v: unknown) => (v == null ? "" : typeof v === "string" ? v : String(v));
@@ -89,7 +95,9 @@ function healMeta(raw: unknown): Record<string, EmployeeDirectoryMeta> {
     if (!row || typeof row !== "object" || Array.isArray(row)) continue;
     const r = row as Partial<EmployeeDirectoryMeta>;
     const status =
-      r.status === "active" || r.status === "inactive" || r.status === "leave" ? r.status : "active";
+      r.status === "active" || r.status === "inactive" || r.status === "leave"
+        ? r.status
+        : "active";
     out[asText(id) || id] = {
       employeeId: asText(r.employeeId) || asText(id) || id,
       status,
@@ -115,7 +123,10 @@ function healOt(raw: unknown): Record<string, OtApprovalRow> {
       employeeId: asText(r.employeeId),
       date: asText(r.date).slice(0, 10),
       kind,
-      minutes: typeof r.minutes === "number" && Number.isFinite(r.minutes) ? r.minutes : Number(r.minutes) || 0,
+      minutes:
+        typeof r.minutes === "number" && Number.isFinite(r.minutes)
+          ? r.minutes
+          : Number(r.minutes) || 0,
       status,
       note: asText(r.note),
       decidedAt:
@@ -180,11 +191,55 @@ export function healHrFinanceBlob(raw: unknown): HrFinanceBlob {
       .filter((e): e is HrAuditEvent => !!e),
     companyOff: (() => {
       const co = asObj<Record<string, unknown>>(o.companyOff) ?? {};
+      const events = asArr<Record<string, unknown>>(co.events)
+        .filter((e) => e && typeof e === "object")
+        .map((e): CompanyOffEvent => {
+          const eligible = Array.isArray(e.eligibleEmployeeIds)
+            ? (e.eligibleEmployeeIds as unknown[]).map((x) => asText(x)).filter(Boolean)
+            : null;
+          return {
+            id: asText(e.id),
+            date: asText(e.date).slice(0, 10),
+            title: asText(e.title) || "Company Paid Off",
+            note: asText(e.note),
+            replacementWindowEnd: e.replacementWindowEnd
+              ? asText(e.replacementWindowEnd).slice(0, 10)
+              : null,
+            eligibleEmployeeIds: eligible && eligible.length ? eligible : null,
+            createdAt:
+              typeof e.createdAt === "number" && Number.isFinite(e.createdAt) ? e.createdAt : 0,
+            createdBy: asText(e.createdBy) || "HR",
+          };
+        });
+      const credits = asArr<Record<string, unknown>>(co.credits)
+        .filter((c) => c && typeof c === "object")
+        .map((c): CompOffCredit => {
+          const status =
+            c.status === "used" || c.status === "converted" || c.status === "available"
+              ? c.status
+              : "available";
+          return {
+            id: asText(c.id),
+            employeeId: asText(c.employeeId),
+            sourceEventId: asText(c.sourceEventId),
+            sourceDate: asText(c.sourceDate).slice(0, 10),
+            status,
+            usedOnDate: c.usedOnDate != null ? asText(c.usedOnDate).slice(0, 10) : null,
+            convertedExtraPayId:
+              c.convertedExtraPayId != null ? asText(c.convertedExtraPayId) : null,
+            updatedAt:
+              typeof c.updatedAt === "number" && Number.isFinite(c.updatedAt) ? c.updatedAt : 0,
+          };
+        });
       return {
-        events: asArr<CompanyOffEvent>(co.events).filter((e) => e && typeof e === "object"),
-        credits: asArr<CompOffCredit>(co.credits).filter((e) => e && typeof e === "object"),
-        extraPays: asArr<HolidayExtraPayRow>(co.extraPays).filter((e) => e && typeof e === "object"),
-        outcomes: asArr<CompanyOffOutcomeRow>(co.outcomes).filter((e) => e && typeof e === "object"),
+        events,
+        credits,
+        extraPays: asArr<HolidayExtraPayRow>(co.extraPays).filter(
+          (e) => e && typeof e === "object",
+        ),
+        outcomes: asArr<CompanyOffOutcomeRow>(co.outcomes).filter(
+          (e) => e && typeof e === "object",
+        ),
       };
     })(),
   };

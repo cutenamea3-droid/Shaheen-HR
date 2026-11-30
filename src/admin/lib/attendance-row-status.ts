@@ -17,7 +17,8 @@ export type AttRowKind =
   | "leave"
   | "absent"
   | "company_off"
-  | "comp_off";
+  | "comp_off"
+  | "holiday_worked";
 
 export type AttRowStatus = {
   kind: AttRowKind;
@@ -33,6 +34,7 @@ export type AttRowStatus = {
     | "absent"
     | "company-off"
     | "comp-off"
+    | "holiday-worked"
     | "unsaved";
   /** Local edits since last successful Save. */
   dirty: boolean;
@@ -41,12 +43,7 @@ export type AttRowStatus = {
 };
 
 export type AttRowFilter =
-  | "all"
-  | "not_entered"
-  | "in_progress"
-  | "completed"
-  | "hr_verified"
-  | "provisional";
+  "all" | "not_entered" | "in_progress" | "completed" | "hr_verified" | "provisional";
 
 /** Stable fingerprint for dirty/unsaved detection. */
 export function attendanceRecFingerprint(rec: DayRec | undefined | null): string {
@@ -70,6 +67,7 @@ export function attendanceRecFingerprint(rec: DayRec | undefined | null): string
     "entryMode",
     "verifiedWorkedHours",
     "hrVerified",
+    "holidayWorked",
     "provisional",
   ];
   const o: Record<string, unknown> = {};
@@ -81,7 +79,11 @@ export function attendanceRecFingerprint(rec: DayRec | undefined | null): string
 }
 
 function presentComplete(rec: DayRec, c: DayCalc): boolean {
-  if (isManualOverride(rec) && rec.verifiedWorkedHours != null && Number.isFinite(rec.verifiedWorkedHours)) {
+  if (
+    isManualOverride(rec) &&
+    rec.verifiedWorkedHours != null &&
+    Number.isFinite(rec.verifiedWorkedHours)
+  ) {
     return true;
   }
   if (rec.in != null && rec.out != null) return true;
@@ -89,7 +91,10 @@ function presentComplete(rec: DayRec, c: DayCalc): boolean {
   return false;
 }
 
-function baseClassify(rec: DayRec | undefined, c: DayCalc): Omit<AttRowStatus, "dirty" | "label" | "tone"> & {
+function baseClassify(
+  rec: DayRec | undefined,
+  c: DayCalc,
+): Omit<AttRowStatus, "dirty" | "label" | "tone"> & {
   label: string;
   tone: Exclude<AttRowStatus["tone"], "unsaved">;
 } {
@@ -102,15 +107,23 @@ function baseClassify(rec: DayRec | undefined, c: DayCalc): Omit<AttRowStatus, "
     };
   }
 
-  if (rec.provisional) {
+  // Precedence: Paid Off > Comp Off > Leave/Absent > Holiday Worked > Normal > Provisional
+  if (rec.status === "company_off") {
     return {
-      kind: "provisional",
-      label: "PROVISIONAL",
-      tone: "provisional",
-      countsAsCompleted: false,
+      kind: "company_off",
+      label: "COMPANY PAID OFF",
+      tone: "company-off",
+      countsAsCompleted: true,
     };
   }
-
+  if (rec.status === "comp_off") {
+    return {
+      kind: "comp_off",
+      label: "COMPENSATORY OFF",
+      tone: "comp-off",
+      countsAsCompleted: true,
+    };
+  }
   if (rec.status === "leave") {
     return {
       kind: "leave",
@@ -127,20 +140,20 @@ function baseClassify(rec: DayRec | undefined, c: DayCalc): Omit<AttRowStatus, "
       countsAsCompleted: true,
     };
   }
-  if (rec.status === "company_off") {
+  if (rec.holidayWorked) {
     return {
-      kind: "company_off",
-      label: "COMPANY PAID OFF",
-      tone: "company-off",
+      kind: "holiday_worked",
+      label: "HOLIDAY WORKED",
+      tone: "holiday-worked",
       countsAsCompleted: true,
     };
   }
-  if (rec.status === "comp_off") {
+  if (rec.provisional) {
     return {
-      kind: "comp_off",
-      label: "COMPENSATORY OFF",
-      tone: "comp-off",
-      countsAsCompleted: true,
+      kind: "provisional",
+      label: "PROVISIONAL",
+      tone: "provisional",
+      countsAsCompleted: false,
     };
   }
 
