@@ -3,6 +3,7 @@ import type { FuturePlanHighlight, FuturePlanSuggestion } from "@/lib/plan-dates
 import { computeFuturePlanHighlight, planRuleFor } from "@/lib/plan-dates";
 import type { Row } from "@/lib/sections";
 import { EditableText } from "./cells";
+import { DmvEnrollmentControls } from "./DmvEnrollmentControls";
 import { FuturePlanSuggest } from "./FuturePlanSuggest";
 
 /** Derive highlight when a full row is unavailable (unit tests / partial mounts). */
@@ -120,6 +121,9 @@ export function FuturePlanCell({
         className="border-solid border-foreground/15 bg-background text-foreground"
         placeholder={placeholder}
       />
+      {sectionId === "dmv" && row ? (
+        <DmvEnrollmentControls row={row} {...(compact ? { compact: true } : {})} />
+      ) : null}
       <FuturePlanSuggest
         suggestion={suggestion}
         existingPlan={value}

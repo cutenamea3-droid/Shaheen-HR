@@ -16,6 +16,10 @@ import { cn } from "@/lib/utils";
 import { analyzeRow, complianceScore, rowIsActive, statusExpiryCol } from "@/lib/alerts";
 import { suggestPlanForCell } from "@/lib/plan-dates";
 import { isNewDriver, listScopeOf, matchesListScope, type ListScope } from "@/lib/driver-meta";
+import {
+  matchesEnrollmentFilter,
+  type EnrollmentPhase,
+} from "@/lib/dmv-enrollment";
 import { cellsOf, headersOf, rowsOf, sectionById } from "@/lib/sections";
 import {
   addRowForDriver,
@@ -51,8 +55,17 @@ const asText = (v: unknown) => (v == null ? "" : typeof v === "string" ? v : Str
 
 /** Employment filter — "Show all" excludes New Drivers (use New scope instead). */
 type Filter = "all" | "active" | "inactive";
+type EnrollmentFilter = "all" | EnrollmentPhase;
 /** The six main sections that must list the same drivers line by line. */
 const CORE = ["dmv", "medical", "queries", "ssccdl", "docs", "info"];
+
+/** DMV-only enrollment workflow chips (orthogonal to Employment / Issues defaults). */
+const ENROLLMENT_FILTERS: { id: EnrollmentFilter; label: string }[] = [
+  { id: "all", label: "All" },
+  { id: "del_pending", label: "DEL Pending" },
+  { id: "enrollment_pending", label: "Enrollment Pending" },
+  { id: "enrollment_complete", label: "Enrollment Complete" },
+];
 
 export function DataTable({
   sectionId,
@@ -81,12 +94,21 @@ export function DataTable({
   const [listScope, setListScopeState] = useState<ListScope>(
     () => loadDataTablePrefs(sectionId).listScope ?? "company",
   );
+  const [enrollmentFilter, setEnrollmentFilterState] = useState<EnrollmentFilter>(
+    () =>
+      sectionId === "dmv"
+        ? (loadDataTablePrefs(sectionId).enrollmentFilter ?? "all")
+        : "all",
+  );
   const [alertsOnly, setAlertsOnlyState] = useState(() => defaultAlertsOnly());
   useEffect(() => {
     resetComplianceDefaultFilterStorage();
     const p = loadDataTablePrefs(sectionId);
     setFilterState(defaultDataTableEmployment(sectionId));
     setListScopeState(p.listScope ?? "company");
+    setEnrollmentFilterState(
+      sectionId === "dmv" ? (p.enrollmentFilter ?? "all") : "all",
+    );
     setAlertsOnlyState(defaultAlertsOnly());
   }, [sectionId]);
   const setFilter = (v: Filter) => {
@@ -96,6 +118,10 @@ export function DataTable({
   const setListScope = (v: ListScope) => {
     setListScopeState(v);
     saveDataTablePrefs(sectionId, { listScope: v });
+  };
+  const setEnrollmentFilter = (v: EnrollmentFilter) => {
+    setEnrollmentFilterState(v);
+    if (sectionId === "dmv") saveDataTablePrefs(sectionId, { enrollmentFilter: v });
   };
   // rows shown under "Only Issues" stay on screen after being fixed, until Refresh
   const keepRef = useRef(new Set<string>());
@@ -168,6 +194,9 @@ export function DataTable({
         if (filter === "active" && !a.active) return false;
         if (filter === "inactive" && a.active) return false;
       }
+      if (sectionId === "dmv" && !matchesEnrollmentFilter(a.row, enrollmentFilter)) {
+        return false;
+      }
       if (alertsOnly) {
         if (a.issues.length) keepRef.current.add(a.row.id);
         else if (!keepRef.current.has(a.row.id)) return false;
@@ -228,6 +257,7 @@ export function DataTable({
     if (!focusRow) return;
     setFilter("all");
     setAlertsOnly(false);
+    if (sectionId === "dmv") setEnrollmentFilter("all");
     setQ("");
     const t = setTimeout(() => {
       const el = document.getElementById("row-" + focusRow);
@@ -397,6 +427,26 @@ export function DataTable({
               </button>
             </div>
           </FilterGroup>
+          {sectionId === "dmv" && (
+            <FilterGroup label="Enrollment">
+              <div className="tracker-filter-group" role="group" aria-label="Enrollment filter">
+                {ENROLLMENT_FILTERS.map((f) => (
+                  <button
+                    key={f.id}
+                    type="button"
+                    onClick={() => setEnrollmentFilter(f.id)}
+                    aria-pressed={enrollmentFilter === f.id}
+                    className={cn(
+                      "tracker-filter-btn",
+                      enrollmentFilter === f.id && "tracker-filter-btn-on",
+                    )}
+                  >
+                    {f.label}
+                  </button>
+                ))}
+              </div>
+            </FilterGroup>
+          )}
           <FilterGroup label="Density">
             <DensityToggle />
           </FilterGroup>
