@@ -98,11 +98,22 @@ describe("expenses — no salary double-count", () => {
 });
 
 describe("expenses storage isolation", () => {
-  it("uses a dedicated key never in HR_SYNC_KEYS", () => {
+  it("keeps local mirror key and syncs under hrFinance (not a top-level expenses key)", () => {
     expect(HR_EXPENSES_STORAGE_KEY).toBe("hr-expenses-v1");
     expect(HR_SYNC_KEYS).not.toContain("expenses" as never);
     expect(HR_SYNC_KEYS).not.toContain("hr-expenses-v1" as never);
-    expect([...HR_SYNC_KEYS]).toEqual(["depts", "employees", "records", "perf", "tasks", "settings", "team", "logs"]);
+    expect(HR_SYNC_KEYS).toContain("hrFinance");
+    expect([...HR_SYNC_KEYS]).toEqual([
+      "depts",
+      "employees",
+      "records",
+      "perf",
+      "tasks",
+      "settings",
+      "team",
+      "logs",
+      "hrFinance",
+    ]);
   });
 });
 

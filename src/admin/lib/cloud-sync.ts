@@ -21,21 +21,29 @@ import {
 } from "./hr-sync-protect";
 import { hrPayloadsDiverge, needsExplicitConflictUx, type HrSyncUi } from "./hr-sync-status";
 import { healHrBlob, useApp, whenAttendanceHydrated } from "./store";
+import {
+  exportHrFinanceBlob,
+  importHrFinanceBlob,
+  subscribeHrFinance,
+} from "./hr-finance-sync";
+import { HR_FINANCE_SYNC_KEY } from "./hr-finance-blob";
 
 export type { SaveNowResult } from "./hr-local-pending";
 export { hrSyncStatusLabel } from "./hr-sync-status";
 
-const KEYS = ["depts", "employees", "records", "perf", "tasks", "settings", "team", "logs"] as const;
+const ATTENDANCE_KEYS = ["depts", "employees", "records", "perf", "tasks", "settings", "team", "logs"] as const;
 
 /**
  * Apply cloud/local HR blob with the same heal as persist merge —
  * tasks, employees, settings, records, … so My HR Today / TaskGate cannot throw on corrupt shapes.
+ * Also applies durable `hrFinance` (masked banking / payments / OT / expenses / audit).
  */
 function applyHrPayload(raw: unknown) {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return;
+  const blob = raw as Record<string, unknown>;
   const s = useApp.getState();
   useApp.setState(
-    healHrBlob(raw as Record<string, unknown>, {
+    healHrBlob(blob, {
       depts: s.depts,
       employees: s.employees,
       records: s.records,
@@ -46,6 +54,9 @@ function applyHrPayload(raw: unknown) {
       logs: s.logs,
     }) as never,
   );
+  if (HR_FINANCE_SYNC_KEY in blob) {
+    importHrFinanceBlob(blob[HR_FINANCE_SYNC_KEY]);
+  }
 }
 let timer: ReturnType<typeof setTimeout> | null = null;
 let pollTimer: ReturnType<typeof setInterval> | null = null;
@@ -62,7 +73,11 @@ let conflictCloudStamp = "";
 
 const snapshot = () => {
   const s = useApp.getState();
-  return Object.fromEntries(KEYS.map((k) => [k, s[k]]));
+  const attendance = Object.fromEntries(ATTENDANCE_KEYS.map((k) => [k, s[k]]));
+  return {
+    ...attendance,
+    [HR_FINANCE_SYNC_KEY]: exportHrFinanceBlob(),
+  };
 };
 
 export type HrSync = HrSyncUi;
@@ -248,12 +263,18 @@ export async function startLocalOnlyGuard() {
   await whenAttendanceHydrated();
   // Baseline after hydrate: Auth death alone must not invent hr-attendance-unsynced.
   let last = JSON.stringify(snapshot());
-  localOnlyUnsub = useApp.subscribe(() => {
+  const onLocalEdit = () => {
     const now = JSON.stringify(snapshot());
     if (now === last) return;
     last = now;
     markHrPendingUnsynced();
-  });
+  };
+  const unsubApp = useApp.subscribe(onLocalEdit);
+  const unsubFinance = subscribeHrFinance(onLocalEdit);
+  localOnlyUnsub = () => {
+    unsubApp();
+    unsubFinance();
+  };
 }
 
 export function stopLocalOnlyGuard() {
@@ -264,7 +285,7 @@ export function stopLocalOnlyGuard() {
 function wireLiveSync(userId: string) {
   unsub?.();
   let last = JSON.stringify(snapshot());
-  unsub = useApp.subscribe(() => {
+  const onChange = () => {
     if (currentUser !== userId) return;
     const now = JSON.stringify(snapshot());
     if (now === last) return;
@@ -277,7 +298,13 @@ function wireLiveSync(userId: string) {
     setStatus("unsynced");
     if (timer) clearTimeout(timer);
     timer = setTimeout(() => void push(userId), 400);
-  });
+  };
+  const unsubApp = useApp.subscribe(onChange);
+  const unsubFinance = subscribeHrFinance(onChange);
+  unsub = () => {
+    unsubApp();
+    unsubFinance();
+  };
   if (pollTimer) clearInterval(pollTimer);
   pollTimer = setInterval(() => {
     if (document.visibilityState === "visible" && currentUser === userId) void pull(userId);
@@ -385,7 +412,7 @@ export async function startSync(userId: string) {
       needsExplicitConflictUx({
         localMeaningful: true,
         cloudMeaningful,
-        diverge: hrPayloadsDiverge(local, cloudData, KEYS),
+        diverge: hrPayloadsDiverge(local, cloudData, ATTENDANCE_KEYS),
         pendingUnsynced: true,
         autoPreferCloud: shouldAutoPreferCloud(local, cloudData),
       })

@@ -5,11 +5,25 @@
  */
 import seed from "@/admin/data/seed.json";
 
-/** Keys stored in Supabase `app_state.data` (must match cloud-sync KEYS). */
-export const HR_SYNC_KEYS = ["depts", "employees", "records", "perf", "tasks", "settings", "team", "logs"] as const;
+/**
+ * Keys stored in Supabase `app_state.data` (must match cloud-sync KEYS).
+ * `hrFinance` is additive finance (masked banking / payments / OT / expenses) —
+ * excluded from seed fingerprint so empty finance does not break seed detection.
+ */
+export const HR_SYNC_KEYS = [
+  "depts",
+  "employees",
+  "records",
+  "perf",
+  "tasks",
+  "settings",
+  "team",
+  "logs",
+  "hrFinance",
+] as const;
 export type HrSyncKey = (typeof HR_SYNC_KEYS)[number];
 
-/** Keys used to detect bundled seed (exclude `logs` — sign-in appends activity). */
+/** Keys used to detect bundled seed (exclude `logs` — sign-in appends activity; exclude `hrFinance`). */
 const SEED_FINGERPRINT_KEYS = ["depts", "employees", "records", "perf", "tasks", "settings", "team"] as const;
 
 const seedData = seed as Record<string, unknown>;

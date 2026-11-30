@@ -4,6 +4,7 @@ import {
   SYNTHETIC_EMPLOYEES,
   useEmployeeFinanceMock,
 } from "@/admin/lib/employee-finance-mock";
+import { useEmployeeFinanceLive } from "@/admin/lib/employee-finance-live";
 import {
   SALARY_PAYMENT_STATUS_LABEL,
   type SalaryPaymentStatus,
@@ -23,18 +24,34 @@ const asText = (v: unknown) => (v == null ? "" : typeof v === "string" ? v : Str
 export function SalaryPayments() {
   const liveEmployeesRaw = useApp((s) => s.employees);
   const liveEmployees = Array.isArray(liveEmployeesRaw) ? liveEmployeesRaw : [];
-  const paymentsRaw = useEmployeeFinanceMock((s) => s.payments);
-  const bankingRaw = useEmployeeFinanceMock((s) => s.banking);
-  const meta = useEmployeeFinanceMock((s) => s.meta);
-  const paymentEvents = useEmployeeFinanceMock((s) => s.paymentEvents);
-  const payments = Array.isArray(paymentsRaw) ? paymentsRaw : [];
-  const banking = Array.isArray(bankingRaw) ? bankingRaw : [];
-  const upsertPaymentDue = useEmployeeFinanceMock((s) => s.upsertPaymentDue);
-  const recordPayment = useEmployeeFinanceMock((s) => s.recordPayment);
-  const setPaymentStatus = useEmployeeFinanceMock((s) => s.setPaymentStatus);
-  const ensureMeta = useEmployeeFinanceMock((s) => s.ensureMeta);
   const financeMode = getEmployeeFinanceMode();
   const showMockUi = shouldShowFinanceMockUi();
+  const mockPayments = useEmployeeFinanceMock((s) => s.payments);
+  const livePayments = useEmployeeFinanceLive((s) => s.payments);
+  const mockBanking = useEmployeeFinanceMock((s) => s.banking);
+  const liveBanking = useEmployeeFinanceLive((s) => s.banking);
+  const mockMeta = useEmployeeFinanceMock((s) => s.meta);
+  const liveMeta = useEmployeeFinanceLive((s) => s.meta);
+  const mockPaymentEvents = useEmployeeFinanceMock((s) => s.paymentEvents);
+  const livePaymentEvents = useEmployeeFinanceLive((s) => s.paymentEvents);
+  const paymentEvents = showMockUi ? mockPaymentEvents : livePaymentEvents;
+  const paymentsRaw = showMockUi ? mockPayments : livePayments;
+  const bankingRaw = showMockUi ? mockBanking : liveBanking;
+  const meta = showMockUi ? mockMeta : liveMeta;
+  const payments = Array.isArray(paymentsRaw) ? paymentsRaw : [];
+  const banking = Array.isArray(bankingRaw) ? bankingRaw : [];
+  const upsertPaymentDue = showMockUi
+    ? useEmployeeFinanceMock.getState().upsertPaymentDue
+    : useEmployeeFinanceLive.getState().upsertPaymentDue;
+  const recordPayment = showMockUi
+    ? useEmployeeFinanceMock.getState().recordPayment
+    : useEmployeeFinanceLive.getState().recordPayment;
+  const setPaymentStatus = showMockUi
+    ? useEmployeeFinanceMock.getState().setPaymentStatus
+    : useEmployeeFinanceLive.getState().setPaymentStatus;
+  const ensureMeta = showMockUi
+    ? useEmployeeFinanceMock.getState().ensureMeta
+    : useEmployeeFinanceLive.getState().ensureMeta;
 
   const [month, setMonth] = useState("2026-10");
   const [statusFilter, setStatusFilter] = useState<"all" | SalaryPaymentStatus>("all");
@@ -274,7 +291,9 @@ export function SalaryPayments() {
                     {bank ? (
                       <>
                         <div className="font-sans text-sm font-medium">{institutionDisplayLabel(bank.institutionId, bank.otherLabel)}</div>
-                        {bank.isIban && bank.accountRef ? maskPkIban(bank.accountRef) : `••••${bank.accountLast4}`}
+                        {"accountRef" in bank && bank.isIban && (bank as { accountRef?: string }).accountRef
+                          ? maskPkIban((bank as { accountRef: string }).accountRef)
+                          : `••••${bank.accountLast4}`}
                       </>
                     ) : (
                       <span className="text-muted-foreground">—</span>

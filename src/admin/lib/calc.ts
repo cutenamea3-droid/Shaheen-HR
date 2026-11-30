@@ -15,6 +15,23 @@ export function parseTime(raw: unknown): number | null {
   return h * 60 + min;
 }
 
+/**
+ * True when a clock draft is safe to commit while the user is still typing.
+ * Bare "5:00" (hours 1–12, no AM/PM) is ambiguous — committing as AM mid-type
+ * rewrites the field via fmtTime and breaks typing "5:00 PM".
+ */
+export function isCompleteTimeDraft(raw: unknown): boolean {
+  if (raw == null) return true;
+  const s = (typeof raw === "string" ? raw : String(raw)).trim().toLowerCase();
+  if (!s) return true;
+  if (/[ap]\.?m?\s*$/.test(s)) return true;
+  const m = s.match(/^(\d{1,2})[:.]\d{2}(?::\d{2})?$/);
+  if (!m) return false;
+  const h = +m[1]!;
+  // Unambiguous 24h wall times (0 or 13–23). 1–12 need a meridian.
+  return h === 0 || h >= 13;
+}
+
 export function fmtTime(m: number | null | undefined): string {
   if (m == null) return "";
   const t = ((m % 1440) + 1440) % 1440;

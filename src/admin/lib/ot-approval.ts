@@ -3,13 +3,16 @@
  *
  * HARD:
  * - Bonus ≠ OT ≠ Additional Days (separate kinds; never merge).
- * - Approvals live in session mock memory — never app_state / HR_SYNC_KEYS.
+ * - Persists locally + syncs via `app_state.data.hrFinance` (not attendance punch keys).
  * - Does not change attendance calcDay / payroll hours CSV.
  */
 
 import { create } from "zustand";
+import { persist } from "zustand/middleware";
 import type { DayRec, Dept, Employee, Settings } from "./types";
 import { calcDay, monthDays } from "./calc";
+
+export const HR_OT_APPROVAL_STORAGE_KEY = "hr-ot-approvals-v1";
 
 const asText = (v: unknown) => (v == null ? "" : typeof v === "string" ? v : String(v));
 
@@ -115,64 +118,79 @@ type OtApprovalState = {
 const rowsOf = (v: unknown): Record<string, OtApprovalRow> =>
   v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, OtApprovalRow>) : {};
 
-export const useOtApprovalStore = create<OtApprovalState>()((set, get) => ({
-  rows: {},
+export const useOtApprovalStore = create<OtApprovalState>()(
+  persist(
+    (set, get) => ({
+      rows: {},
 
-  ensureCandidate: (c) => {
-    const id = otApprovalId(c.employeeId, c.date, c.kind);
-    const rows = rowsOf(get().rows);
-    const existing = rows[id];
-    if (existing) {
-      // Refresh minutes/note from attendance; keep decision.
-      set({
-        rows: {
-          ...rows,
-          [id]: {
-            ...existing,
-            minutes: c.minutes,
-            note: c.note != null ? asText(c.note) : asText(existing.note),
+      ensureCandidate: (c) => {
+        const id = otApprovalId(c.employeeId, c.date, c.kind);
+        const rows = rowsOf(get().rows);
+        const existing = rows[id];
+        if (existing) {
+          // Refresh minutes/note from attendance; keep decision.
+          set({
+            rows: {
+              ...rows,
+              [id]: {
+                ...existing,
+                minutes: c.minutes,
+                note: c.note != null ? asText(c.note) : asText(existing.note),
+              },
+            },
+          });
+          return;
+        }
+        set({
+          rows: {
+            ...rows,
+            [id]: {
+              id,
+              employeeId: asText(c.employeeId),
+              date: asText(c.date),
+              kind: c.kind,
+              minutes: c.minutes,
+              status: "pending",
+              note: asText(c.note),
+              decidedAt: null,
+            },
           },
-        },
-      });
-      return;
-    }
-    set({
-      rows: {
-        ...rows,
-        [id]: {
-          id,
-          employeeId: asText(c.employeeId),
-          date: asText(c.date),
-          kind: c.kind,
-          minutes: c.minutes,
-          status: "pending",
-          note: asText(c.note),
-          decidedAt: null,
-        },
+        });
       },
-    });
-  },
 
-  setStatus: (id, status, note) => {
-    const rows = rowsOf(get().rows);
-    const row = rows[id];
-    if (!row) return { ok: false, error: "Approval row not found" };
-    set({
-      rows: {
-        ...rows,
-        [id]: {
-          ...row,
-          status,
-          note: note != null ? asText(note) : asText(row.note),
-          decidedAt: Date.now(),
-        },
+      setStatus: (id, status, note) => {
+        const rows = rowsOf(get().rows);
+        const row = rows[id];
+        if (!row) return { ok: false, error: "Approval row not found" };
+        set({
+          rows: {
+            ...rows,
+            [id]: {
+              ...row,
+              status,
+              note: note != null ? asText(note) : asText(row.note),
+              decidedAt: Date.now(),
+            },
+          },
+        });
+        return { ok: true };
       },
-    });
-    return { ok: true };
-  },
 
-  resetApprovals: () => set({ rows: {} }),
-}));
+      resetApprovals: () => set({ rows: {} }),
+    }),
+    {
+      name: HR_OT_APPROVAL_STORAGE_KEY,
+      partialize: (s) => ({ rows: s.rows }),
+      merge: (persisted, current) => {
+        const raw =
+          persisted && typeof persisted === "object" && !Array.isArray(persisted)
+            ? (persisted as Partial<OtApprovalState>)
+            : {};
+        return { ...current, rows: rowsOf(raw.rows) };
+      },
+    },
+  ),
+);
 
 /** Approved OT / additional-day minutes for an employee in a month (Bonus never included). */
 export function approvedMinutesForEmployee(
@@ -196,7 +214,11 @@ export function approvedMinutesForEmployee(
   return { minutes, days };
 }
 
-/** Persistence guard — approvals must stay off attendance sync keys. */
-export function otApprovalPersistenceGuard(): { usesLocalStorage: false; syncKeysSafe: true } {
-  return { usesLocalStorage: false, syncKeysSafe: true };
+/** Persistence guard — approvals sync under hrFinance, not punch keys. */
+export function otApprovalPersistenceGuard(): {
+  usesLocalStorage: true;
+  syncKeysSafe: true;
+  syncKey: "hrFinance";
+} {
+  return { usesLocalStorage: true, syncKeysSafe: true, syncKey: "hrFinance" };
 }

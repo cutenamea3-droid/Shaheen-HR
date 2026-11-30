@@ -40,11 +40,21 @@ beforeEach(() => {
 });
 
 describe("Batch 11B storage isolation", () => {
-  it("keeps HR_SYNC_KEYS at 8 attendance keys", () => {
-    expect([...HR_SYNC_KEYS]).toEqual(["depts", "employees", "records", "perf", "tasks", "settings", "team", "logs"]);
+  it("keeps attendance keys plus hrFinance", () => {
+    expect([...HR_SYNC_KEYS]).toEqual([
+      "depts",
+      "employees",
+      "records",
+      "perf",
+      "tasks",
+      "settings",
+      "team",
+      "logs",
+      "hrFinance",
+    ]);
   });
 
-  it("never puts closing / reminders / follow-ups / audit into HR_SYNC_KEYS", () => {
+  it("never puts closing / reminders / follow-ups / raw audit key into HR_SYNC_KEYS", () => {
     for (const k of [
       MONTH_CLOSING_STORAGE_KEY,
       HR_AUDIT_STORAGE_KEY,
@@ -56,6 +66,7 @@ describe("Batch 11B storage isolation", () => {
     ]) {
       expect(HR_SYNC_KEYS).not.toContain(k as never);
     }
+    expect(HR_SYNC_KEYS).toContain("hrFinance");
   });
 
   it("closingMeansPaid is always false", () => {

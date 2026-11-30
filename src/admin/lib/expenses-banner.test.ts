@@ -5,9 +5,9 @@ import { expensesModeLabel } from "./expenses-mode";
 
 describe("Expenses mode banner (SHRP-140)", () => {
   it("labels are short and jargon-free", () => {
-    expect(expensesModeLabel("local")).toBe("Saved on this device");
-    expect(expensesModeLabel("secure")).toBe("Cloud expenses");
-    expect(expensesModeLabel("local")).not.toMatch(/PR #19|app_state|Browser-local/);
+    expect(expensesModeLabel("local")).toBe("Cloud via Admin app_state");
+    expect(expensesModeLabel("secure")).toBe("Cloud expenses (secure tables)");
+    expect(expensesModeLabel("local")).not.toMatch(/PR #19|Browser-local/);
   });
 
   it("ExpensesManagement hides orange Mode banner in live/local mode", () => {

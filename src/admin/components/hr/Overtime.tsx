@@ -159,8 +159,8 @@ export function Overtime() {
       />
 
       <div className="mb-3 rounded-lg border border-primary/30 bg-primary/5 px-3 py-2 text-sm" role="note">
-        <strong>Bonus ≠ OT ≠ Additional Days.</strong> Approvals are session finance memory (not{" "}
-        <code>app_state</code>). Hours still come from Attendance <code>calcDay</code> — this page does not change
+        <strong>Bonus ≠ OT ≠ Additional Days.</strong> Approvals sync under Admin{" "}
+        <code>app_state.hrFinance</code> (not punch keys). Hours still come from Attendance <code>calcDay</code> — this page does not change
         payroll hours CSV.
       </div>
 

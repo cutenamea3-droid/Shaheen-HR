@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { calcDay, parseTime } from "./calc";
+import { calcDay, isCompleteTimeDraft, parseTime } from "./calc";
 import { emptyRec, type Employee, type Settings } from "./types";
 
 const s: Settings = { company: "", grace: 15, breakMin: 45, breakLeeway: 3, satTargetHours: 4, overpay: true };
@@ -18,6 +18,14 @@ describe("attendance rules", () => {
     expect(parseTime(undefined as unknown as string)).toBeNull();
     expect(() => parseTime(559 as unknown as string)).not.toThrow();
     expect(parseTime("5:59 AM")).toBe(5 * 60 + 59);
+  });
+  it("isCompleteTimeDraft blocks bare 12h clock until AM/PM (PM typing quirk)", () => {
+    expect(isCompleteTimeDraft("5:00")).toBe(false);
+    expect(isCompleteTimeDraft("5:00 P")).toBe(true);
+    expect(isCompleteTimeDraft("5:00 PM")).toBe(true);
+    expect(isCompleteTimeDraft("17:00")).toBe(true);
+    expect(isCompleteTimeDraft("0:30")).toBe(true);
+    expect(isCompleteTimeDraft("")).toBe(true);
   });
   it("12 min late is under grace, 16 min is late", () => {
     expect(calcDay(emp, dept, WED, rec("5:12 AM", "9:00 AM", "9:45 AM", "3:00 PM"), s).lateLevel).toBe("grace");
