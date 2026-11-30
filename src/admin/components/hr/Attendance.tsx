@@ -27,6 +27,14 @@ import type { AttendanceWarningKind } from "@/admin/lib/types";
 import { useHrAuditHistory } from "@/admin/lib/hr-audit-history";
 import { readHrLocalSessionEmail } from "@/admin/lib/hr-auth-local";
 import { DEFAULT_MACHINE_TZ, normalizeMachineTimeZone, punchInstantIso } from "@/admin/lib/punch-tz";
+import {
+  ATT_ROW_FILTER_CHIPS,
+  attendanceRecFingerprint,
+  classifyAttendanceRow,
+  matchesAttRowFilter,
+  summarizeAttRowStatuses,
+  type AttRowFilter,
+} from "@/admin/lib/attendance-row-status";
 
 const asText = (v: unknown) => (v == null ? "" : typeof v === "string" ? v : String(v));
 
@@ -105,6 +113,9 @@ export function Attendance() {
   const attFocus = useAdminNav((s) => s.attFocus);
   const setAttFocus = useAdminNav((s) => s.setAttFocus);
   const [expanded, setExpanded] = useState<Record<string, boolean>>(() => loadAttendancePrefs().expanded ?? {});
+  const [rowFilter, setRowFilter] = useState<AttRowFilter>("all");
+  /** Fingerprints after last successful Save (or date load) — dirty detection. */
+  const [savedFp, setSavedFp] = useState<Record<string, string>>({});
 
   useEffect(() => {
     const p = loadAttendancePrefs();
@@ -115,6 +126,17 @@ export function Attendance() {
     setRangeFrom(monthSpan[0] ?? `${month}-01`);
     setRangeTo(monthSpan[monthSpan.length - 1] ?? `${month}-01`);
   }, [month, monthSpan]);
+
+  // Treat current persisted day as baseline when date changes / employees load.
+  useEffect(() => {
+    const dayMap = records[date] ?? {};
+    const next: Record<string, string> = {};
+    for (const e of employees) {
+      next[e.id] = attendanceRecFingerprint(dayMap[e.id]);
+    }
+    setSavedFp(next);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- baseline only on date / roster identity
+  }, [date, employees.map((e) => e.id).join("|")]);
 
   const setFocus = (f: AttFocus) => {
     setAttFocus(f);
@@ -139,17 +161,29 @@ export function Attendance() {
     return density !== "compact";
   };
 
+  const captureSavedFingerprints = () => {
+    const dayMap = useApp.getState().records[date] ?? {};
+    const next: Record<string, string> = {};
+    for (const e of employees) {
+      next[e.id] = attendanceRecFingerprint(dayMap[e.id]);
+    }
+    setSavedFp(next);
+  };
+
   const save = async () => {
     setSaveMsg("Saving…");
     const result = await saveNow();
-    setSaveMsg(
-      result.cloud
-        ? `✓ Cloud Saved — ${prettyDate(date)} is now in reports`
-        : result.ok
-          ? result.message
-          : result.message || "Save failed, try again",
-    );
-    if (result.ok) setTimeout(() => setSaveMsg(""), 6000);
+    if (result.ok) {
+      captureSavedFingerprints();
+      setSaveMsg(
+        result.cloud
+          ? `✓ Cloud Saved — ${prettyDate(date)} is now in reports`
+          : result.message,
+      );
+      setTimeout(() => setSaveMsg(""), 6000);
+    } else {
+      setSaveMsg(result.message || "Save failed, try again");
+    }
   };
 
   /** Fill dept start/end for active employees whose punch in & out are empty that day; then sync.
@@ -193,14 +227,19 @@ export function Attendance() {
 
     setSaveMsg("Saving…");
     const result = await saveNow();
-    setSaveMsg(
-      result.cloud
-        ? `✓ Filled ${targets.length} · ${prettyDate(date)} — Cloud Saved`
-        : result.ok
-          ? `Filled ${targets.length} on this browser — ${asText(result.message)}`
-          : `Filled ${targets.length} locally — ${asText(result.message) || "sync failed, try Save"}`,
-    );
-    if (result.ok) setTimeout(() => setSaveMsg(""), 6000);
+    if (result.ok) {
+      captureSavedFingerprints();
+      setSaveMsg(
+        result.cloud
+          ? `✓ Filled ${targets.length} · ${prettyDate(date)} — Cloud Saved`
+          : `Filled ${targets.length} on this browser — ${asText(result.message)}`,
+      );
+      setTimeout(() => setSaveMsg(""), 6000);
+    } else {
+      setSaveMsg(
+        `Filled ${targets.length} locally — ${asText(result.message) || "sync failed, try Save"}`,
+      );
+    }
   };
 
   const saveBtn = (
@@ -210,12 +249,41 @@ export function Attendance() {
     </div>
   );
 
+  const rowStatuses = useMemo(() => {
+    return employees.map((e) => {
+      const rec = day[e.id];
+      const r = rec ?? emptyRec();
+      const dept = resolveDeptAsOf(e, depts, date);
+      const c = calcDay(e, dept, date, r, settings);
+      const fp = attendanceRecFingerprint(rec);
+      const baseline = savedFp[e.id] ?? "";
+      const dirty = fp !== baseline;
+      return {
+        id: e.id,
+        status: classifyAttendanceRow({ rec, calc: c, dirty }),
+      };
+    });
+  }, [employees, day, depts, date, settings, savedFp]);
+
+  const rowStatusById = useMemo(() => {
+    const m = new Map<string, (typeof rowStatuses)[number]["status"]>();
+    for (const row of rowStatuses) m.set(row.id, row.status);
+    return m;
+  }, [rowStatuses]);
+
+  const counters = useMemo(
+    () => summarizeAttRowStatuses(rowStatuses.map((r) => r.status)),
+    [rowStatuses],
+  );
+
   const visible = employees.filter((e) => {
     const rec = day[e.id];
     const r = rec ?? emptyRec();
     const dept = resolveDeptAsOf(e, depts, date);
     const c = calcDay(e, dept, date, r, settings);
     const variance = shiftVariance(dept, r, { grace: settings.grace, date, employee: e });
+    const rowSt = rowStatusById.get(e.id);
+    if (rowSt && !matchesAttRowFilter(rowSt, rowFilter)) return false;
     if (attFocus === "all") return true;
     if (attFocus === "missing") return !rec;
     if (attFocus === "leave") return !!rec && r.status === "leave";
@@ -302,6 +370,42 @@ export function Attendance() {
         </p>
       )}
 
+      <div className="att-row-counters" role="status" aria-label="Attendance status counters" data-testid="att-row-counters">
+        <span className="att-row-counter">
+          Total <b>{counters.total}</b>
+        </span>
+        <span className="att-row-counter">
+          Completed <b>{counters.completed}</b>
+        </span>
+        <span className="att-row-counter">
+          HR Verified <b>{counters.hrVerified}</b>
+        </span>
+        <span className="att-row-counter">
+          Not Entered <b>{counters.notEntered}</b>
+        </span>
+        <span className="att-row-counter">
+          In Progress <b>{counters.inProgress}</b>
+        </span>
+        <span className="att-row-counter">
+          Provisional <b>{counters.provisional}</b>
+        </span>
+      </div>
+
+      <div className="tracker-filter-group" role="group" aria-label="Attendance row status filter">
+        {ATT_ROW_FILTER_CHIPS.map((f) => (
+          <button
+            key={f.id}
+            type="button"
+            onClick={() => setRowFilter(f.id)}
+            aria-pressed={rowFilter === f.id}
+            className={`tracker-filter-btn ${rowFilter === f.id ? "tracker-filter-btn-on" : ""}`}
+            data-testid={`att-row-filter-${f.id}`}
+          >
+            {f.label}
+          </button>
+        ))}
+      </div>
+
       <div className="tracker-filter-group" role="group" aria-label="Attendance focus filter">
         {FOCUS_CHIPS.map((f) => (
           <button
@@ -323,6 +427,7 @@ export function Attendance() {
           const rec = day[e.id];
           const r = rec ?? emptyRec();
           const c = calcDay(e, dept, date, r, settings);
+          const rowSt = rowStatusById.get(e.id) ?? classifyAttendanceRow({ rec, calc: c, dirty: false });
           const set = (p: Partial<DayRec>) => setRec(date, e.id, p);
           const setPunch = (field: "in" | "bin" | "bout" | "out", v: number | null) => {
             const iso = punchInstantIso(date, v, machineTz);
@@ -356,7 +461,13 @@ export function Attendance() {
               ? `${fmtTime(dept.start)}–${fmtTime(dept.end)}${dept.end <= dept.start ? " overnight" : ""} · ${machineTz}`
               : `Shift not set · ${machineTz}`;
           return (
-            <div key={e.id} className={`admin-emp-card ${density === "compact" ? "admin-emp-card-compact" : ""} ${rec ? "" : "opacity-80"}`} data-testid={`att-card-${e.id}`}>
+            <div
+              key={e.id}
+              className={`admin-emp-card att-row att-row--${rowSt.tone} ${density === "compact" ? "admin-emp-card-compact" : ""}`}
+              data-testid={`att-card-${e.id}`}
+              data-att-row-kind={rowSt.kind}
+              data-att-row-dirty={rowSt.dirty ? "1" : "0"}
+            >
               <div className="admin-emp-head">
                 <button
                   type="button"
@@ -370,25 +481,26 @@ export function Attendance() {
                   </span>
                   <span className="min-w-0">
                     <span className="mr-2 font-display text-muted-foreground">{i + 1}.</span>
-                    <span className="font-bold tracking-tight">{asText(e.name)}</span>
+                    <span className="att-row-name tracking-tight">{asText(e.name)}</span>
                     <span className="ml-2 text-sm text-muted-foreground">{asText(dept?.name)}</span>
+                    <span
+                      className="chip ml-2 att-row-label"
+                      data-testid={rowSt.kind === "hr_verified" ? `att-hr-verified-${e.id}` : `att-row-status-${e.id}`}
+                      title={rowSt.dirty ? "Local changes not yet saved" : rowSt.label}
+                    >
+                      {rowSt.label}
+                    </span>
                     {e.afterHours && <span className="chip ml-2 bg-secondary text-secondary-foreground">After-hours</span>}
-                    {manual && r.hrVerified && (
-                      <span className="chip ml-2 bg-emerald-100 font-medium text-emerald-900" title={asText(r.overrideReason) || "HR verified attendance"} data-testid={`att-hr-verified-${e.id}`}>
-                        HR Verified
-                      </span>
-                    )}
                     {manual && !r.hrVerified && (
                       <span className="chip ml-2 bg-amber-100 font-medium text-amber-900" title="Manual attendance (not yet HR Verified)">
                         Manual
                       </span>
                     )}
-                    {!manual && (
+                    {!manual && rec && (
                       <span className="chip ml-2 bg-muted/60 text-muted-foreground" title="Machine / automatic calc">
                         Automatic
                       </span>
                     )}
-                    {!rec && <span className="chip ml-2 bg-muted text-muted-foreground">Not entered</span>}
                     {!timesOff && r.in != null && r.out == null && !hasResolvedWarning(r, "miss_punch") && !(manual && r.verifiedWorkedHours != null) && (
                       <span className="chip ml-2 bg-amber-100 text-amber-800" title="Punch in is set but punch out is empty">
                         Missing Clock-Out
