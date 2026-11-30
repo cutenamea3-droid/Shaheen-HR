@@ -584,11 +584,12 @@ export function Attendance() {
                               }
                               onChange={(ev) => {
                                 const v = parseWorkedHours(ev.target.value);
-                                set({ verifiedWorkedHours: v, hrVerified: true });
+                                // Clear stale additional-day custom hours so double-shift uses verified − shift.
+                                set({ verifiedWorkedHours: v, hrVerified: true, extraHours: null });
                               }}
                               onInput={(ev) => {
                                 const v = parseWorkedHours((ev.target as HTMLInputElement).value);
-                                set({ verifiedWorkedHours: v, hrVerified: true });
+                                set({ verifiedWorkedHours: v, hrVerified: true, extraHours: null });
                               }}
                             />
                             <span className="admin-form-hint">Total verified working time (not overtime). Decimal hours or HH:MM.</span>
