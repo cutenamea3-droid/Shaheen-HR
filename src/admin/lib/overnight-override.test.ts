@@ -140,6 +140,14 @@ describe("14 scenarios — overnight + Manual HR Override", () => {
     );
     expect(earlyOk.earlyStartMin).toBe(0);
     expect(earlyOk.onTime).toBe(true);
+    // Out 3 min past end must wrap (not Early Out −1437)
+    const pastEnd = shiftVariance(
+      afterHoursDept,
+      punches("5:02 PM", "5:03 AM"),
+      { grace: s.grace, date: WED, employee: ghulam },
+    );
+    expect(pastEnd.earlyOutMin).toBe(0);
+    expect(pastEnd.onTime).toBe(true);
   });
 
   it("9. Overnight late in + early out (5:30 PM / 4:30 AM) → Late + Early Out", () => {

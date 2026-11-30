@@ -22,9 +22,25 @@ function isFiniteMin(n: unknown): n is number {
   return typeof n === "number" && Number.isFinite(n);
 }
 
-/** Adjust a punch onto the shift timeline when the shift crosses midnight. */
-export function onShiftTimeline(punch: number, end: number, overnight: boolean): number {
+/**
+ * Adjust a punch onto the overnight shift timeline.
+ * - in: wrap only morning-side (≤ end) — gap before evening start stays unwrapped (Early Start).
+ * - out: wrap any clock before evening start — outs just past end (5:03 vs 5:00 AM) stay on
+ *   the post-midnight leg (avoids bogus Early Out ~−1437).
+ */
+export function onShiftTimeline(
+  punch: number,
+  end: number,
+  overnight: boolean,
+  opts?: { start?: number; role?: "in" | "out" },
+): number {
   if (!overnight) return punch;
+  const role = opts?.role ?? "in";
+  const start = opts?.start;
+  if (role === "out" && start != null && Number.isFinite(start)) {
+    if (punch < start) return punch + 1440;
+    return punch;
+  }
   // Morning-side punch (at/before shift end clock) belongs to the post-midnight leg.
   if (punch <= end) return punch + 1440;
   return punch;
@@ -96,7 +112,7 @@ export function shiftVariance(
   /** Far-before overnight start (e.g. 10 AM vs 5 PM) — anomaly / AM-PM review, not normal early clock-in. */
   const EARLY_START_ANOMALY_MIN = 120;
   if (r.in != null && isFiniteMin(r.in)) {
-    const pin = onShiftTimeline(r.in, dept.end, overnight);
+    const pin = onShiftTimeline(r.in, dept.end, overnight, { start, role: "in" });
     const gapBeforeStart = overnight && r.in > dept.end && r.in < start ? start - r.in : 0;
     // Overnight: small early (≤2h) = normal early arrival (On Time). Large gap = Early Start anomaly.
     if (gapBeforeStart > EARLY_START_ANOMALY_MIN) {
@@ -114,7 +130,7 @@ export function shiftVariance(
 
   let earlyOutMin = 0;
   if (r.out != null && isFiniteMin(r.out)) {
-    const pout = onShiftTimeline(r.out, dept.end, overnight);
+    const pout = onShiftTimeline(r.out, dept.end, overnight, { start, role: "out" });
     const early = end - pout;
     if (early > grace) earlyOutMin = early;
   }

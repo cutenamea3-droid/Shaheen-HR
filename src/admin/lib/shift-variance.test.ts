@@ -106,6 +106,18 @@ describe("shiftVariance — overnight", () => {
     expect(v.lateLevel).toBe("none");
     expect(v.lateMin).toBe(0);
   });
+
+  it("overnight out 3 min past end is On Time (not Early Out −1437)", () => {
+    // Old bug: out 303 > end 300 → no wrap → 1740-303 = 1437 early
+    expect(300 + 1440 - 303).toBe(1437);
+    const v = shiftVariance(nightDept, rec({ in: parseTime("5:02 PM"), out: parseTime("5:03 AM") }), {
+      grace,
+      date: WED,
+      employee: nightEmp,
+    });
+    expect(v.earlyOutMin).toBe(0);
+    expect(v.onTime).toBe(true);
+  });
 });
 
 describe("shiftVariance — per-employee dept + missing shift", () => {
