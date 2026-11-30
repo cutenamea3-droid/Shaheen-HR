@@ -1511,3 +1511,100 @@ body:not(:has(.admin-theme)):not(:has(.cv-theme)) {
   .admin-theme .report-status--poor { color: #B91C1C !important; font-weight: 700 !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   .admin-theme .report-status--note { color: #B91C1C !important; font-weight: 400 !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 }
+
+/* ---------- Attendance row status colors (daily list) ---------- */
+.admin-theme .att-row {
+  border-left-width: 4px;
+  border-left-style: solid;
+  transition: none;
+}
+.admin-theme .att-row .att-row-name {
+  font-weight: 700;
+}
+.admin-theme .att-row-label {
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  font-size: 0.7rem;
+  text-transform: uppercase;
+}
+.admin-theme .att-row--complete {
+  background: color-mix(in srgb, #166534 8%, #ffffff);
+  border-left-color: #166534;
+}
+.admin-theme .att-row--complete .att-row-label { color: #166534; }
+.admin-theme .att-row--not-entered {
+  background: color-mix(in srgb, #B91C1C 8%, #ffffff);
+  border-left-color: #B91C1C;
+}
+.admin-theme .att-row--not-entered .att-row-label { color: #B91C1C; }
+.admin-theme .att-row--in-progress {
+  background: color-mix(in srgb, #956500 10%, #ffffff);
+  border-left-color: #956500;
+}
+.admin-theme .att-row--in-progress .att-row-label { color: #956500; }
+.admin-theme .att-row--provisional {
+  background: color-mix(in srgb, #1D4ED8 9%, #ffffff);
+  border-left-color: #1D4ED8;
+}
+.admin-theme .att-row--provisional .att-row-label { color: #1D4ED8; }
+.admin-theme .att-row--leave {
+  background: color-mix(in srgb, #6D28D9 7%, #ffffff);
+  border-left-color: #6D28D9;
+}
+.admin-theme .att-row--leave .att-row-label { color: #5B21B6; }
+.admin-theme .att-row--absent {
+  background: color-mix(in srgb, #9F1239 8%, #ffffff);
+  border-left-color: #9F1239;
+}
+.admin-theme .att-row--absent .att-row-label { color: #9F1239; }
+.admin-theme .att-row--company-off,
+.admin-theme .att-row--comp-off {
+  background: color-mix(in srgb, #0F766E 8%, #ffffff);
+  border-left-color: #0F766E;
+}
+.admin-theme .att-row--company-off .att-row-label,
+.admin-theme .att-row--comp-off .att-row-label { color: #0F766E; }
+.admin-theme .att-row--unsaved {
+  background: color-mix(in srgb, #64748b 10%, #ffffff);
+  border-left-color: #475569;
+}
+.admin-theme .att-row--unsaved .att-row-label { color: #334155; }
+.admin-theme .att-row-counters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 0.75rem;
+}
+.admin-theme .att-row-counter {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.35rem;
+  border-radius: 0.5rem;
+  border: 1px solid var(--border);
+  background: var(--card);
+  padding: 0.35rem 0.65rem;
+  font-size: 0.8rem;
+}
+.admin-theme .att-row-counter b {
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+.dark .admin-theme .att-row--complete {
+  background: color-mix(in srgb, #166534 22%, var(--card));
+  border-left-color: #166534;
+}
+.dark .admin-theme .att-row--not-entered {
+  background: color-mix(in srgb, #B91C1C 22%, var(--card));
+  border-left-color: #B91C1C;
+}
+.dark .admin-theme .att-row--in-progress {
+  background: color-mix(in srgb, #956500 22%, var(--card));
+  border-left-color: #956500;
+}
+.dark .admin-theme .att-row--provisional {
+  background: color-mix(in srgb, #1D4ED8 22%, var(--card));
+  border-left-color: #1D4ED8;
+}
+.dark .admin-theme .att-row--unsaved {
+  background: color-mix(in srgb, #94a3b8 16%, var(--card));
+  border-left-color: #94a3b8;
+}

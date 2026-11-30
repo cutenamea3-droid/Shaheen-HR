@@ -78,6 +78,11 @@ export type DayRec = {
   hrVerified?: boolean;
   /** Warnings HR explicitly resolved (original findings stay in audit / originals). */
   resolvedWarnings?: AttendanceWarningKind[];
+  /**
+   * Temporary Month-End provisional Present — counts for salary prep, not finalized.
+   * Optional until Temporary Attendance feature is enabled; row colors read this flag.
+   */
+  provisional?: boolean;
 };
 export type Rating = "excellent" | "good" | "average" | "needs" | "poor";
 export type Perf = { rating: Rating | ""; note: string };
