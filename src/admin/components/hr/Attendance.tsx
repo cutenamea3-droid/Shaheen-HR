@@ -23,10 +23,15 @@ import {
   revertToAutomatic,
   withResolvedWarnings,
 } from "@/admin/lib/attendance-override";
+import { applyCompanyPaidOffStatus, applyCompOffStatus } from "@/admin/lib/company-off-eval";
 import type { AttendanceWarningKind } from "@/admin/lib/types";
 import { useHrAuditHistory } from "@/admin/lib/hr-audit-history";
 import { readHrLocalSessionEmail } from "@/admin/lib/hr-auth-local";
-import { DEFAULT_MACHINE_TZ, normalizeMachineTimeZone, punchInstantIso } from "@/admin/lib/punch-tz";
+import {
+  DEFAULT_MACHINE_TZ,
+  normalizeMachineTimeZone,
+  punchInstantIso,
+} from "@/admin/lib/punch-tz";
 import {
   ATT_ROW_FILTER_CHIPS,
   attendanceRecFingerprint,
@@ -61,7 +66,14 @@ function needsReview(
   if (c.lateLevel === "late" && !r.note) return true;
   if (c.breakLevel === "over" && !r.note) return true;
   if (earlyStartMin > 0 && r.entryMode !== "manual_override") return true;
-  if (e.afterHours && !r.doubleShift && !c.extraDay && c.worked != null && c.worked >= c.shiftLen + 120) return true;
+  if (
+    e.afterHours &&
+    !r.doubleShift &&
+    !c.extraDay &&
+    c.worked != null &&
+    c.worked >= c.shiftLen + 120
+  )
+    return true;
   if (!r.doubleShift && c.worked != null && c.worked > 16 * 60) return true;
   return false;
 }
@@ -120,7 +132,9 @@ export function Attendance() {
   const density = useDensity();
   const attFocus = useAdminNav((s) => s.attFocus);
   const setAttFocus = useAdminNav((s) => s.setAttFocus);
-  const [expanded, setExpanded] = useState<Record<string, boolean>>(() => loadAttendancePrefs().expanded ?? {});
+  const [expanded, setExpanded] = useState<Record<string, boolean>>(
+    () => loadAttendancePrefs().expanded ?? {},
+  );
   const [rowFilter, setRowFilter] = useState<AttRowFilter>("all");
   /** Fingerprints after last successful Save (or date load) — dirty detection. */
   const [savedFp, setSavedFp] = useState<Record<string, string>>({});
@@ -157,7 +171,9 @@ export function Attendance() {
   const toggleExpand = (id: string) => {
     setExpanded((prev) => {
       const safe =
-        prev && typeof prev === "object" && !Array.isArray(prev) ? prev : ({} as Record<string, boolean>);
+        prev && typeof prev === "object" && !Array.isArray(prev)
+          ? prev
+          : ({} as Record<string, boolean>);
       const next = { ...safe, [id]: !isExpanded(id, safe) };
       saveAttendancePrefs({ expanded: next });
       return next;
@@ -187,9 +203,7 @@ export function Attendance() {
     if (result.ok) {
       captureSavedFingerprints();
       setSaveMsg(
-        result.cloud
-          ? `✓ Cloud Saved — ${prettyDate(date)} is now in reports`
-          : result.message,
+        result.cloud ? `✓ Cloud Saved — ${prettyDate(date)} is now in reports` : result.message,
       );
       setTimeout(() => setSaveMsg(""), 6000);
     } else {
@@ -205,7 +219,15 @@ export function Attendance() {
       if (!resolveDeptAsOf(e, depts, date)) return false;
       const r = day[e.id];
       const status = r?.status ?? "present";
-      if (status === "leave" || status === "absent") return false;
+      // Never wipe Company / Comp Paid Off approvals via Fill Standard / ZK re-import.
+      if (
+        status === "leave" ||
+        status === "absent" ||
+        status === "company_off" ||
+        status === "comp_off"
+      ) {
+        return false;
+      }
       return canAutoFillPunches(r);
     });
     if (!targets.length) {
@@ -218,7 +240,9 @@ export function Attendance() {
     }
     const okConfirm = confirm(
       `Fill standard shift times for ${targets.length} employee(s) with empty punches on ${prettyDate(date)}?\n\nPunch in/out will be set from each employee's assigned shift for this date, then recalculated and synced.${
-        skippedOverride ? `\n\n${skippedOverride} Manual Override row(s) will be left unchanged.` : ""
+        skippedOverride
+          ? `\n\n${skippedOverride} Manual Override row(s) will be left unchanged.`
+          : ""
       }`,
     );
     if (!okConfirm) return;
@@ -255,8 +279,16 @@ export function Attendance() {
 
   const saveBtn = (
     <div className="admin-toolbar gap-3">
-      <button type="button" className="btn-primary px-6" onClick={() => void save()}>Save attendance</button>
-      {saveMsg && <span className={`text-sm font-semibold ${saveMsg.startsWith("✓") ? "text-primary" : saveMsg.includes("failed") ? "text-destructive" : "text-muted-foreground"}`}>{saveMsg}</span>}
+      <button type="button" className="btn-primary px-6" onClick={() => void save()}>
+        Save attendance
+      </button>
+      {saveMsg && (
+        <span
+          className={`text-sm font-semibold ${saveMsg.startsWith("✓") ? "text-primary" : saveMsg.includes("failed") ? "text-destructive" : "text-muted-foreground"}`}
+        >
+          {saveMsg}
+        </span>
+      )}
     </div>
   );
 
@@ -367,8 +399,16 @@ export function Attendance() {
             <button type="button" className="btn-ghost" onClick={() => void fillStandardTimes()}>
               Fill Standard Times
             </button>
-            <button type="button" className="btn-primary" onClick={() => void save()}>Save</button>
-            <button type="button" className="btn-danger" onClick={() => confirm(`Clear ALL records for ${prettyDate(date)}?`) && resetDay(date)}>
+            <button type="button" className="btn-primary" onClick={() => void save()}>
+              Save
+            </button>
+            <button
+              type="button"
+              className="btn-danger"
+              onClick={() =>
+                confirm(`Clear ALL records for ${prettyDate(date)}?`) && resetDay(date)
+              }
+            >
               Reset day
             </button>
           </>
@@ -377,7 +417,8 @@ export function Attendance() {
 
       {monthClosed && (
         <p className="panel text-sm font-semibold text-destructive">
-          Month {month} is closed. Reopen from CEO Reports before editing. Closing ≠ Paid (salary status unchanged).
+          Month {month} is closed. Reopen from CEO Reports before editing. Closing ≠ Paid (salary
+          status unchanged).
         </p>
       )}
 
@@ -391,8 +432,8 @@ export function Attendance() {
             <div>
               <h3 className="font-bold tracking-tight">Temporary Month-End Attendance</h3>
               <p className="text-sm text-muted-foreground">
-                Mark selected employees <b>Present — Provisional</b> for salary prep. Does not invent punch-out or
-                hours. Manual HR Verified is protected.{" "}
+                Mark selected employees <b>Present — Provisional</b> for salary prep. Does not
+                invent punch-out or hours. Manual HR Verified is protected.{" "}
                 {isTypicalMonthEndDate(date)
                   ? "This date is a typical month-end day (28–31)."
                   : "This date is outside 28–31 — HR exception allowed."}
@@ -457,7 +498,11 @@ export function Attendance() {
                   n++;
                 }
                 addLog(who, `Temporary Present applied ×${n} on ${date}`);
-                setSaveMsg(n ? `Applied Provisional to ${n} employee(s) — Save to sync` : "No eligible employees selected");
+                setSaveMsg(
+                  n
+                    ? `Applied Provisional to ${n} employee(s) — Save to sync`
+                    : "No eligible employees selected",
+                );
                 setTempSelected({});
               }}
             >
@@ -490,7 +535,9 @@ export function Attendance() {
                   n++;
                 }
                 addLog(who, `Temporary Present removed ×${n} on ${date}`);
-                setSaveMsg(n ? `Removed Provisional from ${n} employee(s)` : "No provisional rows to remove");
+                setSaveMsg(
+                  n ? `Removed Provisional from ${n} employee(s)` : "No provisional rows to remove",
+                );
                 setTempSelected({});
               }}
             >
@@ -510,14 +557,14 @@ export function Attendance() {
                     type="checkbox"
                     checked={!!tempSelected[e.id]}
                     disabled={!eligible && !prov}
-                    onChange={(ev) =>
-                      setTempSelected((m) => ({ ...m, [e.id]: ev.target.checked }))
-                    }
+                    onChange={(ev) => setTempSelected((m) => ({ ...m, [e.id]: ev.target.checked }))}
                     data-testid={`att-temp-check-${e.id}`}
                   />
                   <span className="font-semibold">{asText(e.name)}</span>
                   {prov && <span className="text-[#1D4ED8] font-bold text-xs">PROVISIONAL</span>}
-                  {!eligible && <span className="text-xs text-muted-foreground">HR Verified — locked</span>}
+                  {!eligible && (
+                    <span className="text-xs text-muted-foreground">HR Verified — locked</span>
+                  )}
                 </label>
               );
             })}
@@ -525,7 +572,12 @@ export function Attendance() {
         </section>
       )}
 
-      <div className="att-row-counters" role="status" aria-label="Attendance status counters" data-testid="att-row-counters">
+      <div
+        className="att-row-counters"
+        role="status"
+        aria-label="Attendance status counters"
+        data-testid="att-row-counters"
+      >
         <span className="att-row-counter">
           Total <b>{counters.total}</b>
         </span>
@@ -575,14 +627,17 @@ export function Attendance() {
         ))}
       </div>
 
-      {!employees.length && <p className="panel text-muted-foreground">Add your employees in the Team tab first.</p>}
+      {!employees.length && (
+        <p className="panel text-muted-foreground">Add your employees in the Team tab first.</p>
+      )}
       <div className={density === "compact" ? "space-y-2" : "space-y-3"}>
         {visible.map((e, i) => {
           const dept = resolveDeptAsOf(e, depts, date);
           const rec = day[e.id];
           const r = rec ?? emptyRec();
           const c = calcDay(e, dept, date, r, settings);
-          const rowSt = rowStatusById.get(e.id) ?? classifyAttendanceRow({ rec, calc: c, dirty: false });
+          const rowSt =
+            rowStatusById.get(e.id) ?? classifyAttendanceRow({ rec, calc: c, dirty: false });
           const set = (p: Partial<DayRec>) => {
             const cur = useApp.getState().records[date]?.[e.id];
             const merged = { ...(cur ?? emptyRec()), ...p };
@@ -620,8 +675,20 @@ export function Attendance() {
                   : confirm(
                       `${asText(e.name)} has ${bal} paid leave left.\n\nOK = mark as PAID leave\nCancel = mark as UNPAID leave`,
                     );
-              set({ status: st, leavePaid: paid });
-            } else set({ status: st });
+              set({ status: st, leavePaid: paid, holidayWorked: false });
+            } else if (st === "company_off") {
+              // Toggle must fully suppress Miss / Late / Early (not status-only).
+              set(applyCompanyPaidOffStatus(r));
+            } else if (st === "comp_off") {
+              set(applyCompOffStatus(r));
+            } else if (st === "present" || st === "half") {
+              set({
+                status: st,
+                ...(r.holidayWorked ? { holidayWorked: true } : { holidayWorked: false }),
+              });
+            } else {
+              set({ status: st, holidayWorked: false });
+            }
           };
           const noBreakDay = c.isSat || r.noBreak;
           const timesOff =
@@ -653,7 +720,11 @@ export function Attendance() {
                   title={open ? "Collapse card" : "Expand card"}
                 >
                   <span className="mt-0.5 text-muted-foreground" aria-hidden>
-                    {open ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
+                    {open ? (
+                      <ChevronDown className="h-4 w-4" />
+                    ) : (
+                      <ChevronRight className="h-4 w-4" />
+                    )}
                   </span>
                   <span className="min-w-0">
                     <span className="mr-2 font-display text-muted-foreground">{i + 1}.</span>
@@ -661,29 +732,53 @@ export function Attendance() {
                     <span className="ml-2 text-sm text-muted-foreground">{asText(dept?.name)}</span>
                     <span
                       className="chip ml-2 att-row-label"
-                      data-testid={rowSt.kind === "hr_verified" ? `att-hr-verified-${e.id}` : `att-row-status-${e.id}`}
+                      data-testid={
+                        rowSt.kind === "hr_verified"
+                          ? `att-hr-verified-${e.id}`
+                          : `att-row-status-${e.id}`
+                      }
                       title={rowSt.dirty ? "Local changes not yet saved" : rowSt.label}
                     >
                       {rowSt.label}
                     </span>
-                    {e.afterHours && <span className="chip ml-2 bg-secondary text-secondary-foreground">After-hours</span>}
+                    {e.afterHours && (
+                      <span className="chip ml-2 bg-secondary text-secondary-foreground">
+                        After-hours
+                      </span>
+                    )}
                     {manual && !r.hrVerified && (
-                      <span className="chip ml-2 bg-amber-100 font-medium text-amber-900" title="Manual attendance (not yet HR Verified)">
+                      <span
+                        className="chip ml-2 bg-amber-100 font-medium text-amber-900"
+                        title="Manual attendance (not yet HR Verified)"
+                      >
                         Manual
                       </span>
                     )}
                     {!manual && rec && (
-                      <span className="chip ml-2 bg-muted/60 text-muted-foreground" title="Machine / automatic calc">
+                      <span
+                        className="chip ml-2 bg-muted/60 text-muted-foreground"
+                        title="Machine / automatic calc"
+                      >
                         Automatic
                       </span>
                     )}
-                    {!timesOff && r.in != null && r.out == null && !hasResolvedWarning(r, "miss_punch") && !(manual && r.verifiedWorkedHours != null) && (
-                      <span className="chip ml-2 bg-amber-100 text-amber-800" title="Punch in is set but punch out is empty">
-                        Missing Clock-Out
-                      </span>
-                    )}
+                    {!timesOff &&
+                      r.in != null &&
+                      r.out == null &&
+                      !hasResolvedWarning(r, "miss_punch") &&
+                      !(manual && r.verifiedWorkedHours != null) && (
+                        <span
+                          className="chip ml-2 bg-amber-100 text-amber-800"
+                          title="Punch in is set but punch out is empty"
+                        >
+                          Missing Clock-Out
+                        </span>
+                      )}
                     {variance.shiftNotConfigured && (
-                      <span className="chip ml-2 bg-muted/70 font-medium text-muted-foreground" title="No department shift times in Team settings">
+                      <span
+                        className="chip ml-2 bg-muted/70 font-medium text-muted-foreground"
+                        title="No department shift times in Team settings"
+                      >
                         Shift Not Configured
                       </span>
                     )}
@@ -697,17 +792,27 @@ export function Attendance() {
                       </span>
                     )}
                     {!variance.skipped && variance.lateMin > 0 && (
-                      <span className="chip ml-2 bg-muted/70 font-medium text-muted-foreground" title={`Arrived ${variance.lateMin} min after shift start`}>
+                      <span
+                        className="chip ml-2 bg-muted/70 font-medium text-muted-foreground"
+                        title={`Arrived ${variance.lateMin} min after shift start`}
+                      >
                         Late (+{variance.lateMin} min)
                       </span>
                     )}
                     {!variance.skipped && variance.earlyOutMin > 0 && (
-                      <span className="chip ml-2 bg-muted/70 font-medium text-muted-foreground" title={`Left ${variance.earlyOutMin} min before shift end`} data-testid={`att-early-out-${e.id}`}>
+                      <span
+                        className="chip ml-2 bg-muted/70 font-medium text-muted-foreground"
+                        title={`Left ${variance.earlyOutMin} min before shift end`}
+                        data-testid={`att-early-out-${e.id}`}
+                      >
                         Early Out (−{variance.earlyOutMin} min)
                       </span>
                     )}
                     {!variance.skipped && variance.onTime && !r.hrVerified && (
-                      <span className="chip ml-2 bg-muted/70 font-medium text-muted-foreground" title="Within scheduled shift and grace">
+                      <span
+                        className="chip ml-2 bg-muted/70 font-medium text-muted-foreground"
+                        title="Within scheduled shift and grace"
+                      >
                         On Time
                       </span>
                     )}
@@ -724,7 +829,11 @@ export function Attendance() {
                   </span>
                 </button>
                 <div className="admin-toolbar" onClick={(ev) => ev.stopPropagation()}>
-                  <select className="field w-auto" value={asText(r.status)} onChange={(ev) => setStatus(ev.target.value as Status)}>
+                  <select
+                    className="field w-auto"
+                    value={asText(r.status)}
+                    onChange={(ev) => setStatus(ev.target.value as Status)}
+                  >
                     <option value="present">Present</option>
                     <option value="half">Half day</option>
                     <option value="leave">Leave</option>
@@ -737,7 +846,8 @@ export function Attendance() {
                       type="button"
                       className="btn-ghost"
                       onClick={() =>
-                        confirm(`Reset ${asText(e.name)}'s record for this day?`) && resetRec(date, e.id)
+                        confirm(`Reset ${asText(e.name)}'s record for this day?`) &&
+                        resetRec(date, e.id)
                       }
                     >
                       Reset
@@ -750,8 +860,14 @@ export function Attendance() {
                 <>
                   {r.status === "leave" && (
                     <div className="mb-3 flex items-center gap-3 text-sm">
-                      <Toggle checked={r.leavePaid} onChange={(v) => set({ leavePaid: v })} label="Paid leave" />
-                      <span className="text-muted-foreground">Balance before this day: {leaveBalance(e, date, records)}</span>
+                      <Toggle
+                        checked={r.leavePaid}
+                        onChange={(v) => set({ leavePaid: v })}
+                        label="Paid leave"
+                      />
+                      <span className="text-muted-foreground">
+                        Balance before this day: {leaveBalance(e, date, records)}
+                      </span>
                     </div>
                   )}
 
@@ -762,13 +878,16 @@ export function Attendance() {
                         {c.worked != null && (
                           <span>
                             {c.manualWorked ? "Manual total" : "Worked"}{" "}
-                            <b className="text-foreground" data-testid={`att-worked-${e.id}`}>{fmtHours(c.worked)} h</b>
+                            <b className="text-foreground" data-testid={`att-worked-${e.id}`}>
+                              {fmtHours(c.worked)} h
+                            </b>
                             {manual && (r.originalIn != null || r.originalOut != null) && (
                               <>
                                 {" "}
                                 · Original punches{" "}
                                 <b className="text-foreground">
-                                  {fmtTime(r.originalIn ?? null) || "—"}→{fmtTime(r.originalOut ?? null) || "—"}
+                                  {fmtTime(r.originalIn ?? null) || "—"}→
+                                  {fmtTime(r.originalOut ?? null) || "—"}
                                 </b>
                               </>
                             )}
@@ -776,7 +895,9 @@ export function Attendance() {
                         )}
                       </div>
                       <div className="mb-3 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-md border border-border/60 bg-muted/20 px-3 py-2">
-                        <span className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Mode</span>
+                        <span className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                          Mode
+                        </span>
                         <label className="inline-flex items-center gap-1.5 text-sm">
                           <input
                             type="radio"
@@ -785,7 +906,12 @@ export function Attendance() {
                             data-testid={`att-mode-auto-${e.id}`}
                             onChange={() => {
                               if (!manual) return;
-                              if (!confirm(`Revert ${asText(e.name)} to Automatic? Requires authorization. Original punches restore; previous Manual correction stays in audit history.`)) return;
+                              if (
+                                !confirm(
+                                  `Revert ${asText(e.name)} to Automatic? Requires authorization. Original punches restore; previous Manual correction stays in audit history.`,
+                                )
+                              )
+                                return;
                               const next = revertToAutomatic(r);
                               set(next);
                               const who = hrActor();
@@ -843,7 +969,10 @@ export function Attendance() {
                           Manual Attendance
                         </label>
                         {manual && (
-                          <span className="text-xs text-muted-foreground" data-testid={`att-override-meta-${e.id}`}>
+                          <span
+                            className="text-xs text-muted-foreground"
+                            data-testid={`att-override-meta-${e.id}`}
+                          >
                             {asText(r.overrideBy) || "HR"}
                             {r.overrideAt
                               ? ` · ${new Date(r.overrideAt).toLocaleString("en-US", { timeZone: machineTz })}`
@@ -853,14 +982,19 @@ export function Attendance() {
                         )}
                       </div>
                       {manual && (
-                        <div className="mb-3 space-y-2 rounded-md border border-primary/25 bg-primary/5 px-3 py-2" data-testid={`att-manual-panel-${e.id}`}>
+                        <div
+                          className="mb-3 space-y-2 rounded-md border border-primary/25 bg-primary/5 px-3 py-2"
+                          data-testid={`att-manual-panel-${e.id}`}
+                        >
                           <input
                             className="field"
                             placeholder="Override reason (required)"
                             data-testid={`att-override-reason-${e.id}`}
                             value={asText(r.overrideReason)}
                             onChange={(ev) => set({ overrideReason: ev.target.value })}
-                            onInput={(ev) => set({ overrideReason: (ev.target as HTMLInputElement).value })}
+                            onInput={(ev) =>
+                              set({ overrideReason: (ev.target as HTMLInputElement).value })
+                            }
                           />
                           <label className="block min-w-0">
                             <span className="lbl">Total Worked Hours — Manual</span>
@@ -872,7 +1006,8 @@ export function Attendance() {
                               value={
                                 r.verifiedWorkedHours == null
                                   ? ""
-                                  : typeof r.verifiedWorkedHours === "number" && Number.isFinite(r.verifiedWorkedHours)
+                                  : typeof r.verifiedWorkedHours === "number" &&
+                                      Number.isFinite(r.verifiedWorkedHours)
                                     ? String(r.verifiedWorkedHours)
                                     : ""
                               }
@@ -886,7 +1021,9 @@ export function Attendance() {
                                 set({ verifiedWorkedHours: v, hrVerified: true, extraHours: null });
                               }}
                             />
-                            <span className="admin-form-hint">Total verified working time (not overtime). Decimal hours or HH:MM.</span>
+                            <span className="admin-form-hint">
+                              Total verified working time (not overtime). Decimal hours or HH:MM.
+                            </span>
                           </label>
                           <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
                             <Toggle
@@ -901,8 +1038,20 @@ export function Attendance() {
                                 hasResolvedWarning(r, "early_start")
                               }
                               onChange={(v) => {
-                                const kinds: AttendanceWarningKind[] = ["late", "early_out", "early_start", "miss_punch", "short"];
-                                set(withResolvedWarnings({ ...r, hrVerified: v || !!r.hrVerified }, kinds, v));
+                                const kinds: AttendanceWarningKind[] = [
+                                  "late",
+                                  "early_out",
+                                  "early_start",
+                                  "miss_punch",
+                                  "short",
+                                ];
+                                set(
+                                  withResolvedWarnings(
+                                    { ...r, hrVerified: v || !!r.hrVerified },
+                                    kinds,
+                                    v,
+                                  ),
+                                );
                               }}
                               label="Resolve incorrect Late / Early warnings"
                             />
@@ -910,28 +1059,71 @@ export function Attendance() {
                         </div>
                       )}
                       <div className="admin-form-grid admin-form-grid-4 grid-cols-2">
-                        <TimeInput label="Punch in" value={r.in} onChange={(v) => setPunch("in", v)} />
-                        <TimeInput label="Break in" value={r.bin} disabled={noBreakDay} onChange={(v) => setPunch("bin", v)} />
-                        <TimeInput label="Break out" value={r.bout} disabled={noBreakDay} onChange={(v) => setPunch("bout", v)} />
-                        <TimeInput label="Punch out" value={r.out} onChange={(v) => setPunch("out", v)} />
+                        <TimeInput
+                          label="Punch in"
+                          value={r.in}
+                          onChange={(v) => setPunch("in", v)}
+                        />
+                        <TimeInput
+                          label="Break in"
+                          value={r.bin}
+                          disabled={noBreakDay}
+                          onChange={(v) => setPunch("bin", v)}
+                        />
+                        <TimeInput
+                          label="Break out"
+                          value={r.bout}
+                          disabled={noBreakDay}
+                          onChange={(v) => setPunch("bout", v)}
+                        />
+                        <TimeInput
+                          label="Punch out"
+                          value={r.out}
+                          onChange={(v) => setPunch("out", v)}
+                        />
                       </div>
                       <div className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-2">
-                        {!c.isSat && <Toggle checked={r.noBreak} onChange={(v) => set({ noBreak: v })} label="No break taken" />}
+                        {!c.isSat && (
+                          <Toggle
+                            checked={r.noBreak}
+                            onChange={(v) => set({ noBreak: v })}
+                            label="No break taken"
+                          />
+                        )}
                         {settings.overpay && !c.naturalExtraDay && (
-                          <Toggle checked={!!r.extraMarked} onChange={(v) => set({ extraMarked: v })} label="Additional day" />
+                          <Toggle
+                            checked={!!r.extraMarked}
+                            onChange={(v) => set({ extraMarked: v })}
+                            label="Additional day"
+                          />
                         )}
-                        {settings.overpay && e.afterHours && !c.naturalExtraDay && !r.extraMarked && (
-                          <Toggle checked={!!r.doubleShift} onChange={(v) => set({ doubleShift: v, otMarked: v ? false : r.otMarked })} label="Double shift (stayed for extra shift)" />
-                        )}
+                        {settings.overpay &&
+                          e.afterHours &&
+                          !c.naturalExtraDay &&
+                          !r.extraMarked && (
+                            <Toggle
+                              checked={!!r.doubleShift}
+                              onChange={(v) =>
+                                set({ doubleShift: v, otMarked: v ? false : r.otMarked })
+                              }
+                              label="Double shift (stayed for extra shift)"
+                            />
+                          )}
                         {settings.overpay && !c.extraDay && (
-                          <Toggle checked={r.otMarked} onChange={(v) => set({ otMarked: v })} label={c.isSat ? "Saturday overtime" : "Overtime"} />
+                          <Toggle
+                            checked={r.otMarked}
+                            onChange={(v) => set({ otMarked: v })}
+                            label={c.isSat ? "Saturday overtime" : "Overtime"}
+                          />
                         )}
                         {r.otMarked && !c.extraDay && (
                           <span className="flex items-center gap-2 text-sm">
                             <select
                               className="field h-9 w-auto"
                               value={asText(r.otMode) === "custom" ? "custom" : "auto"}
-                              onChange={(ev) => set({ otMode: ev.target.value as "auto" | "custom" })}
+                              onChange={(ev) =>
+                                set({ otMode: ev.target.value as "auto" | "custom" })
+                              }
                             >
                               <option value="auto">Auto from shift</option>
                               <option value="custom">Custom hours</option>
@@ -948,7 +1140,9 @@ export function Attendance() {
                                     : 0
                                 }
                                 onChange={(ev) => set({ otHours: +ev.target.value })}
-                                onInput={(ev) => set({ otHours: +(ev.target as HTMLInputElement).value })}
+                                onInput={(ev) =>
+                                  set({ otHours: +(ev.target as HTMLInputElement).value })
+                                }
                               />
                             )}
                           </span>
@@ -965,11 +1159,16 @@ export function Attendance() {
                               value={
                                 r.extraHours == null
                                   ? ""
-                                  : typeof r.extraHours === "number" && Number.isFinite(r.extraHours)
+                                  : typeof r.extraHours === "number" &&
+                                      Number.isFinite(r.extraHours)
                                     ? r.extraHours
                                     : ""
                               }
-                              onChange={(ev) => set({ extraHours: ev.target.value === "" ? null : +ev.target.value })}
+                              onChange={(ev) =>
+                                set({
+                                  extraHours: ev.target.value === "" ? null : +ev.target.value,
+                                })
+                              }
                               onInput={(ev) => {
                                 const v = (ev.target as HTMLInputElement).value;
                                 set({ extraHours: v === "" ? null : +v });
@@ -998,37 +1197,66 @@ export function Attendance() {
                     onInput={(ev) => set({ note: (ev.target as HTMLTextAreaElement).value })}
                   />
 
-                  {rec && (() => {
-                    const tips: string[] = [];
-                    const missing = Array.isArray(c.missing) ? c.missing : [];
-                    if (c.missPunch) tips.push(`Missing ${missing.length} punch(es) — paste them from the machine or add a note.`);
-                    if (r.in != null && r.out == null) tips.push("Missing clock-out — paste punch out from the machine or add a note.");
-                    if (variance.earlyStartMin > 0 && !manual)
-                      tips.push(
-                        `Early start ${variance.earlyStartMin} min before overnight shift (${fmtTime(dept?.start ?? null)}). Check AM/PM, or switch to Manual Attendance with Total Worked Hours.`,
-                      );
-                    if (manual && r.verifiedWorkedHours == null)
-                      tips.push("Enter Total Worked Hours — Manual (e.g. 12, 16, 18, 22). Do not invent punch times just to force a total.");
-                    if (manual && !asText(r.overrideReason).trim()) tips.push("Manual Attendance needs a reason.");
-                    if (e.afterHours && !r.doubleShift && !c.extraDay && c.worked != null && c.worked >= c.shiftLen + 120)
-                      tips.push(`Worked ${fmtHours(c.worked)} h — more than a normal shift. Tick "Double shift" if he stayed for an extra shift.`);
-                    if (!r.doubleShift && c.worked != null && c.worked > 16 * 60)
-                      tips.push(`Shift duration ${fmtHours(c.worked)} h (>16 h) without double-shift flagged — tick "Double shift" if this was an extra shift.`);
-                    if (c.lateLevel === "late" && !r.note) tips.push("Late arrival — add a reason in the note.");
-                    if (c.breakLevel === "over" && !r.note) tips.push("Break over limit — add a reason in the note.");
-                    return tips.length ? (
-                      <ul className="mt-3 space-y-1 rounded-lg border border-primary/30 bg-primary/5 px-3 py-2 text-sm">
-                        {tips.map((t) => <li key={t}>💡 {t}</li>)}
-                      </ul>
-                    ) : null;
-                  })()}
+                  {rec &&
+                    !timesOff &&
+                    (() => {
+                      const tips: string[] = [];
+                      const missing = Array.isArray(c.missing) ? c.missing : [];
+                      if (c.missPunch)
+                        tips.push(
+                          `Missing ${missing.length} punch(es) — paste them from the machine or add a note.`,
+                        );
+                      if (r.in != null && r.out == null)
+                        tips.push(
+                          "Missing clock-out — paste punch out from the machine or add a note.",
+                        );
+                      if (variance.earlyStartMin > 0 && !manual)
+                        tips.push(
+                          `Early start ${variance.earlyStartMin} min before overnight shift (${fmtTime(dept?.start ?? null)}). Check AM/PM, or switch to Manual Attendance with Total Worked Hours.`,
+                        );
+                      if (manual && r.verifiedWorkedHours == null)
+                        tips.push(
+                          "Enter Total Worked Hours — Manual (e.g. 12, 16, 18, 22). Do not invent punch times just to force a total.",
+                        );
+                      if (manual && !asText(r.overrideReason).trim())
+                        tips.push("Manual Attendance needs a reason.");
+                      if (
+                        e.afterHours &&
+                        !r.doubleShift &&
+                        !c.extraDay &&
+                        c.worked != null &&
+                        c.worked >= c.shiftLen + 120
+                      )
+                        tips.push(
+                          `Worked ${fmtHours(c.worked)} h — more than a normal shift. Tick "Double shift" if he stayed for an extra shift.`,
+                        );
+                      if (!r.doubleShift && c.worked != null && c.worked > 16 * 60)
+                        tips.push(
+                          `Shift duration ${fmtHours(c.worked)} h (>16 h) without double-shift flagged — tick "Double shift" if this was an extra shift.`,
+                        );
+                      if (c.lateLevel === "late" && !r.note)
+                        tips.push("Late arrival — add a reason in the note.");
+                      if (c.breakLevel === "over" && !r.note)
+                        tips.push("Break over limit — add a reason in the note.");
+                      return tips.length ? (
+                        <ul className="mt-3 space-y-1 rounded-lg border border-primary/30 bg-primary/5 px-3 py-2 text-sm">
+                          {tips.map((t) => (
+                            <li key={t}>💡 {t}</li>
+                          ))}
+                        </ul>
+                      ) : null;
+                    })()}
 
                   {rec && (
                     <div className="admin-summary-strip">
                       <span>
                         Worked: <b>{c.worked != null ? `${fmtHours(c.worked)} h` : "—"}</b>
                       </span>
-                      {c.breakTaken != null && <span>Break: <b>{c.breakTaken}m</b></span>}
+                      {c.breakTaken != null && (
+                        <span>
+                          Break: <b>{c.breakTaken}m</b>
+                        </span>
+                      )}
                       {(() => {
                         const flags = Array.isArray(c.flags) ? c.flags : [];
                         const violations = Array.isArray(c.violations) ? c.violations : [];
@@ -1038,7 +1266,9 @@ export function Attendance() {
                               key={String(f)}
                               tone={
                                 violations.includes(f) ||
-                                (f == null ? "" : typeof f === "string" ? f : String(f)).startsWith("Miss")
+                                (f == null ? "" : typeof f === "string" ? f : String(f)).startsWith(
+                                  "Miss",
+                                )
                                   ? "red"
                                   : undefined
                               }
@@ -1058,7 +1288,9 @@ export function Attendance() {
           );
         })}
       </div>
-      {employees.length > 0 && <div className="admin-emp-card mt-1 flex justify-end">{saveBtn}</div>}
+      {employees.length > 0 && (
+        <div className="admin-emp-card mt-1 flex justify-end">{saveBtn}</div>
+      )}
     </div>
   );
 }

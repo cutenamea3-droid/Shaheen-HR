@@ -1557,13 +1557,21 @@ body:not(:has(.admin-theme)):not(:has(.cv-theme)) {
   border-left-color: #9F1239;
 }
 .admin-theme .att-row--absent .att-row-label { color: #9F1239; }
-.admin-theme .att-row--company-off,
-.admin-theme .att-row--comp-off {
+.admin-theme .att-row--company-off {
   background: color-mix(in srgb, #0F766E 8%, #ffffff);
   border-left-color: #0F766E;
 }
-.admin-theme .att-row--company-off .att-row-label,
-.admin-theme .att-row--comp-off .att-row-label { color: #0F766E; }
+.admin-theme .att-row--company-off .att-row-label { color: #0F766E; }
+.admin-theme .att-row--comp-off {
+  background: color-mix(in srgb, #0369A1 8%, #ffffff);
+  border-left-color: #0369A1;
+}
+.admin-theme .att-row--comp-off .att-row-label { color: #0369A1; }
+.admin-theme .att-row--holiday-worked {
+  background: color-mix(in srgb, #166534 8%, #ffffff);
+  border-left-color: #166534;
+}
+.admin-theme .att-row--holiday-worked .att-row-label { color: #166534; }
 .admin-theme .att-row--unsaved {
   background: color-mix(in srgb, #64748b 10%, #ffffff);
   border-left-color: #475569;

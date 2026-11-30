@@ -26,6 +26,11 @@ export function isOverrideProtected(rec: DayRec | null | undefined): boolean {
   return isManualOverride(rec);
 }
 
+/** Company / Comp Paid Off approvals — Fill Standard / ZK re-import must not wipe status. */
+export function isPaidOffProtected(rec: DayRec | null | undefined): boolean {
+  return rec?.status === "company_off" || rec?.status === "comp_off";
+}
+
 const PROTECTED_KEYS = [
   "in",
   "bin",
@@ -63,7 +68,9 @@ export function parseWorkedHours(raw: unknown): number | null {
   return n;
 }
 
-export function verifiedWorkedMinutes(rec: Pick<DayRec, "verifiedWorkedHours"> | null | undefined): number | null {
+export function verifiedWorkedMinutes(
+  rec: Pick<DayRec, "verifiedWorkedHours"> | null | undefined,
+): number | null {
   const h = rec?.verifiedWorkedHours;
   if (h == null || !Number.isFinite(h) || h < 0) return null;
   return Math.round(h * 60);
@@ -93,6 +100,7 @@ export function withResolvedWarnings(
 /**
  * Merge incoming punches into an existing day record.
  * When Manual Override is approved, punches + verified totals are preserved.
+ * Company / Comp Paid Off status is never overwritten by Fill / ZK re-import.
  */
 export function mergePunchesRespectingOverride(
   existing: DayRec | null | undefined,
@@ -100,13 +108,23 @@ export function mergePunchesRespectingOverride(
   opts?: { strict?: boolean },
 ): DayRec {
   const base = { ...emptyRec(), ...(existing ?? {}) };
+  if (isPaidOffProtected(base)) {
+    // Allow punch audit updates but never clear company_off / comp_off approval.
+    const next: DayRec = { ...base, ...incoming, status: base.status };
+    next.holidayWorked = false;
+    if (base.resolvedWarnings?.length) next.resolvedWarnings = [...base.resolvedWarnings];
+    return next;
+  }
   if (!isOverrideProtected(base)) {
     return { ...base, ...incoming };
   }
   const next: DayRec = { ...base };
   for (const [k, v] of Object.entries(incoming)) {
     if ((PROTECTED_KEYS as readonly string[]).includes(k)) continue;
-    if (opts?.strict && (k === "entryMode" || k.startsWith("original") || k.startsWith("override"))) {
+    if (
+      opts?.strict &&
+      (k === "entryMode" || k.startsWith("original") || k.startsWith("override"))
+    ) {
       continue;
     }
     (next as Record<string, unknown>)[k] = v;
@@ -197,9 +215,10 @@ export function overrideAuditDetail(empName: string, date: string, rec: DayRec):
     rec.verifiedWorkedHours != null && Number.isFinite(rec.verifiedWorkedHours)
       ? `${fmtHours(Math.round(rec.verifiedWorkedHours * 60))} h verified`
       : `punches ${fmtTime(rec.in) || "—"} → ${fmtTime(rec.out) || "—"}`;
-  const resolved = Array.isArray(rec.resolvedWarnings) && rec.resolvedWarnings.length
-    ? ` Resolved: ${rec.resolvedWarnings.join(", ")}.`
-    : "";
+  const resolved =
+    Array.isArray(rec.resolvedWarnings) && rec.resolvedWarnings.length
+      ? ` Resolved: ${rec.resolvedWarnings.join(", ")}.`
+      : "";
   const reason = (rec.overrideReason ?? "").trim() || "(no reason)";
   return `${empName} ${date}: Manual Attendance (${rec.hrVerified ? "HR Verified" : "draft"}). Original ${orig}; ${hours}.${resolved} Reason: ${reason}`;
 }
@@ -208,5 +227,6 @@ export function overrideAuditDetail(empName: string, date: string, rec: DayRec):
 export function canAutoFillPunches(rec: DayRec | null | undefined): boolean {
   if (!rec) return true;
   if (isOverrideProtected(rec)) return false;
+  if (isPaidOffProtected(rec)) return false;
   return rec.in == null && rec.out == null;
 }

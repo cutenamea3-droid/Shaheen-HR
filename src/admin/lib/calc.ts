@@ -76,7 +76,11 @@ export function prettyDate(date: unknown) {
 }
 export function shortDate(date: unknown) {
   const [y, mo, d] = asDayIso(date).split("-").map(Number) as [number, number, number];
-  return new Date(y, mo - 1, d).toLocaleDateString("en-US", { weekday: "short", day: "2-digit", month: "short" });
+  return new Date(y, mo - 1, d).toLocaleDateString("en-US", {
+    weekday: "short",
+    day: "2-digit",
+    month: "short",
+  });
 }
 
 export type DayCalc = {
@@ -116,12 +120,18 @@ const LABEL = { in: "punch in", bin: "break in", bout: "break out", out: "punch 
  * - Saturday for after-hours employee = additional day.
  * - Overtime only counts when HR marks it (auto = worked − shift, or custom hours).
  */
-export function calcDay(emp: Employee, dept: Dept | undefined, date: string, rec: DayRec, s: Settings): DayCalc {
+export function calcDay(
+  emp: Employee,
+  dept: Dept | undefined,
+  date: string,
+  rec: DayRec,
+  s: Settings,
+): DayCalc {
   const wd = weekday(date);
   const isSat = wd === 6;
   const isSun = wd === 0;
   const start = dept?.start ?? 0;
-  let shiftLen = (dept ? dept.end - dept.start : 600);
+  let shiftLen = dept ? dept.end - dept.start : 600;
   if (shiftLen <= 0) shiftLen += 1440;
 
   const c: DayCalc = {
@@ -151,19 +161,35 @@ export function calcDay(emp: Employee, dept: Dept | undefined, date: string, rec
     return c;
   }
   if (rec.status === "company_off") {
-    // Company Paid Off — normal salary, no absence, no late/early.
+    // Company Paid Off — normal salary; permanently suppress Miss / Late / Early.
     c.flags.push("Company Paid Off");
+    c.missPunch = false;
+    c.missing = [];
+    c.lateMin = 0;
+    c.lateLevel = "none";
+    c.shortMin = 0;
+    c.violations = [];
     return c;
   }
   if (rec.status === "comp_off") {
-    // Compensatory Paid Off — normal salary, no absence, no late/early.
+    // Compensatory Paid Off — normal salary; permanently suppress Miss / Late / Early.
     c.flags.push("Compensatory Paid Off");
+    c.missPunch = false;
+    c.missing = [];
+    c.lateMin = 0;
+    c.lateLevel = "none";
+    c.shortMin = 0;
+    c.violations = [];
     return c;
   }
   if (rec.status === "absent") {
     c.flags.push("Absent");
     c.violations.push("Absent");
     return c;
+  }
+
+  if (rec.holidayWorked) {
+    c.flags.push("Holiday Worked");
   }
 
   c.naturalExtraDay = (isSun && !emp.afterHours) || (isSat && emp.afterHours);
@@ -173,7 +199,7 @@ export function calcDay(emp: Employee, dept: Dept | undefined, date: string, rec
   const verifiedMin = manual ? verifiedWorkedMinutes(rec) : null;
   c.hrVerified = !!rec.hrVerified && manual;
 
-  let pin = rec.in;
+  const pin = rec.in;
   let bin = noBreakDay ? null : rec.bin;
   let bout = noBreakDay ? null : rec.bout;
   let pout = rec.out;
@@ -198,7 +224,10 @@ export function calcDay(emp: Employee, dept: Dept | undefined, date: string, rec
     c.missPunch = true;
     // Provisional: do not invent out; suppress miss-out violation while hours pending.
     const onlyOutMissing =
-      provisional && pout == null && pin != null && c.missing.every((k) => k === "out" || k === "bin" || k === "bout");
+      provisional &&
+      pout == null &&
+      pin != null &&
+      c.missing.every((k) => k === "out" || k === "bin" || k === "bout");
     // Manual verified total hours: missing punches are audit context, not active violations.
     if (provisional && (onlyOutMissing || pout == null)) {
       c.flags.push("Present — Provisional (hours pending)");
@@ -222,7 +251,11 @@ export function calcDay(emp: Employee, dept: Dept | undefined, date: string, rec
   } else if (provisional) {
     // Never invent total hours for provisional
     c.worked = null;
-    c.flags.push(c.flags.includes("Present — Provisional (hours pending)") ? "" : "Present — Provisional (hours pending)");
+    c.flags.push(
+      c.flags.includes("Present — Provisional (hours pending)")
+        ? ""
+        : "Present — Provisional (hours pending)",
+    );
     c.flags = c.flags.filter(Boolean);
   }
 
@@ -242,7 +275,7 @@ export function calcDay(emp: Employee, dept: Dept | undefined, date: string, rec
 
   if (extraDayType && !provisional) {
     c.extraDay = true;
-    c.extraDayMin = rec.extraHours != null ? Math.round(rec.extraHours * 60) : c.worked ?? 0;
+    c.extraDayMin = rec.extraHours != null ? Math.round(rec.extraHours * 60) : (c.worked ?? 0);
     c.flags.push(`Additional day (${fmtHours(c.extraDayMin)} h)`);
     return c;
   }
@@ -257,7 +290,8 @@ export function calcDay(emp: Employee, dept: Dept | undefined, date: string, rec
       c.violations.push(f);
     }
     if (!provisional && rec.otMarked && c.worked != null) {
-      c.overtimeMin = rec.otMode === "custom" ? Math.round(rec.otHours * 60) : Math.max(0, c.worked - c.expected);
+      c.overtimeMin =
+        rec.otMode === "custom" ? Math.round(rec.otHours * 60) : Math.max(0, c.worked - c.expected);
     }
   } else {
     c.expected = half ? Math.round(shiftLen / 2) : shiftLen;
@@ -320,14 +354,20 @@ export function calcDay(emp: Employee, dept: Dept | undefined, date: string, rec
       c.shortMin = c.expected - c.worked;
     }
     if (!provisional && rec.otMarked && c.worked != null) {
-      c.overtimeMin = rec.otMode === "custom" ? Math.round(rec.otHours * 60) : Math.max(0, c.worked - shiftLen);
+      c.overtimeMin =
+        rec.otMode === "custom" ? Math.round(rec.otHours * 60) : Math.max(0, c.worked - shiftLen);
     }
     if (!provisional && emp.afterHours && rec.doubleShift && c.worked != null) {
-      const ext = rec.extraHours != null ? Math.round(rec.extraHours * 60) : Math.max(0, c.worked - shiftLen);
+      const ext =
+        rec.extraHours != null ? Math.round(rec.extraHours * 60) : Math.max(0, c.worked - shiftLen);
       c.extraDay = true;
       c.extraDayMin = ext;
       c.overtimeMin = 0;
-      c.flags.push(ext >= shiftLen ? `Double shift: full additional day (${fmtHours(ext)} h)` : `Double shift: additional ${fmtHours(ext)} h`);
+      c.flags.push(
+        ext >= shiftLen
+          ? `Double shift: full additional day (${fmtHours(ext)} h)`
+          : `Double shift: additional ${fmtHours(ext)} h`,
+      );
       return c;
     }
   }
@@ -354,8 +394,7 @@ export function leaveBalance(
   const [y, m] = month.split("-").map(Number) as [number, number, number];
   const accrued = Math.max(0, (y - jy) * 12 + (m - jm) + 1);
   let used = 0;
-  const days =
-    records && typeof records === "object" && !Array.isArray(records) ? records : {};
+  const days = records && typeof records === "object" && !Array.isArray(records) ? records : {};
   for (const [d, day] of Object.entries(days)) {
     if (d === dayIso || d.slice(0, 7) > month) continue;
     if (!day || typeof day !== "object" || Array.isArray(day)) continue;
