@@ -8,6 +8,7 @@ import {
   headersOf,
   migrateData,
   parseDriverStatus,
+  rowsOf,
   SECTIONS,
   uid,
   type AppData,
@@ -17,6 +18,12 @@ import {
 } from "./sections";
 import { applyDriverClass, applyRosterKind } from "./driver-meta";
 import { applyDateOfHire } from "./driver-hr/hire-date";
+import {
+  applyDmvEnrollment,
+  dmvRowDriverName,
+  enrollmentPhaseLabelOf,
+  type DmvEnrollmentPatch,
+} from "./dmv-enrollment";
 import { getDriverDrugTestMode } from "./driver-hr/drug-test-mode";
 import { useDrugTestMock } from "./driver-hr/drug-test-mock";
 import {
@@ -722,6 +729,40 @@ export function setDriverRosterKind(driverId: string, next: RosterKind) {
  */
 export function setDriverDateOfHire(driverId: string, next: string) {
   update((d) => applyDateOfHire(d, driverId, next));
+}
+
+/**
+ * DMV DEL Completed / Enrolled toggles for one DMV row.
+ * Persists on tracker_sections dmv jsonb via normal dirty flush.
+ * Does not mutate Future Plan text or status dropdown. Never auto-enrolls from DEL.
+ */
+export function setDmvEnrollment(rowId: string, patch: DmvEnrollmentPatch) {
+  const before = rowsOf(state.sections.dmv).find((r) => r.id === rowId);
+  const prevPlan = before ? [...(Array.isArray(before.cells) ? before.cells : [])] : null;
+  update((d) => applyDmvEnrollment(d, rowId, patch));
+  const after = rowsOf(state.sections.dmv).find((r) => r.id === rowId);
+  // Guard: Future Plan cell text must be byte-identical after enrollment patches.
+  if (prevPlan && after && Array.isArray(after.cells)) {
+    const planCol = 7;
+    if ((prevPlan[planCol] ?? "") !== (after.cells[planCol] ?? "")) {
+      console.error("setDmvEnrollment must not mutate Future Plan text");
+    }
+  }
+  if (after) {
+    const name = dmvRowDriverName(after);
+    const label = enrollmentPhaseLabelOf(after);
+    try {
+      void import("./portal-local").then(({ logLocalActivity }) => {
+        logLocalActivity({
+          actorName: "Driver Compliance",
+          action: `DMV enrollment → ${label} on ${name}`,
+          sectionId: "dmv",
+        });
+      });
+    } catch {
+      /* never block saves */
+    }
+  }
 }
 
 export function resetToSpreadsheet() {

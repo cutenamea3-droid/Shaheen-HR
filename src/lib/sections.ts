@@ -196,6 +196,15 @@ export interface RosterHistoryEntry {
   to: RosterKind;
 }
 
+/** DMV DEL / Enrollment toggle audit (DMV rows only; jsonb on tracker_sections). */
+export interface DelEnrollmentHistoryEntry {
+  at: number;
+  delCompleted: boolean;
+  enrolled: boolean;
+  label: string;
+  note?: string;
+}
+
 export interface Row {
   id: string;
   driverId: string;
@@ -225,6 +234,21 @@ export interface Row {
    * Orthogonal to addedAt (wizard timestamp). Mirrored by driverId like driverClass.
    */
   dateOfHire?: string;
+  /**
+   * DMV-only: DEL Completed toggle. Missing/false = not completed.
+   * Never auto-sets enrolled. Orthogonal to status dropdown and Future Plan text.
+   */
+  delCompleted?: boolean;
+  /** DMV-only: Enrolled toggle. Missing/false = not enrolled. Never auto-set from DEL. */
+  enrolled?: boolean;
+  /** Optional ISO YYYY-MM-DD when DEL was completed. */
+  delCompletedDate?: string;
+  /** Optional ISO YYYY-MM-DD when enrolled. */
+  enrolledDate?: string;
+  /** Optional free-text follow-up for DEL/enrollment workflow. */
+  delEnrollmentFollowUp?: string;
+  /** Field-level audit for DEL/enrollment changes on this DMV row. */
+  delEnrollmentHistory?: DelEnrollmentHistoryEntry[];
 }
 
 /** Safe cells array for corrupt/missing cloud rows — never assume `row.cells` is an array or that entries are strings. */

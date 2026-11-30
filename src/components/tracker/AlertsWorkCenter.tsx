@@ -18,6 +18,7 @@ import { futurePlanHighlightForCell, suggestPlanForCell } from "@/lib/plan-dates
 import { cn } from "@/lib/utils";
 import type { Tone } from "@/lib/alerts";
 import { Chip, DateCell, EditableText, StatusToggle } from "./cells";
+import { DmvEnrollmentControls } from "./DmvEnrollmentControls";
 import { FuturePlanSuggest } from "./FuturePlanSuggest";
 import { DriverManageControls } from "./DriverManageControls";
 import { FollowUpTracker } from "./FollowUpTracker";
@@ -235,6 +236,11 @@ function ItemEditor({ item }: { item: WorkCenterItem }) {
             boxed
             placeholder="Add future plan"
           />
+          {item.sectionId === "dmv" && (
+            <div className="mt-2">
+              <DmvEnrollmentControls row={row} compact />
+            </div>
+          )}
           <div className="mt-2">
             <FuturePlanSuggest
               suggestion={liveSuggestion}

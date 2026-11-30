@@ -43,6 +43,8 @@ export type DataTablePrefs = {
   listScope?: "company" | "owner_operator" | "new";
   /** @deprecated Not restored — universal default is Active (Inactive section → inactive). */
   filter?: "all" | "active" | "inactive";
+  /** DMV-only enrollment workflow filter (UI prefs only — never driver data). */
+  enrollmentFilter?: "all" | "del_pending" | "enrollment_pending" | "enrollment_complete";
 };
 
 export type DashboardPrefs = {

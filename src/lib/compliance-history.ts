@@ -10,6 +10,7 @@
  */
 import { fmtDate } from "./alerts";
 import { classHistoryOf, rosterHistoryOf, rosterKindOf, driverClassOf } from "./driver-meta";
+import { delEnrollmentHistoryOf } from "./dmv-enrollment";
 import { SECTIONS, cellsOf, rowsOf, type AppData } from "./sections";
 import type { LocalActivity } from "./portal-local";
 import type { SensitiveAuditEntry } from "./driver-hr/sensitive-audit";
@@ -18,6 +19,7 @@ export type HistorySource =
   | "added_at"
   | "class_history"
   | "roster_history"
+  | "del_enrollment_history"
   | "portal_activity"
   | "sensitive_audit";
 
@@ -163,6 +165,22 @@ export function buildComplianceHistory(
         sectionId: null,
       });
     }
+
+    for (const h of delEnrollmentHistoryOf(data, driverId)) {
+      const at = asAtMs(h?.at);
+      if (at == null) continue;
+      events.push({
+        id: `del-enroll:${driverId}:${at}:${h.delCompleted}:${h.enrolled}`,
+        at,
+        atLabel: labelTime(at),
+        source: "del_enrollment_history",
+        title: "DMV DEL / Enrollment",
+        detail: `${name}: ${h.label}${h.note ? ` — ${h.note}` : ""}.`,
+        driverId,
+        actor: null,
+        sectionId: "dmv",
+      });
+    }
   }
 
   // Portal activity — section-level; attribute to a driver only when action text contains the name.
@@ -279,6 +297,8 @@ export function historySourceLabel(source: HistorySource): string {
       return "Class history";
     case "roster_history":
       return "Roster history";
+    case "del_enrollment_history":
+      return "DEL / Enrollment";
     case "portal_activity":
       return "Portal activity";
     case "sensitive_audit":
