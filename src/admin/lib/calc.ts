@@ -150,6 +150,16 @@ export function calcDay(emp: Employee, dept: Dept | undefined, date: string, rec
     c.flags.push(rec.leavePaid ? "Paid leave" : "Unpaid leave");
     return c;
   }
+  if (rec.status === "company_off") {
+    // Company Paid Off — normal salary, no absence, no late/early.
+    c.flags.push("Company Paid Off");
+    return c;
+  }
+  if (rec.status === "comp_off") {
+    // Compensatory Paid Off — normal salary, no absence, no late/early.
+    c.flags.push("Compensatory Paid Off");
+    return c;
+  }
   if (rec.status === "absent") {
     c.flags.push("Absent");
     c.violations.push("Absent");

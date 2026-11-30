@@ -11,6 +11,7 @@ import {
 } from "@/admin/lib/payroll-policy";
 import { buildPayrollVerifyRow, summarizePayrollVerify } from "@/admin/lib/payroll-verify";
 import { useBonusStore } from "@/admin/lib/bonus-store";
+import { useCompanyOffStore } from "@/admin/lib/company-off-store";
 import { formatPkr } from "@/admin/lib/salary-payments";
 import { SectionTitle, todayStr } from "./common";
 
@@ -38,6 +39,9 @@ export function PayrollVerify() {
   const bonusesRaw = useBonusStore((s) => s.bonuses);
   const bonuses = Array.isArray(bonusesRaw) ? bonusesRaw : [];
   const upsertBonus = useBonusStore((s) => s.upsertBonus);
+  const approvedExtraPayForMonth = useCompanyOffStore((s) => s.approvedExtraPayForMonth);
+  const extraPaysRaw = useCompanyOffStore((s) => s.extraPays);
+  const extraPays = Array.isArray(extraPaysRaw) ? extraPaysRaw : [];
 
   const [month, setMonth] = useState(todayStr().slice(0, 7));
   const [dayRateDraft, setDayRateDraft] = useState(String(policy.additionalDayRatePkr));
@@ -60,16 +64,26 @@ export function PayrollVerify() {
 
   const rows = useMemo(() => {
     const out = [];
+    const monthExtras = approvedExtraPayForMonth(month);
     for (const [employeeId] of roster) {
       const payment = payments.find((p) => p.employeeId === employeeId && p.month === month);
       const bonus = bonuses.find((b) => b.employeeId === employeeId && b.month === month);
-      // Skip empty employees with no payment / approvals / bonus
+      const holidayRows = monthExtras.filter((h) => h.employeeId === employeeId);
+      const pendingHoliday = extraPays.some(
+        (h) =>
+          h.employeeId === employeeId &&
+          h.holidayDate.startsWith(month) &&
+          h.status === "pending" &&
+          h.amountPkr == null,
+      );
+      // Skip empty employees with no payment / approvals / bonus / holiday extra
       const asDate = (v: unknown) => (v == null ? "" : typeof v === "string" ? v : String(v));
       const monthKey = asDate(month);
       const hasApproval = Object.values(approvals).some(
         (a) => a.employeeId === employeeId && asDate(a.date).startsWith(monthKey),
       );
-      if (!payment && !bonus && !hasApproval) continue;
+      if (!payment && !bonus && !hasApproval && !holidayRows.length && !pendingHoliday) continue;
+      const holidayExtraPkr = holidayRows.reduce((a, h) => a + (h.amountPkr ?? 0), 0);
       const verifyInput: Parameters<typeof buildPayrollVerifyRow>[0] = {
         employeeId,
         month,
@@ -77,12 +91,17 @@ export function PayrollVerify() {
         approvals,
         payment,
         bonusPkr: bonus?.amountPkr ?? 0,
+        holidayExtraPkr,
+        holidayExtraNeedsPolicy: pendingHoliday,
       };
       if (bonus?.note != null) verifyInput.bonusNote = bonus.note;
+      if (holidayRows.length) {
+        verifyInput.holidayExtraNote = `${holidayRows.length} approved holiday extra day(s) at salary daily rate`;
+      }
       out.push(buildPayrollVerifyRow(verifyInput));
     }
     return out;
-  }, [roster, payments, bonuses, approvals, month, policy]);
+  }, [roster, payments, bonuses, approvals, month, policy, approvedExtraPayForMonth, extraPays]);
 
   const summary = useMemo(() => summarizePayrollVerify(rows), [rows]);
 
@@ -121,7 +140,7 @@ export function PayrollVerify() {
     <div className="space-y-4">
       <SectionTitle
         title="Payroll verification"
-        sub="Payable (basic + approved OT + approved additional days + bonus) vs Actual Paid from the salary register. Never auto-equates."
+        sub="Payable (basic + approved OT + approved additional days + company holiday extra at daily rate + bonus) vs Actual Paid. Never auto-equates."
         right={
           <input
             type="month"
@@ -134,10 +153,10 @@ export function PayrollVerify() {
       />
 
       <div className="rounded-lg border border-warn/40 bg-warn-soft px-3 py-2 text-sm font-semibold text-warn" role="status">
-        Actual Paid ≠ Payable. Bonus ≠ OT ≠ Additional Days. Working-days divisors (26/27) are{" "}
-        <em>not</em> invented — unset or unconfirmed → Needs Policy Confirmation. Historical additional-day rate
-        reference: Rs {HISTORICAL_ADDITIONAL_DAY_RATE_PKR}/day (configurable). Oct 2026 salary history stays locked
-        in the register.
+        Actual Paid ≠ Payable. Bonus ≠ OT ≠ Additional Days ≠ Company holiday extra. Working-days divisors (26/27)
+        are <em>not</em> invented — unset or unconfirmed → Needs Policy Confirmation. Ordinary additional-day rate
+        reference: Rs {HISTORICAL_ADDITIONAL_DAY_RATE_PKR}/day (configurable). Company holiday extra uses basic ÷
+        divisor, never that fixed rate.
       </div>
 
       <div className="admin-emp-card space-y-3">

@@ -343,7 +343,11 @@ export function Attendance() {
             } else set({ status: st });
           };
           const noBreakDay = c.isSat || r.noBreak;
-          const timesOff = r.status === "leave" || r.status === "absent";
+          const timesOff =
+            r.status === "leave" ||
+            r.status === "absent" ||
+            r.status === "company_off" ||
+            r.status === "comp_off";
           const variance = shiftVariance(dept, r, { grace: settings.grace, date, employee: e });
           const manual = isManualOverride(r);
           const open = isExpanded(e.id);
@@ -436,6 +440,8 @@ export function Attendance() {
                     <option value="present">Present</option>
                     <option value="half">Half day</option>
                     <option value="leave">Leave</option>
+                    <option value="company_off">Company Paid Off</option>
+                    <option value="comp_off">Compensatory Paid Off</option>
                     <option value="absent">Absent</option>
                   </select>
                   {rec && (
