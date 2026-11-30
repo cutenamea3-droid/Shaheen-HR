@@ -44,18 +44,19 @@ export function hasHrLocalOnlySessionFlag(
 }
 
 /**
- * On cloud reconnect, treat as pending local work when either the unsynced bit
- * or a prior local-only session flag is set — so we never silently apply cloud
- * over edits made while sync was paused.
+ * On cloud reconnect, treat as pending local work only when the unsynced bit
+ * is set (real edits while paused). A prior local-only soft session alone
+ * (JWT expiry / multi-day idle with no edits) must NOT sticky-trap Not Synced.
  *
- * Callers must clear this for empty / Entered-0 local (prefer cloud) so a
- * prior local-only soft session cannot sticky-trap Not Synced / conflict.
+ * Callers still clear empty / Entered-0 local (prefer cloud).
  */
 export function reconnectTreatAsUnsynced(opts: {
   unsyncedFlag: boolean;
+  /** Retained for callers / diagnostics — no longer forces pending by itself. */
   localOnlyFlag: boolean;
 }): boolean {
-  return opts.unsyncedFlag || opts.localOnlyFlag;
+  void opts.localOnlyFlag;
+  return opts.unsyncedFlag;
 }
 
 export type SaveNowResult = {

@@ -118,15 +118,27 @@ export async function restoreBackup(file: File) {
   }
 }
 
-/** One-click Backup / Restore buttons for the top bar, same behaviour as the Driver dashboard. */
+/** One-click Backup / Restore for the Admin shell — readable on card chrome (not sidebar tokens). */
 export function BackupButtons() {
   const fileRef = useRef<HTMLInputElement>(null);
   return (
-    <div className="flex items-center gap-2">
-      <button type="button" className="btn h-9 px-3 text-sm text-sidebar-foreground hover:bg-sidebar-accent" title="Download all attendance data as a file" onClick={downloadBackup}>
+    <div className="flex items-center gap-2" data-testid="admin-backup-toolbar">
+      <button
+        type="button"
+        className="inline-flex h-9 items-center gap-1.5 rounded-lg border-2 border-ink bg-card px-3 text-sm font-semibold text-foreground shadow-card hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        title="Download all attendance data as a file"
+        data-testid="admin-backup-download"
+        onClick={downloadBackup}
+      >
         <Download className="size-4" /> Backup
       </button>
-      <button type="button" className="btn h-9 px-3 text-sm text-sidebar-foreground hover:bg-sidebar-accent" title="Load a backup file into this dashboard" onClick={() => fileRef.current?.click()}>
+      <button
+        type="button"
+        className="inline-flex h-9 items-center gap-1.5 rounded-lg border-2 border-ink bg-card px-3 text-sm font-semibold text-foreground shadow-card hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        title="Load a backup file into this dashboard"
+        data-testid="admin-backup-restore"
+        onClick={() => fileRef.current?.click()}
+      >
         <Upload className="size-4" /> Restore
       </button>
       <input

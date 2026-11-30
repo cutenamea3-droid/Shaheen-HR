@@ -59,8 +59,10 @@ import { attemptHrLogin } from "@/admin/lib/hr-login";
 import {
   clearHrAuthPersistArtifacts,
   ensureHrAuthPersisted,
+  maintainHrAuthSession,
   recoverHrAuthSession,
   resolveHrReconnectEmail,
+  writeHrAuthSessionBackup,
   writeHrCloudEmailHint,
   type HrPersistedSession,
 } from "@/admin/lib/hr-auth-persist";
@@ -114,19 +116,26 @@ function ConflictChooser() {
         </ol>
       )}
       <div className="flex flex-wrap gap-2">
-        <button type="button" className="btn" onClick={() => downloadBackup()}>
+        <button
+          type="button"
+          className="inline-flex items-center rounded-lg border-2 border-ink bg-card px-3 py-1.5 text-sm font-semibold text-foreground shadow-card hover:bg-secondary"
+          data-testid="admin-conflict-download-backup"
+          onClick={() => downloadBackup()}
+        >
           Download backup
         </button>
         <button
           type="button"
           className="btn-danger"
+          data-testid="admin-conflict-use-cloud"
           onClick={() => void resolveHrConflict("use_cloud")}
         >
           {preferCloud ? "Use cloud (recommended)" : "Use cloud (replace this browser)"}
         </button>
         <button
           type="button"
-          className="btn"
+          className="inline-flex items-center rounded-lg border-2 border-ink bg-card px-3 py-1.5 text-sm font-semibold text-foreground shadow-card hover:bg-secondary"
+          data-testid="admin-conflict-keep-browser"
           onClick={() => {
             const blob = { employees, records };
             if (
@@ -561,6 +570,27 @@ export function AdminApp() {
     let cloudUid: string | null = null;
     /** Monotonic apply generation — late local-only resolves must not clobber a newer cloud apply. */
     let applyGen = 0;
+    let keepAliveTimer: ReturnType<typeof setInterval> | null = null;
+
+    const authClient = {
+      getSession: async () => {
+        const r = await supabase.auth.getSession();
+        return { data: { session: r.data.session } };
+      },
+      setSession: async (s: { access_token: string; refresh_token: string }) => {
+        const r = await supabase.auth.setSession(s);
+        return { data: { session: r.data.session }, error: r.error };
+      },
+      refreshSession: async () => {
+        const r = await supabase.auth.refreshSession();
+        return { data: { session: r.data.session }, error: r.error };
+      },
+      getUser: async () => {
+        const r = await supabase.auth.getUser();
+        return { data: { user: r.data.user } };
+      },
+    };
+
     const apply = async (uid: string | null, mail: string, opts?: { forceSignOut?: boolean }) => {
       if (cancelled) return;
       const gen = ++applyGen;
@@ -578,6 +608,21 @@ export function AdminApp() {
         // Late null INITIAL_SESSION / TOKEN_REFRESHED must not wipe a restored cloud session
         // (Opera soft-refresh race). Only explicit SIGNED_OUT or finished recover may clear.
         if (cloudUid && !opts?.forceSignOut) return;
+        // Primary Auth key wiped / refresh failed: try backup restore once before local-only.
+        if (opts?.forceSignOut) {
+          const rescued = await recoverHrAuthSession(authClient, { delayMs: 0 });
+          if (cancelled || gen !== applyGen) return;
+          if (rescued?.user?.id) {
+            cloudUid = rescued.user.id;
+            await startSync(rescued.user.id);
+            if (cancelled || gen !== applyGen) return;
+            setLocalOnly(false);
+            setEmail(rescued.user.email ?? mail);
+            setAuthedState(true);
+            if (!cancelled && gen === applyGen) setReady(true);
+            return;
+          }
+        }
         cloudUid = null;
         stopSync();
         try {
@@ -613,27 +658,19 @@ export function AdminApp() {
       }
       if (!cancelled && gen === applyGen) setReady(true);
     };
-    // Soft refresh: recover Auth (incl. Opera backup) before any local-only fallback.
+
+    const wakeAuth = () => {
+      if (cancelled || document.visibilityState === "hidden") return;
+      void maintainHrAuthSession(authClient).then((session) => {
+        if (cancelled || !session?.user?.id) return;
+        void apply(session.user.id, session.user.email ?? "");
+      });
+    };
+
+    // Soft refresh: recover Auth (incl. Opera backup + expired refresh) before local-only.
     // Also listen for INITIAL_SESSION / TOKEN_REFRESHED — ignoring those left a local-only badge.
     void (async () => {
-      const session = await recoverHrAuthSession({
-        getSession: async () => {
-          const r = await supabase.auth.getSession();
-          return { data: { session: r.data.session } };
-        },
-        setSession: async (s) => {
-          const r = await supabase.auth.setSession(s);
-          return { data: { session: r.data.session }, error: r.error };
-        },
-        refreshSession: async () => {
-          const r = await supabase.auth.refreshSession();
-          return { data: { session: r.data.session }, error: r.error };
-        },
-        getUser: async () => {
-          const r = await supabase.auth.getUser();
-          return { data: { user: r.data.user } };
-        },
-      });
+      const session = await recoverHrAuthSession(authClient);
       if (cancelled) return;
       // forceSignOut when recover found nothing — allow local-only / lock screen.
       await apply(session?.user?.id ?? null, session?.user?.email ?? "", {
@@ -645,6 +682,18 @@ export function AdminApp() {
         // Non-null: apply cloud early. Null: recoverHrAuthSession owns boot fallback
         // (avoids racing local-only over a backup restore still in flight).
         if (session?.user?.id) {
+          if (session.access_token && session.refresh_token) {
+            writeHrAuthSessionBackup({
+              access_token: session.access_token,
+              refresh_token: session.refresh_token,
+              expires_at: session.expires_at ?? null,
+              expires_in: session.expires_in ?? null,
+              token_type: session.token_type ?? "bearer",
+              user: session.user
+                ? { id: session.user.id, email: session.user.email ?? null }
+                : null,
+            });
+          }
           void apply(session.user.id, session.user.email ?? "");
         }
         return;
@@ -654,13 +703,37 @@ export function AdminApp() {
         return;
       }
       if (ev === "SIGNED_IN" || ev === "TOKEN_REFRESHED" || ev === "USER_UPDATED") {
+        if (session?.access_token && session.refresh_token) {
+          writeHrAuthSessionBackup({
+            access_token: session.access_token,
+            refresh_token: session.refresh_token,
+            expires_at: session.expires_at ?? null,
+            expires_in: session.expires_in ?? null,
+            token_type: session.token_type ?? "bearer",
+            user: session.user
+              ? { id: session.user.id, email: session.user.email ?? null }
+              : null,
+          });
+        }
         void apply(session?.user.id ?? null, session?.user.email ?? "");
       }
     });
+
+    // Multi-day idle permanence: refresh near-expiry + rewrite backup on wake.
+    const onVis = () => {
+      if (document.visibilityState === "visible") wakeAuth();
+    };
+    window.addEventListener("focus", wakeAuth);
+    document.addEventListener("visibilitychange", onVis);
+    keepAliveTimer = setInterval(wakeAuth, 10 * 60 * 1000);
+
     return () => {
       cancelled = true;
       sub.subscription.unsubscribe();
       stopLocalOnlyGuard();
+      window.removeEventListener("focus", wakeAuth);
+      document.removeEventListener("visibilitychange", onVis);
+      if (keepAliveTimer) clearInterval(keepAliveTimer);
     };
   }, []);
   // Admin-HR role: owner email or active TeamMember.role (directory is soft until hr_portal_accounts SQL).
