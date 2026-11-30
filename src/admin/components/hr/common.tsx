@@ -1,5 +1,5 @@
-import { useEffect, useState } from "react";
-import { fmtTime, parseTime } from "@/admin/lib/calc";
+import { useEffect, useRef, useState } from "react";
+import { fmtTime, isCompleteTimeDraft, parseTime } from "@/admin/lib/calc";
 
 export const todayStr = () => {
   const d = new Date();
@@ -10,7 +10,12 @@ export const todayStr = () => {
 export function TimeInput({ value, onChange, label, disabled }: { value: number | null; onChange: (v: number | null) => void; label: string; disabled?: boolean }) {
   const [txt, setTxt] = useState(fmtTime(value));
   const [bad, setBad] = useState(false);
-  useEffect(() => setTxt(fmtTime(value)), [value]);
+  const focusedRef = useRef(false);
+  // While focused, do not rewrite the draft from parent value — that turns "5:00" into
+  // "5:00 AM" mid-type and breaks entering "5:00 PM".
+  useEffect(() => {
+    if (!focusedRef.current) setTxt(fmtTime(value));
+  }, [value]);
   const commit = (s: string) => {
     if (!s.trim()) {
       setBad(false);
@@ -35,6 +40,9 @@ export function TimeInput({ value, onChange, label, disabled }: { value: number 
         disabled={disabled}
         aria-invalid={bad || undefined}
         aria-describedby={hintId}
+        onFocus={() => {
+          focusedRef.current = true;
+        }}
         onChange={(e) => setTxt(e.target.value)}
         onInput={(e) => {
           // Autofill / DOM-only mutations often skip React onChange + blur.
@@ -45,13 +53,18 @@ export function TimeInput({ value, onChange, label, disabled }: { value: number 
             onChange(null);
             return;
           }
+          // Keep ambiguous 12h drafts (e.g. "5:00") local until AM/PM or blur.
+          if (!isCompleteTimeDraft(t)) return;
           const v = parseTime(t);
           if (v != null) {
             setBad(false);
             onChange(v);
           }
         }}
-        onBlur={(e) => commit(e.target.value)}
+        onBlur={(e) => {
+          focusedRef.current = false;
+          commit(e.target.value);
+        }}
         onPaste={(e) => {
           e.preventDefault();
           const t = e.clipboardData.getData("text");
