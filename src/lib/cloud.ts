@@ -37,7 +37,8 @@ function isMissingAccountsTable(error: { code?: string; message?: unknown }) {
   return (
     error.code === "42P01" ||
     error.code === "PGRST205" ||
-    (msg.includes("driver_portal_accounts") && /does not exist|not find the table|schema cache/i.test(msg))
+    (msg.includes("driver_portal_accounts") &&
+      /does not exist|not find the table|schema cache/i.test(msg))
   );
 }
 
@@ -63,7 +64,10 @@ function signUpPasswordFor(email: string, password: string): string {
   return email === PORTAL_EMAIL ? LEGACY_PASSWORD_PREFIX + password : password;
 }
 
-function friendlyAuthError(err: { message?: unknown } | null | undefined, fallback: string): string {
+function friendlyAuthError(
+  err: { message?: unknown } | null | undefined,
+  fallback: string,
+): string {
   const raw = asErrText(err?.message);
   const m = raw.toLowerCase();
   if (/confirm|verification|not confirmed|email not confirmed/.test(m)) {
@@ -94,10 +98,11 @@ async function finishPortalLogin(userId: string): Promise<PortalAccount> {
  * Sign in with the password the user typed. If Auth user is missing, auto sign-up
  * with the same email+password (no invented secrets), then continue the session.
  */
-export async function signInPortalAccount(email: string, password: string): Promise<PortalSignInResult> {
-  const normalizedEmail = (
-    email == null ? "" : typeof email === "string" ? email : String(email)
-  )
+export async function signInPortalAccount(
+  email: string,
+  password: string,
+): Promise<PortalSignInResult> {
+  const normalizedEmail = (email == null ? "" : typeof email === "string" ? email : String(email))
     .trim()
     .toLowerCase();
   if (!normalizedEmail || !password) throw new Error("Email and password are required.");
@@ -123,7 +128,9 @@ export async function signInPortalAccount(email: string, password: string): Prom
   });
 
   if (signUpError) {
-    throw new Error(friendlyAuthError(signUpError, "Could not create the Driver Compliance account."));
+    throw new Error(
+      friendlyAuthError(signUpError, "Could not create the Driver Compliance account."),
+    );
   }
 
   if (signedUp.session?.user) {
@@ -202,13 +209,23 @@ export function subscribePortalAuth(callback: (signedIn: boolean) => void): () =
 }
 
 export async function updatePortalProfile(displayName: string): Promise<string> {
-  const { data, error } = await db.rpc("driver_portal_update_profile", { p_display_name: displayName });
+  const { data, error } = await db.rpc("driver_portal_update_profile", {
+    p_display_name: displayName,
+  });
   if (error) throw new Error(error.message);
   return data;
 }
 
-export async function updatePortalAccess(userId: string, role: PortalRole, active: boolean): Promise<void> {
-  const { error } = await db.rpc("driver_portal_set_access", { p_user_id: userId, p_role: role, p_active: active });
+export async function updatePortalAccess(
+  userId: string,
+  role: PortalRole,
+  active: boolean,
+): Promise<void> {
+  const { error } = await db.rpc("driver_portal_set_access", {
+    p_user_id: userId,
+    p_role: role,
+    p_active: active,
+  });
   if (error) throw new Error(error.message);
 }
 
@@ -220,11 +237,18 @@ export async function listPortalAccounts(): Promise<PortalAccount[]> {
   if (error) throw new Error(error.message);
   const rows = Array.isArray(data) ? data : [];
   return rows
-    .filter((account: PortalAccount): account is PortalAccount => account.role === "admin" || account.role === "standard")
+    .filter(
+      (account: PortalAccount): account is PortalAccount =>
+        account.role === "admin" || account.role === "standard",
+    )
     .map(healPortalAccount);
 }
 
-export async function createPortalAccount(input: { email: string; displayName: string; password: string }): Promise<void> {
+export async function createPortalAccount(input: {
+  email: string;
+  displayName: string;
+  password: string;
+}): Promise<void> {
   const { error } = await supabase.functions.invoke("create-driver-user", { body: input });
   if (error) throw new Error(error.message);
 }
@@ -244,7 +268,12 @@ export function healPortalActivity(raw: unknown): PortalActivityRow | null {
   const occurred_at = asErrText(r.occurred_at);
   if (!occurred_at) return null;
   return {
-    id: r.id == null ? asErrText(Math.random()) : (typeof r.id === "string" || typeof r.id === "number" ? r.id : asErrText(r.id)),
+    id:
+      r.id == null
+        ? asErrText(Math.random())
+        : typeof r.id === "string" || typeof r.id === "number"
+          ? r.id
+          : asErrText(r.id),
     actor_name: asErrText(r.actor_name),
     action: asErrText(r.action),
     section_id: asErrText(r.section_id) || "portal",
@@ -262,6 +291,84 @@ export async function listPortalActivity(): Promise<PortalActivityRow[]> {
   return (Array.isArray(data) ? data : [])
     .map((row: unknown) => healPortalActivity(row))
     .filter((row: PortalActivityRow | null): row is PortalActivityRow => !!row);
+}
+
+/**
+ * Full portal activity export for Compliance DR (paginated).
+ * Uses authenticated admin RLS — no service_role. Caps at a hard safety ceiling
+ * so a runaway client cannot pull unbounded history in one browser session.
+ */
+export async function listAllPortalActivityForBackup(opts?: {
+  pageSize?: number;
+  hardCap?: number;
+}): Promise<{
+  rows: PortalActivityRow[];
+  truncated: boolean;
+  totalKnown: number | null;
+  strategy: "full-paginated" | "capped" | "empty" | "failed";
+  error: string | null;
+}> {
+  const pageSize = Math.min(Math.max(opts?.pageSize ?? 500, 50), 1000);
+  const hardCap = Math.min(Math.max(opts?.hardCap ?? 50_000, pageSize), 100_000);
+  const rows: PortalActivityRow[] = [];
+  let error: string | null = null;
+  let truncated = false;
+  let totalKnown: number | null = null;
+
+  try {
+    const { count, error: countErr } = await db
+      .from("driver_portal_activity")
+      .select("id", { count: "exact", head: true });
+    if (!countErr && typeof count === "number") totalKnown = count;
+  } catch {
+    /* count is best-effort */
+  }
+
+  let from = 0;
+  while (from < hardCap) {
+    const to = Math.min(from + pageSize - 1, hardCap - 1);
+    const { data, error: pageErr } = await db
+      .from("driver_portal_activity")
+      .select("id, actor_name, action, section_id, occurred_at")
+      .order("occurred_at", { ascending: false })
+      .range(from, to);
+    if (pageErr) {
+      error = pageErr.message;
+      return {
+        rows,
+        truncated: true,
+        totalKnown,
+        strategy: rows.length ? "capped" : "failed",
+        error,
+      };
+    }
+    const page = (Array.isArray(data) ? data : [])
+      .map((row: unknown) => healPortalActivity(row))
+      .filter((row: PortalActivityRow | null): row is PortalActivityRow => !!row);
+    rows.push(...page);
+    if (page.length < pageSize) {
+      truncated = false;
+      break;
+    }
+    from += pageSize;
+    if (from >= hardCap) {
+      truncated = true;
+      break;
+    }
+  }
+
+  if (totalKnown != null && rows.length < totalKnown) truncated = true;
+
+  const strategy =
+    error && !rows.length
+      ? "failed"
+      : !rows.length
+        ? "empty"
+        : truncated
+          ? "capped"
+          : "full-paginated";
+
+  return { rows, truncated, totalKnown, strategy, error };
 }
 
 /** Best-effort cloud activity write (trigger also logs tracker_sections upserts). */
@@ -288,7 +395,11 @@ export async function updatePortalPassword(password: string, isOwner: boolean): 
 }
 
 export async function cloudStamp() {
-  const { data: rows, error } = await db.from(T).select("updated_at").order("updated_at", { ascending: false }).limit(1);
+  const { data: rows, error } = await db
+    .from(T)
+    .select("updated_at")
+    .order("updated_at", { ascending: false })
+    .limit(1);
   if (error) throw new Error(error.message);
   const r = (rows as unknown as { updated_at: string }[] | null)?.[0];
   return { stamp: r?.updated_at ?? "" };
@@ -301,7 +412,13 @@ export async function cloudLoad() {
     ? (rows as { id: string; data: unknown; updated_at: string }[])
     : [];
   const stamp = list.reduce((m, r) => (r.updated_at > m ? r.updated_at : m), "");
-  return { sections: Object.fromEntries(list.map((r) => [r.id, JSON.stringify(r.data)])) as Record<string, string>, stamp };
+  return {
+    sections: Object.fromEntries(list.map((r) => [r.id, JSON.stringify(r.data)])) as Record<
+      string,
+      string
+    >,
+    stamp,
+  };
 }
 
 export async function cloudSave({ data }: { data: { sections: Record<string, string> } }) {
@@ -318,7 +435,10 @@ export async function cloudSave({ data }: { data: { sections: Record<string, str
     }
   });
   if (!rows.length) return { stamp: "" };
-  const { data: out, error } = await db.from(T).upsert(rows as never).select("updated_at");
+  const { data: out, error } = await db
+    .from(T)
+    .upsert(rows as never)
+    .select("updated_at");
   if (error) throw new Error(error.message);
   const list = Array.isArray(out) ? (out as { updated_at: string }[]) : [];
   return { stamp: list.reduce((m, r) => (r.updated_at > m ? r.updated_at : m), "") };

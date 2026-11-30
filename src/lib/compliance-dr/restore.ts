@@ -86,16 +86,49 @@ function localStamp(appData: unknown): string {
   return max ? String(max) : "";
 }
 
+function buildPreview(
+  files: DrArchiveFile[],
+  appData: unknown,
+  drug: { events?: unknown[] } | null,
+  rates: { cards?: unknown[] } | null,
+  encrypted: boolean | undefined,
+): NonNullable<DrRestoreReport["preview"]> {
+  const sections =
+    appData && typeof appData === "object"
+      ? (appData as { sections?: Record<string, { rows?: { driverId?: string }[] }> }).sections
+      : undefined;
+  const sectionIds = sections ? Object.keys(sections) : [];
+  const drivers = new Set<string>();
+  if (sections) {
+    for (const sec of Object.values(sections)) {
+      for (const row of sec.rows || []) {
+        if (row?.driverId) drivers.add(row.driverId);
+      }
+    }
+  }
+  const attachmentFiles = files.filter(
+    (f) => f.path.startsWith("attachments/") && f.path !== "attachments/index.json",
+  ).length;
+  return {
+    sectionIds,
+    driverCount: drivers.size,
+    drugEvents: Array.isArray(drug?.events) ? drug!.events!.length : 0,
+    rateCards: Array.isArray(rates?.cards) ? rates!.cards!.length : 0,
+    attachmentFiles,
+    encryption: encrypted === true ? "aes-256-gcm" : encrypted === false ? "none" : "unknown",
+  };
+}
+
 /**
  * Restore Complete Backup.
- * - dry-run (default): report only
- * - isolated-test: restore into a sandbox object; never touch live store
+ * - dry-run (default): report only + preview
+ * - isolated-test: restore into a sandbox object; never touch live store; requires integrity OK
  * - apply-safe: apply tracker AppData via importBackup only when not newer-local; never writes secrets
  */
 export async function restoreCompleteArchive(
   files: DrArchiveFile[],
   mode: DrRestoreMode = "dry-run",
-  opts?: { forceOverwriteNewer?: boolean },
+  opts?: { forceOverwriteNewer?: boolean; encrypted?: boolean },
 ): Promise<DrRestoreReport> {
   const notes: string[] = [];
   const gaps: DrGap[] = [];
@@ -113,17 +146,25 @@ export async function restoreCompleteArchive(
   }
 
   const appData = readJsonFile<unknown>(files, "data/tracker/appdata.json");
-  const drug = readJsonFile<{ mode?: string; events?: unknown[] }>(files, "data/drug-tests/events.json");
-  const rates = readJsonFile<unknown>(files, "data/rate-cards/cards.json");
+  const drug = readJsonFile<{ mode?: string; events?: unknown[] }>(
+    files,
+    "data/drug-tests/events.json",
+  );
+  const rates = readJsonFile<{ cards?: unknown[] }>(files, "data/rate-cards/cards.json");
   const accounts = readJsonFile<unknown>(files, "data/portal/accounts.json");
+  const preview = buildPreview(files, appData, drug, rates, opts?.encrypted);
 
   if (!appData) {
     gaps.push({ sourceId: "tracker_sections", reason: "data/tracker/appdata.json missing" });
   } else {
     wouldWrite.push("data/tracker/appdata.json → AppData / tracker_sections");
   }
-  if (drug?.events) wouldWrite.push("data/drug-tests/events.json → mock drug store (secure mode: report only)");
-  if (rates) wouldWrite.push("data/rate-cards/cards.json → report only (secure upserts need explicit admin apply)");
+  if (drug?.events)
+    wouldWrite.push("data/drug-tests/events.json → mock drug store (secure mode: report only)");
+  if (rates)
+    wouldWrite.push(
+      "data/rate-cards/cards.json → report only (secure upserts need explicit admin apply)",
+    );
   if (accounts) wouldWrite.push("data/portal/accounts.json → report only (ACL not auto-mutated)");
 
   const live = getData();
@@ -142,6 +183,9 @@ export async function restoreCompleteArchive(
 
   if (mode === "dry-run") {
     notes.push("Dry-run only — no live writes.");
+    notes.push(
+      `Preview: sections=${preview?.sectionIds.length ?? 0} drivers=${preview?.driverCount ?? 0} drugs=${preview?.drugEvents ?? 0} rates=${preview?.rateCards ?? 0} attachments=${preview?.attachmentFiles ?? 0}`,
+    );
     return {
       mode,
       verification,
@@ -150,13 +194,16 @@ export async function restoreCompleteArchive(
       conflicts,
       applied,
       gaps,
+      preview,
       notes,
     };
   }
 
   if (mode === "isolated-test") {
-    // Sandbox: deep clone backup AppData and verify round-trip shape + drug events
     try {
+      if (!integrity.ok) {
+        throw new Error(`Integrity failed: ${integrity.mismatches.slice(0, 3).join("; ")}`);
+      }
       const clone = JSON.parse(JSON.stringify(appData));
       if (!clone?.sections || typeof clone.sections !== "object") {
         throw new Error("AppData missing sections");
@@ -172,10 +219,24 @@ export async function restoreCompleteArchive(
           if (!Array.isArray(row.cells)) throw new Error(`Row cells not array in ${sid}`);
         }
       }
+      // Attachment index consistency
+      const attIndex = readJsonFile<{ urls?: { status: string; path?: string }[] }>(
+        files,
+        "attachments/index.json",
+      );
+      if (attIndex?.urls) {
+        for (const u of attIndex.urls) {
+          if (u.status === "ok" && u.path) {
+            if (!files.some((f) => f.path === u.path)) {
+              throw new Error(`Attachment listed ok but missing bytes: ${u.path}`);
+            }
+          }
+        }
+      }
       const drugCount = Array.isArray(drug?.events) ? drug!.events!.length : 0;
       isolatedOk = true;
       notes.push(
-        `Isolated restore test OK — sections=${sectionIds.length}, drugEvents=${drugCount}, nulls/IDs preserved in clone.`,
+        `Isolated restore test OK — sections=${sectionIds.length}, drugEvents=${drugCount}, attachments=${preview?.attachmentFiles ?? 0}, nulls/IDs preserved in clone.`,
       );
       applied.push("isolated-sandbox");
     } catch (e) {
@@ -196,13 +257,16 @@ export async function restoreCompleteArchive(
       applied,
       gaps,
       isolatedOk,
+      preview,
       notes,
     };
   }
 
   // apply-safe
   if (conflicts.some((c) => c.reason === "newer-local") && !opts?.forceOverwriteNewer) {
-    notes.push("Apply blocked: local data appears newer. Pass forceOverwriteNewer after explicit confirm.");
+    notes.push(
+      "Apply blocked: local data appears newer. Pass forceOverwriteNewer after explicit confirm.",
+    );
     return {
       mode,
       verification,
@@ -211,13 +275,39 @@ export async function restoreCompleteArchive(
       conflicts,
       applied,
       gaps,
+      preview,
+      notes,
+    };
+  }
+
+  if (!integrity.ok) {
+    notes.push("Apply blocked: integrity checksum mismatches.");
+    return {
+      mode,
+      verification,
+      wouldWrite,
+      skippedNewer,
+      conflicts,
+      applied,
+      gaps,
+      preview,
       notes,
     };
   }
 
   if (!appData) {
     notes.push("Apply blocked: no AppData in archive.");
-    return { mode, verification, wouldWrite, skippedNewer, conflicts, applied, gaps, notes };
+    return {
+      mode,
+      verification,
+      wouldWrite,
+      skippedNewer,
+      conflicts,
+      applied,
+      gaps,
+      preview,
+      notes,
+    };
   }
 
   // Reuse envelope import to preserve migrateData path
@@ -231,7 +321,8 @@ export async function restoreCompleteArchive(
       docs: true,
       followUps: true,
       records: true,
-      drugTests: Array.isArray(drug?.events) && drug!.events!.length ? ("mock" as const) : ("none" as const),
+      drugTests:
+        Array.isArray(drug?.events) && drug!.events!.length ? ("mock" as const) : ("none" as const),
     },
     data: appData as never,
     ...(Array.isArray(drug?.events) ? { drugTests: drug!.events } : {}),
@@ -259,6 +350,7 @@ export async function restoreCompleteArchive(
     conflicts,
     applied,
     gaps,
+    preview,
     notes,
   };
 }
