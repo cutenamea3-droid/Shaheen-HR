@@ -20,6 +20,7 @@ import {
   DEFAULT_PAYROLL_POLICY,
   HISTORICAL_ADDITIONAL_DAY_RATE_PKR,
 } from "./payroll-policy";
+import { normalizeDayRec } from "./store";
 
 const emp: Employee = {
   id: "e1",
@@ -393,5 +394,26 @@ describe("Tests 1–8 — company holiday permanent fix", () => {
     const row = classifyAttendanceRow({ rec: provisionalOff, calc: c });
     expect(row.kind).toBe("company_off");
     expect(row.label).toBe("COMPANY PAID OFF");
+  });
+
+  /** Hotfix: setRec → normalizeDayRec must not strip company_off / comp_off / holidayWorked */
+  it("normalizeDayRec preserves company_off, comp_off, holidayWorked (setRec path)", () => {
+    const off = applyCompanyPaidOffStatus(present({ in: null, out: null, bin: null, bout: null }));
+    const healedOff = normalizeDayRec(JSON.parse(JSON.stringify(off)));
+    expect(healedOff.status).toBe("company_off");
+    expect(healedOff.note).toContain("Company Paid Off");
+    expect(healedOff.resolvedWarnings?.length).toBeGreaterThan(0);
+    expect(calcDay(emp, dept, "2026-11-30", healedOff, settings).missPunch).toBe(false);
+    expect(classifyAttendanceRow({ rec: healedOff, calc: calcDay(emp, dept, "2026-11-30", healedOff, settings) }).kind).toBe(
+      "company_off",
+    );
+
+    const comp = applyCompOffStatus(undefined);
+    expect(normalizeDayRec(comp).status).toBe("comp_off");
+
+    const hw = applyHolidayWorkedStatus(present());
+    const healedHw = normalizeDayRec(JSON.parse(JSON.stringify(hw)));
+    expect(healedHw.holidayWorked).toBe(true);
+    expect(healedHw.status).toBe("present");
   });
 });

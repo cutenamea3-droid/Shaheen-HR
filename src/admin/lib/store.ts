@@ -133,7 +133,12 @@ export function normalizeDayRec(raw: unknown): DayRec {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return base;
   const r = raw as Partial<DayRec>;
   const status =
-    r.status === "present" || r.status === "leave" || r.status === "absent" || r.status === "half"
+    r.status === "present" ||
+    r.status === "leave" ||
+    r.status === "absent" ||
+    r.status === "half" ||
+    r.status === "company_off" ||
+    r.status === "comp_off"
       ? r.status
       : "present";
   const otMode = r.otMode === "custom" ? "custom" : "auto";
@@ -144,6 +149,27 @@ export function normalizeDayRec(raw: unknown): DayRec {
       : Number.isFinite(Number(r.overrideAt))
         ? Number(r.overrideAt)
         : undefined;
+  const provisionalAt =
+    typeof r.provisionalAt === "number" && Number.isFinite(r.provisionalAt)
+      ? r.provisionalAt
+      : Number.isFinite(Number(r.provisionalAt))
+        ? Number(r.provisionalAt)
+        : undefined;
+  const provisionalOriginalStatus =
+    r.provisionalOriginalStatus === "present" ||
+    r.provisionalOriginalStatus === "leave" ||
+    r.provisionalOriginalStatus === "absent" ||
+    r.provisionalOriginalStatus === "half" ||
+    r.provisionalOriginalStatus === "company_off" ||
+    r.provisionalOriginalStatus === "comp_off"
+      ? r.provisionalOriginalStatus
+      : undefined;
+  const reconciliationStatus =
+    r.reconciliationStatus === "pending" ||
+    r.reconciliationStatus === "reconciled" ||
+    r.reconciliationStatus === "needs_review"
+      ? r.reconciliationStatus
+      : undefined;
   return {
     status,
     in: asMinOrNull(r.in),
@@ -194,6 +220,13 @@ export function normalizeDayRec(raw: unknown): DayRec {
           ),
         }
       : {}),
+    ...(r.holidayWorked != null ? { holidayWorked: Boolean(r.holidayWorked) } : {}),
+    ...(r.provisional != null ? { provisional: Boolean(r.provisional) } : {}),
+    ...(r.provisionalBy != null ? { provisionalBy: asText(r.provisionalBy) } : {}),
+    ...(provisionalAt != null ? { provisionalAt } : {}),
+    ...(r.provisionalReason != null ? { provisionalReason: asText(r.provisionalReason) } : {}),
+    ...(provisionalOriginalStatus != null ? { provisionalOriginalStatus } : {}),
+    ...(reconciliationStatus != null ? { reconciliationStatus } : {}),
   };
 }
 
