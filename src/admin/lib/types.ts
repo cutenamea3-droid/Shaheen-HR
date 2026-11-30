@@ -28,6 +28,8 @@ export type Employee = {
   deptAssignments?: DeptAssignment[];
 };
 export type Status = "present" | "leave" | "absent" | "half";
+/** Automatic = machine/calc; Manual Override = HR-verified punches (re-import must not overwrite). */
+export type EntryMode = "automatic" | "manual_override";
 export type DayRec = {
   status: Status;
   in: number | null;
@@ -44,6 +46,21 @@ export type DayRec = {
   leavePaid: boolean;
   halfReason: string;
   note: string;
+  /** Default automatic when missing (legacy records). */
+  entryMode?: EntryMode;
+  /** Machine punches preserved when Manual Override edits verified in/out. */
+  originalIn?: number | null;
+  originalBin?: number | null;
+  originalBout?: number | null;
+  originalOut?: number | null;
+  /** Unambiguous machine instants (ISO UTC) when known. */
+  punchInAt?: string | null;
+  punchOutAt?: string | null;
+  originalPunchInAt?: string | null;
+  originalPunchOutAt?: string | null;
+  overrideReason?: string;
+  overrideBy?: string;
+  overrideAt?: number;
 };
 export type Rating = "excellent" | "good" | "average" | "needs" | "poor";
 export type Perf = { rating: Rating | ""; note: string };
@@ -62,6 +79,11 @@ export type Settings = {
   breakLeeway: number;
   satTargetHours: number;
   overpay: boolean;
+  /**
+   * IANA zone for ZKBioLink / device punch interpretation.
+   * Default America/Los_Angeles (USA machine time). Optional Asia/Karachi for work-location.
+   */
+  machineTimeZone?: string;
 };
 
 export const emptyRec = (): DayRec => ({

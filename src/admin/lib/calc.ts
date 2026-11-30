@@ -190,9 +190,13 @@ export function calcDay(emp: Employee, dept: Dept | undefined, date: string, rec
     }
   } else {
     c.expected = half ? Math.round(shiftLen / 2) : shiftLen;
-    // Late
+    // Late — overnight after-hours: morning-side punch-in is on the post-midnight leg (+24h).
     if (pin != null && !half) {
-      const late = pin - start;
+      let latePin = pin;
+      if (emp.afterHours && dept && dept.end <= dept.start && pin <= dept.end) {
+        latePin = pin + 1440;
+      }
+      const late = latePin - start;
       if (late > 0) {
         c.lateMin = late;
         if (late <= s.grace) {
@@ -203,6 +207,16 @@ export function calcDay(emp: Employee, dept: Dept | undefined, date: string, rec
           c.flags.push(`Late ${late} min`);
           c.violations.push(`Late ${late} min`);
         }
+      } else if (
+        emp.afterHours &&
+        dept &&
+        dept.end <= dept.start &&
+        pin > dept.end &&
+        pin < start &&
+        start - pin > 120
+      ) {
+        // Far before evening start (e.g. 10:00 AM vs 5 PM–5 AM) — anomalous early start, not Late.
+        c.flags.push(`Early start ${start - pin} min before shift`);
       }
     }
     // Break

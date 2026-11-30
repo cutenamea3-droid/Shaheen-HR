@@ -120,6 +120,13 @@ const asFinite = (v: unknown, fallback: number): number => {
   return Number.isFinite(n) ? n : fallback;
 };
 
+const asIsoOrNull = (v: unknown): string | null => {
+  const s = asText(v).trim();
+  if (!s) return null;
+  const t = Date.parse(s);
+  return Number.isFinite(t) ? new Date(t).toISOString() : null;
+};
+
 /** Coerce attendance DayRec scalars from corrupt cloud/local persist. */
 export function normalizeDayRec(raw: unknown): DayRec {
   const base = emptyRec();
@@ -130,6 +137,13 @@ export function normalizeDayRec(raw: unknown): DayRec {
       ? r.status
       : "present";
   const otMode = r.otMode === "custom" ? "custom" : "auto";
+  const entryMode = r.entryMode === "manual_override" ? "manual_override" : "automatic";
+  const overrideAt =
+    typeof r.overrideAt === "number" && Number.isFinite(r.overrideAt)
+      ? r.overrideAt
+      : Number.isFinite(Number(r.overrideAt))
+        ? Number(r.overrideAt)
+        : undefined;
   return {
     status,
     in: asMinOrNull(r.in),
@@ -146,6 +160,22 @@ export function normalizeDayRec(raw: unknown): DayRec {
     leavePaid: r.leavePaid !== false,
     halfReason: asText(r.halfReason),
     note: asText(r.note),
+    entryMode,
+    ...(r.originalIn !== undefined ? { originalIn: asMinOrNull(r.originalIn) } : {}),
+    ...(r.originalBin !== undefined ? { originalBin: asMinOrNull(r.originalBin) } : {}),
+    ...(r.originalBout !== undefined ? { originalBout: asMinOrNull(r.originalBout) } : {}),
+    ...(r.originalOut !== undefined ? { originalOut: asMinOrNull(r.originalOut) } : {}),
+    ...(r.punchInAt !== undefined ? { punchInAt: asIsoOrNull(r.punchInAt) } : {}),
+    ...(r.punchOutAt !== undefined ? { punchOutAt: asIsoOrNull(r.punchOutAt) } : {}),
+    ...(r.originalPunchInAt !== undefined
+      ? { originalPunchInAt: asIsoOrNull(r.originalPunchInAt) }
+      : {}),
+    ...(r.originalPunchOutAt !== undefined
+      ? { originalPunchOutAt: asIsoOrNull(r.originalPunchOutAt) }
+      : {}),
+    ...(r.overrideReason != null ? { overrideReason: asText(r.overrideReason) } : {}),
+    ...(r.overrideBy != null ? { overrideBy: asText(r.overrideBy) } : {}),
+    ...(overrideAt != null ? { overrideAt } : {}),
   };
 }
 
@@ -268,6 +298,10 @@ export function healHrBlob(
       breakLeeway: asFinite(settingsRaw.breakLeeway, fallback.settings.breakLeeway),
       satTargetHours: asFinite(settingsRaw.satTargetHours, fallback.settings.satTargetHours),
       overpay: Boolean(settingsRaw.overpay),
+      machineTimeZone:
+        typeof settingsRaw.machineTimeZone === "string" && settingsRaw.machineTimeZone.trim()
+          ? settingsRaw.machineTimeZone.trim()
+          : fallback.settings.machineTimeZone ?? "America/Los_Angeles",
     },
   };
 }
@@ -411,6 +445,10 @@ export const useApp = create<State>()(
             if (k in p) next[k] = asFinite(p[k], base[k]);
           }
           if ("overpay" in p) next.overpay = Boolean(p.overpay);
+          if ("machineTimeZone" in p) {
+            const tz = asText(p.machineTimeZone).trim();
+            next.machineTimeZone = tz || "America/Los_Angeles";
+          }
           return { settings: next };
         }),
     }),
