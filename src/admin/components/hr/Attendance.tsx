@@ -16,10 +16,14 @@ import { useWorkDate } from "@/admin/lib/workdate";
 import {
   canAutoFillPunches,
   enableManualOverride,
+  hasResolvedWarning,
   isManualOverride,
   overrideAuditDetail,
+  parseWorkedHours,
   revertToAutomatic,
+  withResolvedWarnings,
 } from "@/admin/lib/attendance-override";
+import type { AttendanceWarningKind } from "@/admin/lib/types";
 import { useHrAuditHistory } from "@/admin/lib/hr-audit-history";
 import { readHrLocalSessionEmail } from "@/admin/lib/hr-auth-local";
 import { DEFAULT_MACHINE_TZ, normalizeMachineTimeZone, punchInstantIso } from "@/admin/lib/punch-tz";
@@ -365,9 +369,14 @@ export function Attendance() {
                     <span className="font-bold tracking-tight">{asText(e.name)}</span>
                     <span className="ml-2 text-sm text-muted-foreground">{asText(dept?.name)}</span>
                     {e.afterHours && <span className="chip ml-2 bg-secondary text-secondary-foreground">After-hours</span>}
-                    {manual && (
-                      <span className="chip ml-2 bg-amber-100 font-medium text-amber-900" title={asText(r.overrideReason) || "HR-verified punches"}>
-                        Manual Override
+                    {manual && r.hrVerified && (
+                      <span className="chip ml-2 bg-emerald-100 font-medium text-emerald-900" title={asText(r.overrideReason) || "HR verified attendance"} data-testid={`att-hr-verified-${e.id}`}>
+                        HR Verified
+                      </span>
+                    )}
+                    {manual && !r.hrVerified && (
+                      <span className="chip ml-2 bg-amber-100 font-medium text-amber-900" title="Manual attendance (not yet HR Verified)">
+                        Manual
                       </span>
                     )}
                     {!manual && (
@@ -376,7 +385,7 @@ export function Attendance() {
                       </span>
                     )}
                     {!rec && <span className="chip ml-2 bg-muted text-muted-foreground">Not entered</span>}
-                    {!timesOff && r.in != null && r.out == null && (
+                    {!timesOff && r.in != null && r.out == null && !hasResolvedWarning(r, "miss_punch") && !(manual && r.verifiedWorkedHours != null) && (
                       <span className="chip ml-2 bg-amber-100 text-amber-800" title="Punch in is set but punch out is empty">
                         Missing Clock-Out
                       </span>
@@ -389,7 +398,7 @@ export function Attendance() {
                     {!variance.skipped && variance.earlyStartMin > 0 && (
                       <span
                         className="chip ml-2 bg-amber-100 font-medium text-amber-900"
-                        title={`Punched in ${variance.earlyStartMin} min before overnight shift start — check AM/PM or use Manual Override`}
+                        title={`Punched in ${variance.earlyStartMin} min before overnight shift start — use Manual Attendance to verify`}
                         data-testid={`att-early-start-${e.id}`}
                       >
                         Early Start (−{variance.earlyStartMin} min)
@@ -405,7 +414,7 @@ export function Attendance() {
                         Early Out (−{variance.earlyOutMin} min)
                       </span>
                     )}
-                    {!variance.skipped && variance.onTime && (
+                    {!variance.skipped && variance.onTime && !r.hrVerified && (
                       <span className="chip ml-2 bg-muted/70 font-medium text-muted-foreground" title="Within scheduled shift and grace">
                         On Time
                       </span>
@@ -458,11 +467,12 @@ export function Attendance() {
                         <span data-testid={`att-shift-tz-${e.id}`}>Shift {shiftLabel}</span>
                         {c.worked != null && (
                           <span>
-                            Verified worked <b className="text-foreground">{fmtHours(c.worked)} h</b>
+                            {c.manualWorked ? "Manual total" : "Worked"}{" "}
+                            <b className="text-foreground" data-testid={`att-worked-${e.id}`}>{fmtHours(c.worked)} h</b>
                             {manual && (r.originalIn != null || r.originalOut != null) && (
                               <>
                                 {" "}
-                                · Original{" "}
+                                · Original punches{" "}
                                 <b className="text-foreground">
                                   {fmtTime(r.originalIn ?? null) || "—"}→{fmtTime(r.originalOut ?? null) || "—"}
                                 </b>
@@ -481,7 +491,7 @@ export function Attendance() {
                             data-testid={`att-mode-auto-${e.id}`}
                             onChange={() => {
                               if (!manual) return;
-                              if (!confirm(`Revert ${asText(e.name)} to Automatic? Verified punches restore from original machine times when available.`)) return;
+                              if (!confirm(`Revert ${asText(e.name)} to Automatic? Requires authorization. Original punches restore; previous Manual correction stays in audit history.`)) return;
                               const next = revertToAutomatic(r);
                               set(next);
                               const who = hrActor();
@@ -506,18 +516,27 @@ export function Attendance() {
                             onChange={() => {
                               if (manual) return;
                               const reason = window.prompt(
-                                "Manual HR Override — reason (required). Original machine punches are preserved.",
+                                "Manual Attendance — reason (required). Original ZKBioLink punches are preserved.",
                                 asText(r.overrideReason) || asText(r.note) || "",
                               );
                               if (reason == null) return;
                               if (!reason.trim()) {
-                                alert("A reason is required for Manual HR Override.");
+                                alert("A reason is required for Manual Attendance.");
                                 return;
                               }
                               const who = hrActor();
-                              const next = enableManualOverride(r, { reason: reason.trim(), by: who });
+                              const next = enableManualOverride(r, {
+                                reason: reason.trim(),
+                                by: who,
+                                status: "present",
+                                hrVerified: true,
+                                resolveScheduleWarnings: true,
+                                verifiedWorkedHours:
+                                  r.verifiedWorkedHours ??
+                                  (c.worked != null ? Number(fmtHours(c.worked)) : null),
+                              });
                               set(next);
-                              addLog(who, `Manual HR Override: ${asText(e.name)} ${date}`);
+                              addLog(who, `Manual Attendance: ${asText(e.name)} ${date}`);
                               recordAudit({
                                 who,
                                 kind: "attendance_manual_override",
@@ -527,7 +546,7 @@ export function Attendance() {
                               });
                             }}
                           />
-                          Manual HR Override
+                          Manual Attendance
                         </label>
                         {manual && (
                           <span className="text-xs text-muted-foreground" data-testid={`att-override-meta-${e.id}`}>
@@ -540,27 +559,73 @@ export function Attendance() {
                         )}
                       </div>
                       {manual && (
-                        <input
-                          className="field mb-2"
-                          placeholder="Override reason (required)"
-                          data-testid={`att-override-reason-${e.id}`}
-                          value={asText(r.overrideReason)}
-                          onChange={(ev) => set({ overrideReason: ev.target.value })}
-                          onInput={(ev) => set({ overrideReason: (ev.target as HTMLInputElement).value })}
-                        />
+                        <div className="mb-3 space-y-2 rounded-md border border-primary/25 bg-primary/5 px-3 py-2" data-testid={`att-manual-panel-${e.id}`}>
+                          <input
+                            className="field"
+                            placeholder="Override reason (required)"
+                            data-testid={`att-override-reason-${e.id}`}
+                            value={asText(r.overrideReason)}
+                            onChange={(ev) => set({ overrideReason: ev.target.value })}
+                            onInput={(ev) => set({ overrideReason: (ev.target as HTMLInputElement).value })}
+                          />
+                          <label className="block min-w-0">
+                            <span className="lbl">Total Worked Hours — Manual</span>
+                            <input
+                              className="field"
+                              inputMode="decimal"
+                              placeholder="e.g. 12, 15.25, 18, 22 or 15:15"
+                              data-testid={`att-manual-total-hours-${e.id}`}
+                              value={
+                                r.verifiedWorkedHours == null
+                                  ? ""
+                                  : typeof r.verifiedWorkedHours === "number" && Number.isFinite(r.verifiedWorkedHours)
+                                    ? String(r.verifiedWorkedHours)
+                                    : ""
+                              }
+                              onChange={(ev) => {
+                                const v = parseWorkedHours(ev.target.value);
+                                set({ verifiedWorkedHours: v, hrVerified: true });
+                              }}
+                              onInput={(ev) => {
+                                const v = parseWorkedHours((ev.target as HTMLInputElement).value);
+                                set({ verifiedWorkedHours: v, hrVerified: true });
+                              }}
+                            />
+                            <span className="admin-form-hint">Total verified working time (not overtime). Decimal hours or HH:MM.</span>
+                          </label>
+                          <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+                            <Toggle
+                              checked={!!r.hrVerified}
+                              onChange={(v) => set({ hrVerified: v })}
+                              label="HR Verified"
+                            />
+                            <Toggle
+                              checked={
+                                hasResolvedWarning(r, "late") &&
+                                hasResolvedWarning(r, "early_out") &&
+                                hasResolvedWarning(r, "early_start")
+                              }
+                              onChange={(v) => {
+                                const kinds: AttendanceWarningKind[] = ["late", "early_out", "early_start", "miss_punch", "short"];
+                                set(withResolvedWarnings({ ...r, hrVerified: v || !!r.hrVerified }, kinds, v));
+                              }}
+                              label="Resolve incorrect Late / Early warnings"
+                            />
+                          </div>
+                        </div>
                       )}
                       <div className="admin-form-grid admin-form-grid-4 grid-cols-2">
-                        <TimeInput label={manual ? "Verified punch in" : "Punch in"} value={r.in} onChange={(v) => setPunch("in", v)} />
+                        <TimeInput label="Punch in" value={r.in} onChange={(v) => setPunch("in", v)} />
                         <TimeInput label="Break in" value={r.bin} disabled={noBreakDay} onChange={(v) => setPunch("bin", v)} />
                         <TimeInput label="Break out" value={r.bout} disabled={noBreakDay} onChange={(v) => setPunch("bout", v)} />
-                        <TimeInput label={manual ? "Verified punch out" : "Punch out"} value={r.out} onChange={(v) => setPunch("out", v)} />
+                        <TimeInput label="Punch out" value={r.out} onChange={(v) => setPunch("out", v)} />
                       </div>
                       <div className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-2">
                         {!c.isSat && <Toggle checked={r.noBreak} onChange={(v) => set({ noBreak: v })} label="No break taken" />}
                         {settings.overpay && !c.naturalExtraDay && (
                           <Toggle checked={!!r.extraMarked} onChange={(v) => set({ extraMarked: v })} label="Additional day" />
                         )}
-                        {settings.overpay && e.afterHours && !c.naturalExtraDay && !r.extraMarked && !c.isSat && (
+                        {settings.overpay && e.afterHours && !c.naturalExtraDay && !r.extraMarked && (
                           <Toggle checked={!!r.doubleShift} onChange={(v) => set({ doubleShift: v, otMarked: v ? false : r.otMarked })} label="Double shift (stayed for extra shift)" />
                         )}
                         {settings.overpay && !c.extraDay && (
@@ -645,15 +710,17 @@ export function Attendance() {
                     if (r.in != null && r.out == null) tips.push("Missing clock-out — paste punch out from the machine or add a note.");
                     if (variance.earlyStartMin > 0 && !manual)
                       tips.push(
-                        `Early start ${variance.earlyStartMin} min before overnight shift (${fmtTime(dept?.start ?? null)}). Check AM/PM paste, or switch to Manual HR Override with verified times.`,
+                        `Early start ${variance.earlyStartMin} min before overnight shift (${fmtTime(dept?.start ?? null)}). Check AM/PM, or switch to Manual Attendance with Total Worked Hours.`,
                       );
+                    if (manual && r.verifiedWorkedHours == null)
+                      tips.push("Enter Total Worked Hours — Manual (e.g. 12, 16, 18, 22). Do not invent punch times just to force a total.");
+                    if (manual && !asText(r.overrideReason).trim()) tips.push("Manual Attendance needs a reason.");
                     if (e.afterHours && !r.doubleShift && !c.extraDay && c.worked != null && c.worked >= c.shiftLen + 120)
                       tips.push(`Worked ${fmtHours(c.worked)} h — more than a normal shift. Tick "Double shift" if he stayed for an extra shift.`);
                     if (!r.doubleShift && c.worked != null && c.worked > 16 * 60)
                       tips.push(`Shift duration ${fmtHours(c.worked)} h (>16 h) without double-shift flagged — tick "Double shift" if this was an extra shift.`);
                     if (c.lateLevel === "late" && !r.note) tips.push("Late arrival — add a reason in the note.");
                     if (c.breakLevel === "over" && !r.note) tips.push("Break over limit — add a reason in the note.");
-                    if (manual && !asText(r.overrideReason).trim()) tips.push("Manual Override needs a reason.");
                     return tips.length ? (
                       <ul className="mt-3 space-y-1 rounded-lg border border-primary/30 bg-primary/5 px-3 py-2 text-sm">
                         {tips.map((t) => <li key={t}>💡 {t}</li>)}

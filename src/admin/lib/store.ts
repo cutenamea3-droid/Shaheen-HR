@@ -3,7 +3,7 @@ import { persist } from "zustand/middleware";
 import seed from "@/admin/data/seed.json";
 import { normalizeTasks, taskDoneDays } from "./normalize-tasks";
 import { appendDeptAssignment } from "./shift-assignment";
-import { emptyRec, type DayRec, type Dept, type Employee, type Perf, type Settings, type Task, type TeamMember, type LogEntry } from "./types";
+import { emptyRec, type AttendanceWarningKind, type DayRec, type Dept, type Employee, type Perf, type Settings, type Task, type TeamMember, type LogEntry } from "./types";
 
 const uid = () => Math.random().toString(36).slice(2, 10);
 
@@ -176,6 +176,24 @@ export function normalizeDayRec(raw: unknown): DayRec {
     ...(r.overrideReason != null ? { overrideReason: asText(r.overrideReason) } : {}),
     ...(r.overrideBy != null ? { overrideBy: asText(r.overrideBy) } : {}),
     ...(overrideAt != null ? { overrideAt } : {}),
+    ...(r.verifiedWorkedHours !== undefined
+      ? {
+          verifiedWorkedHours:
+            r.verifiedWorkedHours == null || r.verifiedWorkedHours === ("" as unknown)
+              ? null
+              : asFinite(r.verifiedWorkedHours, 0),
+        }
+      : {}),
+    ...(r.hrVerified != null ? { hrVerified: Boolean(r.hrVerified) } : {}),
+    ...(Array.isArray(r.resolvedWarnings)
+      ? {
+          resolvedWarnings: r.resolvedWarnings.filter((k): k is AttendanceWarningKind =>
+            ["late", "early_out", "early_start", "miss_punch", "short", "break_over"].includes(
+              String(k),
+            ),
+          ),
+        }
+      : {}),
   };
 }
 

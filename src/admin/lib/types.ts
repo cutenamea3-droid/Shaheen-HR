@@ -28,8 +28,16 @@ export type Employee = {
   deptAssignments?: DeptAssignment[];
 };
 export type Status = "present" | "leave" | "absent" | "half";
-/** Automatic = machine/calc; Manual Override = HR-verified punches (re-import must not overwrite). */
+/** Automatic = ZKBioLink/calc; Manual Override = HR-verified totals (re-import must not overwrite). */
 export type EntryMode = "automatic" | "manual_override";
+/** Schedule / punch warnings HR may explicitly resolve under Manual Attendance. */
+export type AttendanceWarningKind =
+  | "late"
+  | "early_out"
+  | "early_start"
+  | "miss_punch"
+  | "short"
+  | "break_over";
 export type DayRec = {
   status: Status;
   in: number | null;
@@ -61,6 +69,15 @@ export type DayRec = {
   overrideReason?: string;
   overrideBy?: string;
   overrideAt?: number;
+  /**
+   * Total verified working hours (decimal) under Manual Attendance.
+   * NOT overtime — drives dashboard/reports/payroll worked minutes when set.
+   */
+  verifiedWorkedHours?: number | null;
+  /** HR Verified badge — approved Manual Attendance result. */
+  hrVerified?: boolean;
+  /** Warnings HR explicitly resolved (original findings stay in audit / originals). */
+  resolvedWarnings?: AttendanceWarningKind[];
 };
 export type Rating = "excellent" | "good" | "average" | "needs" | "poor";
 export type Perf = { rating: Rating | ""; note: string };

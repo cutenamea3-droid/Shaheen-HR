@@ -1,27 +1,98 @@
 /**
- * Manual HR Override — permanent mode on DayRec.
+ * Manual HR Attendance / Override — permanent mode on DayRec.
+ * Verified total hours + HR Verified + resolved warnings drive final results.
  * Re-import / Fill Standard Times must not silently overwrite approved overrides.
  */
-import { emptyRec, type DayRec } from "./types";
-import { fmtTime } from "./calc";
+import { emptyRec, type AttendanceWarningKind, type DayRec } from "./types";
+import { fmtHours, fmtTime } from "./calc";
 
 export type EntryMode = "automatic" | "manual_override";
+
+export const WARNING_KINDS: AttendanceWarningKind[] = [
+  "late",
+  "early_out",
+  "early_start",
+  "miss_punch",
+  "short",
+  "break_over",
+];
 
 export function isManualOverride(rec: Pick<DayRec, "entryMode"> | null | undefined): boolean {
   return rec?.entryMode === "manual_override";
 }
 
-/** Rows HR has locked — fill/import/merge must skip punch fields. */
+/** Rows HR has locked — fill/import/merge must skip punch fields + verified totals. */
 export function isOverrideProtected(rec: DayRec | null | undefined): boolean {
   return isManualOverride(rec);
 }
 
-const PUNCH_KEYS = ["in", "bin", "bout", "out", "punchInAt", "punchOutAt"] as const;
+const PROTECTED_KEYS = [
+  "in",
+  "bin",
+  "bout",
+  "out",
+  "punchInAt",
+  "punchOutAt",
+  "verifiedWorkedHours",
+  "hrVerified",
+  "resolvedWarnings",
+  "status",
+] as const;
+
+/**
+ * Parse total worked hours from decimal ("15.25") or HH:MM ("15:15") → hours number.
+ * Returns null for empty/invalid.
+ */
+export function parseWorkedHours(raw: unknown): number | null {
+  if (raw == null) return null;
+  if (typeof raw === "number" && Number.isFinite(raw) && raw >= 0) return raw;
+  const s = (typeof raw === "string" ? raw : String(raw)).trim().toLowerCase();
+  if (!s) return null;
+  // "15:15" or "15:15:00" → hours
+  const hm = s.match(/^(\d{1,3}):(\d{2})(?::\d{2})?$/);
+  if (hm) {
+    const h = +hm[1]!;
+    const m = +hm[2]!;
+    if (m > 59) return null;
+    return h + m / 60;
+  }
+  // "15.25 h" / "15.25 hours" / "15,25"
+  const cleaned = s.replace(/,/g, ".").replace(/\s*h(ours?)?\s*$/i, "");
+  const n = Number(cleaned);
+  if (!Number.isFinite(n) || n < 0) return null;
+  return n;
+}
+
+export function verifiedWorkedMinutes(rec: Pick<DayRec, "verifiedWorkedHours"> | null | undefined): number | null {
+  const h = rec?.verifiedWorkedHours;
+  if (h == null || !Number.isFinite(h) || h < 0) return null;
+  return Math.round(h * 60);
+}
+
+export function hasResolvedWarning(
+  rec: Pick<DayRec, "resolvedWarnings"> | null | undefined,
+  kind: AttendanceWarningKind,
+): boolean {
+  const list = Array.isArray(rec?.resolvedWarnings) ? rec!.resolvedWarnings! : [];
+  return list.includes(kind);
+}
+
+export function withResolvedWarnings(
+  rec: DayRec,
+  kinds: AttendanceWarningKind[],
+  on: boolean,
+): DayRec {
+  const prev = new Set(Array.isArray(rec.resolvedWarnings) ? rec.resolvedWarnings : []);
+  for (const k of kinds) {
+    if (on) prev.add(k);
+    else prev.delete(k);
+  }
+  return { ...rec, resolvedWarnings: [...prev] };
+}
 
 /**
  * Merge incoming punches into an existing day record.
- * When Manual Override is approved, punch clocks + ISO stamps are preserved;
- * non-punch fields (note etc.) may still update unless `strict`.
+ * When Manual Override is approved, punches + verified totals are preserved.
  */
 export function mergePunchesRespectingOverride(
   existing: DayRec | null | undefined,
@@ -34,7 +105,7 @@ export function mergePunchesRespectingOverride(
   }
   const next: DayRec = { ...base };
   for (const [k, v] of Object.entries(incoming)) {
-    if ((PUNCH_KEYS as readonly string[]).includes(k)) continue;
+    if ((PROTECTED_KEYS as readonly string[]).includes(k)) continue;
     if (opts?.strict && (k === "entryMode" || k.startsWith("original") || k.startsWith("override"))) {
       continue;
     }
@@ -66,24 +137,44 @@ export function snapshotOriginals(rec: DayRec): DayRec {
 
 export function enableManualOverride(
   rec: DayRec,
-  opts: { reason: string; by: string; at?: number },
+  opts: {
+    reason: string;
+    by: string;
+    at?: number;
+    verifiedWorkedHours?: number | null;
+    hrVerified?: boolean;
+    resolveScheduleWarnings?: boolean;
+    status?: DayRec["status"];
+  },
 ): DayRec {
   const reason = (opts.reason ?? "").trim();
   const snapped = snapshotOriginals(rec);
+  const resolve = !!opts.resolveScheduleWarnings;
+  const resolved: AttendanceWarningKind[] = resolve
+    ? ["late", "early_out", "early_start", "miss_punch", "short"]
+    : Array.isArray(snapped.resolvedWarnings)
+      ? [...snapped.resolvedWarnings]
+      : [];
   return {
     ...snapped,
     entryMode: "manual_override",
     overrideReason: reason,
     overrideBy: (opts.by ?? "").trim() || "HR",
     overrideAt: typeof opts.at === "number" && Number.isFinite(opts.at) ? opts.at : Date.now(),
+    ...(opts.status != null ? { status: opts.status } : {}),
+    ...(opts.verifiedWorkedHours !== undefined
+      ? { verifiedWorkedHours: opts.verifiedWorkedHours }
+      : {}),
+    hrVerified: opts.hrVerified !== false,
+    resolvedWarnings: resolved,
   };
 }
 
 export function revertToAutomatic(rec: DayRec): DayRec {
-  // Keep originals for audit trail; restore verified punches from originals when present.
   const next: DayRec = {
     ...rec,
     entryMode: "automatic",
+    hrVerified: false,
   };
   if (rec.originalIn != null || rec.originalOut != null) {
     next.in = rec.originalIn ?? null;
@@ -93,18 +184,24 @@ export function revertToAutomatic(rec: DayRec): DayRec {
     next.punchInAt = rec.originalPunchInAt ?? null;
     next.punchOutAt = rec.originalPunchOutAt ?? null;
   }
+  // Keep verifiedWorkedHours / resolvedWarnings / originals in history fields for audit;
+  // clear active verified total so automatic punch math resumes.
+  next.verifiedWorkedHours = null;
+  next.resolvedWarnings = [];
   return next;
 }
 
-export function overrideAuditDetail(
-  empName: string,
-  date: string,
-  rec: DayRec,
-): string {
+export function overrideAuditDetail(empName: string, date: string, rec: DayRec): string {
   const orig = `${fmtTime(rec.originalIn ?? null) || "—"} → ${fmtTime(rec.originalOut ?? null) || "—"}`;
-  const ver = `${fmtTime(rec.in) || "—"} → ${fmtTime(rec.out) || "—"}`;
+  const hours =
+    rec.verifiedWorkedHours != null && Number.isFinite(rec.verifiedWorkedHours)
+      ? `${fmtHours(Math.round(rec.verifiedWorkedHours * 60))} h verified`
+      : `punches ${fmtTime(rec.in) || "—"} → ${fmtTime(rec.out) || "—"}`;
+  const resolved = Array.isArray(rec.resolvedWarnings) && rec.resolvedWarnings.length
+    ? ` Resolved: ${rec.resolvedWarnings.join(", ")}.`
+    : "";
   const reason = (rec.overrideReason ?? "").trim() || "(no reason)";
-  return `${empName} ${date}: Manual HR Override. Original ${orig}; verified ${ver}. Reason: ${reason}`;
+  return `${empName} ${date}: Manual Attendance (${rec.hrVerified ? "HR Verified" : "draft"}). Original ${orig}; ${hours}.${resolved} Reason: ${reason}`;
 }
 
 /** Whether Fill Standard / bulk import may write punches for this row. */

@@ -1,3 +1,4 @@
+import { hasResolvedWarning, isManualOverride } from "./attendance-override";
 import { weekday } from "./calc";
 import type { DayRec, Dept, Employee } from "./types";
 
@@ -16,6 +17,8 @@ export type ShiftVarianceResult = {
   earlyStartMin: number;
   onTime: boolean;
   shiftNotConfigured: boolean;
+  /** Manual Attendance HR Verified — schedule chips suppressed when warnings resolved. */
+  hrVerified: boolean;
 };
 
 function isFiniteMin(n: unknown): n is number {
@@ -65,6 +68,7 @@ export function shiftVariance(
     earlyStartMin: 0,
     onTime: false,
     shiftNotConfigured: true,
+    hrVerified: false,
   };
 
   if (!dept || !isFiniteMin(dept.start) || !isFiniteMin(dept.end)) {
@@ -88,6 +92,8 @@ export function shiftVariance(
   const half = r.status === "half";
 
   // Match calc.ts: no late on Sat/half; Sat weekday-end Early Out is a false positive.
+  const hrVerified = isManualOverride(r) && !!r.hrVerified;
+
   if (isSat || half || naturalExtraDay) {
     return {
       configured: true,
@@ -98,6 +104,7 @@ export function shiftVariance(
       earlyStartMin: 0,
       onTime: false,
       shiftNotConfigured: false,
+      hrVerified,
     };
   }
 
@@ -116,12 +123,12 @@ export function shiftVariance(
     const gapBeforeStart = overnight && r.in > dept.end && r.in < start ? start - r.in : 0;
     // Overnight: small early (≤2h) = normal early arrival (On Time). Large gap = Early Start anomaly.
     if (gapBeforeStart > EARLY_START_ANOMALY_MIN) {
-      earlyStartMin = gapBeforeStart;
+      if (!hasResolvedWarning(r, "early_start")) earlyStartMin = gapBeforeStart;
     } else {
       // Day shift: early arrival (pin < start) must NOT wrap +1440 (that produced Late +1428).
       // Overnight: morning-side pin is wrapped above; evening early stays as-is → negative late.
       const late = pin - start;
-      if (late > 0) {
+      if (late > 0 && !hasResolvedWarning(r, "late")) {
         lateMin = late;
         lateLevel = late <= grace ? "grace" : "late";
       }
@@ -129,7 +136,7 @@ export function shiftVariance(
   }
 
   let earlyOutMin = 0;
-  if (r.out != null && isFiniteMin(r.out)) {
+  if (r.out != null && isFiniteMin(r.out) && !hasResolvedWarning(r, "early_out")) {
     const pout = onShiftTimeline(r.out, dept.end, overnight, { start, role: "out" });
     const early = end - pout;
     if (early > grace) earlyOutMin = early;
@@ -138,8 +145,14 @@ export function shiftVariance(
   const showLate = lateLevel === "late";
   // Under grace counts as On Time for the pill (calc still records grace separately).
   // Early-start anomaly is never "On Time" even if Early Out alone would allow it.
+  // HR Verified with resolved schedule warnings → treat as On Time for chips.
   const onTime =
-    (r.in != null || r.out != null) && !showLate && earlyOutMin === 0 && earlyStartMin === 0;
+    hrVerified && !showLate && earlyOutMin === 0 && earlyStartMin === 0
+      ? true
+      : (r.in != null || r.out != null || r.verifiedWorkedHours != null) &&
+        !showLate &&
+        earlyOutMin === 0 &&
+        earlyStartMin === 0;
 
   return {
     configured: true,
@@ -150,5 +163,6 @@ export function shiftVariance(
     earlyStartMin,
     onTime,
     shiftNotConfigured: false,
+    hrVerified,
   };
 }
