@@ -72,6 +72,10 @@ function attendanceCells(x: ReturnType<typeof dayRows>[number]): Cell[] {
   const flags = Array.isArray(c.flags) ? c.flags : [];
   const violations = Array.isArray(c.violations) ? c.violations : [];
   const remarks = flags.join(" · ") || "On time";
+  const hoursCell =
+    rec.provisional && c.worked == null
+      ? C("Pending", "note")
+      : C(c.worked != null ? fmtHours(c.worked) : "—", c.satTargetMiss ? "note" : undefined);
   return [
     C(x.i + 1),
     C(x.e.name),
@@ -82,17 +86,34 @@ function attendanceCells(x: ReturnType<typeof dayRows>[number]): Cell[] {
     punchCell(rec, c, "bout"),
     punchCell(rec, c, "out"),
     C(c.breakTaken != null ? `${c.breakTaken}m` : "—", c.breakLevel === "over" ? "note" : undefined),
-    C(c.worked != null ? fmtHours(c.worked) : "—", c.satTargetMiss ? "note" : undefined),
+    hoursCell,
     C(c.overtimeMin ? fmtHours(c.overtimeMin) : "—"),
-    C(remarks, violations.length ? "note" : undefined),
+    C(rec.provisional ? `PROVISIONAL · ${remarks}` : remarks, violations.length || rec.provisional ? "note" : undefined),
     C(rec.note, rec.note ? "note" : undefined),
   ];
 }
 
 const ATT_HEAD = ["#", "Employee", "Dept", "Shift", "Punch in", "Break in", "Break out", "Punch out", "Break", "Hours", "Over time", "Remarks", "Note / reason"];
 
+export function countProvisionalEmployees(data: Data, date: string): { count: number; names: string[] } {
+  const day =
+    data.records && typeof data.records === "object" && !Array.isArray(data.records)
+      ? data.records[date] ?? {}
+      : {};
+  const names: string[] = [];
+  for (const e of rosterEmployees(data)) {
+    if (day[e.id]?.provisional) names.push(e.name);
+  }
+  return { count: names.length, names };
+}
+
 export function dailyAttendance(data: Data, date: string): Table {
-  return { title: `Daily Attendance Report — ${prettyDate(date)}`, head: ATT_HEAD, rows: dayRows(data, date).map(attendanceCells) };
+  const prov = countProvisionalEmployees(data, date);
+  const title =
+    prov.count > 0
+      ? `Daily Attendance Report — ${prettyDate(date)} · Includes Provisional Attendance (${prov.count})`
+      : `Daily Attendance Report — ${prettyDate(date)}`;
+  return { title, head: ATT_HEAD, rows: dayRows(data, date).map(attendanceCells) };
 }
 
 export function dailyPerformance(data: Data, date: string): Table {
@@ -450,8 +471,13 @@ export function payrollSummary(data: Data, from: string, to: string): PayrollRow
         continue;
       }
       if (rec.status === "leave" || rec.status === "company_off" || rec.status === "comp_off") continue;
-      if (rec.status === "present" || rec.status === "half") daysPresent++;
+      // Provisional Present counts as an attended day for salary prep (no invented hours/OT).
+      if (rec.status === "present" || rec.status === "half" || rec.provisional) daysPresent++;
       const c = calcDay(e, dept, d, rec, data.settings);
+      if (rec.provisional) {
+        // No OT / additional day from provisional until reconciled.
+        continue;
+      }
       if (c.extraDay) {
         additionalMin += c.extraDayMin;
         // Double shift: base portion stays regular; pure additional days are all extraDayMin.

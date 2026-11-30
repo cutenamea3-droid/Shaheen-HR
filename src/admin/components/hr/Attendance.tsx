@@ -35,6 +35,14 @@ import {
   summarizeAttRowStatuses,
   type AttRowFilter,
 } from "@/admin/lib/attendance-row-status";
+import {
+  applyProvisionalPresent,
+  isEligibleForProvisional,
+  isTempMonthEndEnabled,
+  isTypicalMonthEndDate,
+  reconcileProvisionalIfComplete,
+  removeProvisionalPresent,
+} from "@/admin/lib/temp-attendance";
 
 const asText = (v: unknown) => (v == null ? "" : typeof v === "string" ? v : String(v));
 
@@ -116,6 +124,9 @@ export function Attendance() {
   const [rowFilter, setRowFilter] = useState<AttRowFilter>("all");
   /** Fingerprints after last successful Save (or date load) — dirty detection. */
   const [savedFp, setSavedFp] = useState<Record<string, string>>({});
+  const [tempSelected, setTempSelected] = useState<Record<string, boolean>>({});
+  const [tempReason, setTempReason] = useState("");
+  const tempEnabled = isTempMonthEndEnabled(settings);
 
   useEffect(() => {
     const p = loadAttendancePrefs();
@@ -370,6 +381,150 @@ export function Attendance() {
         </p>
       )}
 
+      {tempEnabled && (
+        <section
+          className="admin-emp-card space-y-3 border-l-4 border-l-[#1D4ED8]"
+          aria-label="Temporary Month-End Attendance"
+          data-testid="att-temp-month-end"
+        >
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <div>
+              <h3 className="font-bold tracking-tight">Temporary Month-End Attendance</h3>
+              <p className="text-sm text-muted-foreground">
+                Mark selected employees <b>Present — Provisional</b> for salary prep. Does not invent punch-out or
+                hours. Manual HR Verified is protected.{" "}
+                {isTypicalMonthEndDate(date)
+                  ? "This date is a typical month-end day (28–31)."
+                  : "This date is outside 28–31 — HR exception allowed."}
+              </p>
+            </div>
+            {counters.provisional > 0 && (
+              <span className="chip font-bold text-[#1D4ED8]" role="status">
+                Includes Provisional Attendance · {counters.provisional}
+              </span>
+            )}
+          </div>
+          <label className="block text-sm">
+            Reason / comment (optional)
+            <input
+              className="field mt-1"
+              value={tempReason}
+              onChange={(e) => setTempReason(e.target.value)}
+              placeholder="e.g. Month-end salary report before shift end"
+              data-testid="att-temp-reason"
+            />
+          </label>
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              className="btn-ghost"
+              onClick={() => {
+                const next: Record<string, boolean> = {};
+                for (const e of employees) {
+                  if (isEligibleForProvisional(day[e.id])) next[e.id] = true;
+                }
+                setTempSelected(next);
+              }}
+            >
+              Select all eligible
+            </button>
+            <button type="button" className="btn-ghost" onClick={() => setTempSelected({})}>
+              Clear selection
+            </button>
+            <button
+              type="button"
+              className="btn-primary"
+              data-testid="att-temp-apply"
+              disabled={monthClosed}
+              onClick={() => {
+                const who = hrActor();
+                let n = 0;
+                for (const e of employees) {
+                  if (!tempSelected[e.id]) continue;
+                  const r = applyProvisionalPresent(day[e.id], { who, reason: tempReason });
+                  if (!r.ok) {
+                    setSaveMsg(r.error);
+                    continue;
+                  }
+                  setRec(date, e.id, r.rec);
+                  recordAudit({
+                    who,
+                    kind: "attendance_provisional_apply",
+                    detail: `${asText(e.name)} ${date}: Present — Provisional. ${tempReason || "(no reason)"}`,
+                    month,
+                    employeeId: e.id,
+                  });
+                  n++;
+                }
+                addLog(who, `Temporary Present applied ×${n} on ${date}`);
+                setSaveMsg(n ? `Applied Provisional to ${n} employee(s) — Save to sync` : "No eligible employees selected");
+                setTempSelected({});
+              }}
+            >
+              Apply Temporary Present
+            </button>
+            <button
+              type="button"
+              className="btn-ghost"
+              data-testid="att-temp-remove"
+              disabled={monthClosed}
+              onClick={() => {
+                const who = hrActor();
+                const selectedIds = employees.filter((e) => tempSelected[e.id]).map((e) => e.id);
+                const targets =
+                  selectedIds.length > 0
+                    ? selectedIds.filter((id) => day[id]?.provisional)
+                    : employees.filter((e) => day[e.id]?.provisional).map((e) => e.id);
+                let n = 0;
+                for (const id of targets) {
+                  const emp = employees.find((x) => x.id === id);
+                  if (!emp || !day[id]?.provisional) continue;
+                  setRec(date, id, removeProvisionalPresent(day[id]!));
+                  recordAudit({
+                    who,
+                    kind: "attendance_provisional_remove",
+                    detail: `${asText(emp.name)} ${date}: provisional removed`,
+                    month,
+                    employeeId: id,
+                  });
+                  n++;
+                }
+                addLog(who, `Temporary Present removed ×${n} on ${date}`);
+                setSaveMsg(n ? `Removed Provisional from ${n} employee(s)` : "No provisional rows to remove");
+                setTempSelected({});
+              }}
+            >
+              Remove Temporary Status
+            </button>
+          </div>
+          <div className="max-h-40 overflow-y-auto rounded-md border border-border/60 p-2 text-sm">
+            {employees.map((e) => {
+              const eligible = isEligibleForProvisional(day[e.id]);
+              const prov = !!day[e.id]?.provisional;
+              return (
+                <label
+                  key={e.id}
+                  className={`flex items-center gap-2 py-0.5 ${eligible ? "" : "opacity-50"}`}
+                >
+                  <input
+                    type="checkbox"
+                    checked={!!tempSelected[e.id]}
+                    disabled={!eligible && !prov}
+                    onChange={(ev) =>
+                      setTempSelected((m) => ({ ...m, [e.id]: ev.target.checked }))
+                    }
+                    data-testid={`att-temp-check-${e.id}`}
+                  />
+                  <span className="font-semibold">{asText(e.name)}</span>
+                  {prov && <span className="text-[#1D4ED8] font-bold text-xs">PROVISIONAL</span>}
+                  {!eligible && <span className="text-xs text-muted-foreground">HR Verified — locked</span>}
+                </label>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
       <div className="att-row-counters" role="status" aria-label="Attendance status counters" data-testid="att-row-counters">
         <span className="att-row-counter">
           Total <b>{counters.total}</b>
@@ -428,7 +583,28 @@ export function Attendance() {
           const r = rec ?? emptyRec();
           const c = calcDay(e, dept, date, r, settings);
           const rowSt = rowStatusById.get(e.id) ?? classifyAttendanceRow({ rec, calc: c, dirty: false });
-          const set = (p: Partial<DayRec>) => setRec(date, e.id, p);
+          const set = (p: Partial<DayRec>) => {
+            const cur = useApp.getState().records[date]?.[e.id];
+            const merged = { ...(cur ?? emptyRec()), ...p };
+            const reconciled = reconcileProvisionalIfComplete(merged);
+            if (reconciled.ok && reconciled.action === "reconciled") {
+              setRec(date, e.id, reconciled.rec);
+              recordAudit({
+                who: hrActor(),
+                kind: "attendance_provisional_reconcile",
+                detail: `${asText(e.name)} ${date}: provisional cleared after complete punches`,
+                month: date.slice(0, 7),
+                employeeId: e.id,
+              });
+              addLog(hrActor(), `Provisional reconciled: ${asText(e.name)} ${date}`);
+              return;
+            }
+            if (reconciled.ok && reconciled.action === "needs_review") {
+              setRec(date, e.id, reconciled.rec);
+              return;
+            }
+            setRec(date, e.id, p);
+          };
           const setPunch = (field: "in" | "bin" | "bout" | "out", v: number | null) => {
             const iso = punchInstantIso(date, v, machineTz);
             if (field === "in") set({ in: v, punchInAt: iso });

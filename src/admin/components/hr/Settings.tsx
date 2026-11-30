@@ -44,6 +44,17 @@ export function SettingsPanel() {
           {num("breakLeeway", "Break leeway (min)")}
           {num("satTargetHours", "Saturday target (hours)")}
           <div className="flex items-end pb-2"><Toggle checked={settings.overpay} onChange={(v) => setSettings({ overpay: v })} label="Over pay (overtime & additional days) on" /></div>
+          <div className="flex flex-col gap-1 md:col-span-3">
+            <Toggle
+              checked={!!settings.temporaryMonthEndEnabled}
+              onChange={(v) => setSettings({ temporaryMonthEndEnabled: v })}
+              label="Enable Temporary Month-End Attendance"
+            />
+            <span className="admin-form-hint">
+              Off by default. When on, Attendance can mark selected employees Present — Provisional for salary prep
+              before shift end (no invented hours). Manual HR Verified is never overwritten.
+            </span>
+          </div>
         </div>
       </section>
       <section>
