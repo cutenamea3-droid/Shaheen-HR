@@ -112,4 +112,46 @@ describe("daily sharp PDF render", () => {
     );
     expect(doc.getNumberOfPages()).toBeGreaterThanOrEqual(1);
   });
+
+  it("expands for 1/2/5/10+ line notes and keeps combined rating colors", () => {
+    setLogoCacheForTests(logoFromPublic());
+    const data = fixtureSharpNov25();
+    const day = data.records[SHARP_NOV25_DATE]!;
+    const lines = (n: number) =>
+      Array.from({ length: n }, (_, i) => `Line ${i + 1}: HR follow-up about late arrival and over break.`).join("\n");
+    // Nov 30 verification roster names (Sharp fixture ids): Ali asad, Abdullah, Ahsan Sardar, Mehtab Khan
+    day.e1 = { ...day.e1!, note: lines(1) }; // Ali asad — multiline rating + note
+    day.e3 = { ...day.e3!, note: lines(2), provisional: true }; // Abdullah — miss/provisional note
+    day.e4 = { ...day.e4!, note: lines(5) }; // Ahsan Sardar — Average + over-break
+    day.e11 = { ...day.e11!, note: lines(10) }; // Mehtab Khan — miss punch + OT remarks
+    day.e14 = { ...day.e14!, note: lines(12) };
+
+    for (const kind of ["attendance", "combined"] as const) {
+      const { doc, model } = buildDailyPdfDoc(data, {
+        company: "Shaheen Transport LLC",
+        date: SHARP_NOV25_DATE,
+        kind,
+        logo: logoFromPublic(),
+      });
+      const byId = Object.fromEntries(model.rows.map((r) => [r.employee.id, r]));
+      expect(byId.e1?.employee.name.toLowerCase()).toContain("ali");
+      expect(byId.e3?.employee.name).toBe("Abdullah");
+      expect(byId.e4?.employee.name).toBe("Ahsan Sardar");
+      expect(byId.e11?.employee.name).toBe("Mehtab Khan");
+      expect(byId.e1?.hrNote.split("\n")).toHaveLength(1);
+      expect(byId.e3?.hrNote.split("\n")).toHaveLength(2);
+      expect(byId.e4?.hrNote.split("\n")).toHaveLength(5);
+      expect(byId.e11?.hrNote.split("\n")).toHaveLength(10);
+      expect(byId.e14?.hrNote.split("\n")).toHaveLength(12);
+      const raw = Buffer.from(doc.output("arraybuffer")).toString("latin1");
+      expect(raw.includes("Line 10") || raw.includes("Line 1")).toBe(true);
+      expect(doc.getNumberOfPages()).toBeGreaterThanOrEqual(1);
+      // Design colors preserved (Good green / Average gold / violation red).
+      expect(DAILY_THEME.green).toEqual([11, 73, 51]);
+      expect(DAILY_THEME.gold).toEqual([168, 101, 0]);
+      expect(DAILY_THEME.red).toEqual([181, 7, 27]);
+      expect(DAILY_THEME.chipGood).toEqual([208, 235, 216]);
+      expect(DAILY_THEME.chipAverage).toEqual([255, 228, 163]);
+    }
+  });
 });
