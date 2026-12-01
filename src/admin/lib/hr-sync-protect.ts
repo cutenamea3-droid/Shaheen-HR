@@ -123,6 +123,10 @@ export function isHrMeaningful(data: unknown): boolean {
  * Soft-refresh recovery: local looks empty for attendance (Entered 0 class) while
  * cloud has real punches — Prefer cloud automatically. Roster-only local (employees
  * but zero attendance rows) must not sticky-conflict against a filled cloud.
+ *
+ * Also Prefer cloud when local attendance is a strict subset of cloud attendance
+ * (same punches where local has them, cloud has additional days) — never wipe
+ * cloud punches by keeping a thinner browser copy.
  */
 export function shouldAutoPreferCloud(local: unknown, cloud: unknown | null | undefined): boolean {
   if (cloud == null || isHrPayloadEmpty(cloud) || !isHrMeaningful(cloud)) return false;
@@ -131,7 +135,59 @@ export function shouldAutoPreferCloud(local: unknown, cloud: unknown | null | un
   const cloudRows = hrAttendanceEntryCount(cloud);
   // Entered-0 / soft-refresh: browser has no punches; cloud does.
   if (localRows === 0 && cloudRows > 0) return true;
+  // Thinner local attendance that agrees with cloud on overlapping days → Prefer cloud.
+  if (localRows > 0 && cloudRows > localRows && localAttendanceIsSubsetOfCloud(local, cloud)) {
+    return true;
+  }
   return false;
+}
+
+/**
+ * Every local real attendance day-row matches cloud for the same employee/date.
+ * Extra cloud-only rows are allowed (local is thinner / stale).
+ */
+export function localAttendanceIsSubsetOfCloud(local: unknown, cloud: unknown): boolean {
+  const localRecs = asRecord(asRecord(local)?.records);
+  const cloudRecs = asRecord(asRecord(cloud)?.records);
+  if (!localRecs || !cloudRecs) return false;
+  for (const [date, day] of Object.entries(localRecs)) {
+    if (!day || typeof day !== "object" || Array.isArray(day)) continue;
+    const cloudDay = cloudRecs[date];
+    if (!cloudDay || typeof cloudDay !== "object" || Array.isArray(cloudDay)) {
+      // Local has a day cloud lacks → not a subset (real local-only edit).
+      for (const rec of Object.values(day as Record<string, unknown>)) {
+        if (hrDayRecHasAttendance(rec)) return false;
+      }
+      continue;
+    }
+    for (const [empId, rec] of Object.entries(day as Record<string, unknown>)) {
+      if (!hrDayRecHasAttendance(rec)) continue;
+      const cloudRec = (cloudDay as Record<string, unknown>)[empId];
+      if (!hrDayRecHasAttendance(cloudRec)) return false;
+      if (attendanceRecCore(rec) !== attendanceRecCore(cloudRec)) return false;
+    }
+  }
+  return true;
+}
+
+function attendanceRecCore(rec: unknown): string {
+  if (!rec || typeof rec !== "object" || Array.isArray(rec)) return "";
+  const r = rec as Record<string, unknown>;
+  return JSON.stringify({
+    status: r.status ?? null,
+    in: r.in ?? null,
+    out: r.out ?? null,
+    bin: r.bin ?? null,
+    bout: r.bout ?? null,
+    punchInAt: r.punchInAt ?? null,
+    punchOutAt: r.punchOutAt ?? null,
+    verifiedWorkedHours: r.verifiedWorkedHours ?? null,
+    hrVerified: r.hrVerified === true,
+    entryMode: r.entryMode ?? null,
+    otMarked: r.otMarked === true,
+    extraMarked: r.extraMarked === true,
+    provisional: r.provisional === true,
+  });
 }
 
 export type HrSyncDecision =

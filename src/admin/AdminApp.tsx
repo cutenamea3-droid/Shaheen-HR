@@ -45,6 +45,7 @@ import {
   getSyncStatus,
   hasOpenHrConflict,
   hrSyncStatusLabel,
+  isHrCloudApplyQuiet,
   resolveHrConflict,
   saveNow,
   startLocalOnlyGuard,
@@ -1015,6 +1016,9 @@ function useActivityLog(who: string) {
     return useApp.subscribe((s) => {
       const p = prev;
       prev = s;
+      // Cloud Prefer / Use cloud / pull apply must not append "Updated …" logs —
+      // those store writes re-dirty live sync and reopen sticky Not Synced.
+      if (isHrCloudApplyQuiet()) return;
       for (const k of Object.keys(LOG_LABEL) as (keyof typeof s)[]) {
         if (s[k] !== p[k]) s.addLog(who, LOG_LABEL[k as string]!);
       }
