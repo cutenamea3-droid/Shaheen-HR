@@ -124,12 +124,13 @@ const perf: Record<string, Perf> = {
 };
 
 export function fixtureSharpNov25(): Data {
+  // Deep clone so tests can mutate notes/roster without polluting later cases.
   return {
-    depts,
-    employees,
-    records: { [DATE]: day },
-    perf: { [DATE]: perf },
-    settings,
+    depts: depts.map((d) => ({ ...d })),
+    employees: employees.map((e) => ({ ...e })),
+    records: { [DATE]: Object.fromEntries(Object.entries(day).map(([id, rec]) => [id, { ...rec }])) },
+    perf: { [DATE]: Object.fromEntries(Object.entries(perf).map(([id, p]) => [id, { ...p }])) },
+    settings: { ...settings },
   };
 }
 

@@ -1,6 +1,6 @@
 /**
  * Shared Admin PDF table helpers — never truncate; wrap + expand row height;
- * repeat headers on every page. Design/colors stay with each report caller.
+ * repeat headers on every page; keep employee/body rows atomic (no mid-row splits).
  *
  * Borders: never overpaint cell fills after autotable strokes the grid — that
  * breaks Rating/Issue and Remarks borders when a row expands. Prefer styles for
@@ -15,10 +15,14 @@ export const ADMIN_PDF_WRAP_STYLES: Partial<Styles> = {
   valign: "top",
 };
 
-/** Pagination defaults: repeated headers + allow tall rows to split across pages. */
+/**
+ * Pagination defaults: repeated headers + unsplittable body rows.
+ * `avoid` moves a whole row to the next page instead of orphaning cell lines
+ * (e.g. "Booking" alone under a repeated header).
+ */
 export const ADMIN_PDF_TABLE_PAGING: Pick<UserOptions, "showHead" | "rowPageBreak"> = {
   showHead: "everyPage",
-  rowPageBreak: "auto",
+  rowPageBreak: "avoid",
 };
 
 /** Extra bottom room so wrapped descenders never touch the cell border. */
@@ -77,7 +81,7 @@ export function measureWrappedText(
 
 /**
  * Merge shared wrap/paging defaults under report-specific autoTable options.
- * Callers keep theme colors; this only enforces wrap + pagination behavior.
+ * Callers keep theme colors; this only enforces wrap + atomic-row pagination.
  */
 export function withAdminPdfTableDefaults(opts: UserOptions): UserOptions {
   const merged: UserOptions = {
@@ -91,8 +95,60 @@ export function withAdminPdfTableDefaults(opts: UserOptions): UserOptions {
     },
   };
   merged.showHead = opts.showHead ?? "everyPage";
-  merged.rowPageBreak = opts.rowPageBreak ?? "auto";
+  // Prefer caller override; otherwise keep rows atomic across Admin PDFs.
+  merged.rowPageBreak = opts.rowPageBreak ?? "avoid";
   return merged;
+}
+
+export type AtomicRowPageChunk = {
+  /** Inclusive start index into the body row array. */
+  start: number;
+  /** Exclusive end index. */
+  end: number;
+};
+
+export type PaginateAtomicRowsOpts = {
+  /** Measured height of each body row (pt), same order as the table body. */
+  rowHeights: number[];
+  /** Available content height on page 1 after chrome / startY / footer margin. */
+  firstPageCapacity: number;
+  /** Available content height on continuation pages (header + footer reserved). */
+  nextPageCapacity: number;
+  /** Table head row height reserved on every page that shows the head. */
+  headHeight?: number;
+};
+
+/**
+ * Pre-paginate body rows so each page gets only whole rows that fit.
+ * Never splits a row across pages; a single row taller than a page still gets
+ * its own page (autotable may then be forced to clip/split that extreme case).
+ */
+export function paginateAtomicRows(opts: PaginateAtomicRowsOpts): AtomicRowPageChunk[] {
+  const heights = opts.rowHeights ?? [];
+  if (!heights.length) return [{ start: 0, end: 0 }];
+
+  const head = Math.max(0, opts.headHeight ?? 0);
+  const firstCap = Math.max(1, opts.firstPageCapacity - head);
+  const nextCap = Math.max(1, opts.nextPageCapacity - head);
+
+  const chunks: AtomicRowPageChunk[] = [];
+  let start = 0;
+  let used = 0;
+  let capacity = firstCap;
+
+  for (let i = 0; i < heights.length; i++) {
+    const h = Math.max(0, heights[i] ?? 0);
+    // First row on a page always goes here (even if taller than capacity).
+    if (used > 0 && used + h > capacity) {
+      chunks.push({ start, end: i });
+      start = i;
+      used = 0;
+      capacity = nextCap;
+    }
+    used += h;
+  }
+  chunks.push({ start, end: heights.length });
+  return chunks;
 }
 
 /**

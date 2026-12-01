@@ -46,7 +46,12 @@ export const DAILY_THEME = {
   white: [255, 255, 255] as [number, number, number],
 };
 
-const MARGIN = { left: 18, right: 18, top: 138, bottom: 48 };
+/** Side/footer margins. Table top differs: page 1 clears KPIs; later pages clear header only. */
+const MARGIN = { left: 18, right: 18, bottom: 48 };
+/** Continuation pages — below logo/title rule (drawn at y≈66). */
+const TABLE_TOP_CONTINUATION = 78;
+/** Page 1 — below KPI cards + section caption. */
+const TABLE_TOP_PAGE1 = 138;
 const DASH = "—";
 
 export type DailyPdfOptions = {
@@ -182,9 +187,9 @@ function drawFooter(doc: jsPDF, page: number, pages: number) {
   doc.text(`HR DEPARTMENT  •  ${page} / ${pages}`, W - MARGIN.right, H - 14, { align: "right" });
 }
 
-function drawLegend(doc: jsPDF, y: number, legend: [string, string]) {
+function drawLegend(doc: jsPDF, y: number, legend: [string, string], opts?: { compact?: boolean }) {
   doc.setTextColor(...DAILY_THEME.muted);
-  doc.setFont("helvetica", "normal").setFontSize(8.5);
+  doc.setFont("helvetica", "normal").setFontSize(opts?.compact ? 7.2 : 8.5);
   let yy = y;
   for (const line of legend) {
     if (!line) continue;
@@ -671,6 +676,16 @@ function renderTable(
   const padY = (pad.top ?? 0) + (pad.bottom ?? 0);
   const floorH = compact ? 24 : 28;
 
+  const bottomMargin = compact ? 42 : MARGIN.bottom;
+  const headHeight = compact ? 22 : 26;
+  const pageH = doc.internal.pageSize.getHeight();
+  // Keep rows below continuation-page capacity so `rowPageBreak: "avoid"` moves
+  // the whole row instead of force-splitting into an empty remnant page.
+  const maxAtomicRowHeight = Math.max(
+    floorH,
+    pageH - TABLE_TOP_CONTINUATION - bottomMargin - headHeight - 4,
+  );
+
   /** One shared min height per body row = tallest content (remarks / HR / rating). */
   const rowMinHeights = body.map((rowCells) => {
     let maxH = floorH;
@@ -720,19 +735,27 @@ function renderTable(
         maxH = Math.max(maxH, labelH + issueH + padY + (issue ? 2 : 0) + ADMIN_PDF_CELL_SAFETY_PT);
       }
     });
-    return maxH;
+    return Math.min(maxH, maxAtomicRowHeight);
   });
 
   autoTable(
     doc,
     withAdminPdfTableDefaults({
-      startY: MARGIN.top,
+      // Page 1 starts below KPIs; continuation pages use TABLE_TOP_CONTINUATION margin.
+      startY: TABLE_TOP_PAGE1,
       head,
       body,
       theme: "grid",
-      // Prefer whole-row page breaks so custom-painted remarks/rating never clip mid-cell.
+      // Move whole employee rows — never orphan "Booking" under a lone header.
       rowPageBreak: "avoid",
-      margin: { left: MARGIN.left, right: MARGIN.right, top: MARGIN.top, bottom: compact ? 42 : MARGIN.bottom },
+      showHead: "everyPage",
+      margin: {
+        left: MARGIN.left,
+        right: MARGIN.right,
+        // Smaller than page-1 startY so maxRowHeight / continuation space stay usable.
+        top: TABLE_TOP_CONTINUATION,
+        bottom: bottomMargin,
+      },
       styles: {
         font: "helvetica",
         fontSize: compact ? 8.6 : 9.2,
@@ -752,22 +775,20 @@ function renderTable(
         halign: "center",
         valign: "middle",
         cellPadding: { top: compact ? 3 : 4, bottom: compact ? 3 : 4, left: 2, right: 2 },
-        minCellHeight: compact ? 22 : 26,
+        minCellHeight: headHeight,
         lineColor: DAILY_THEME.green,
         lineWidth: 0.4,
       },
       alternateRowStyles: { fillColor: DAILY_THEME.zebra },
       columnStyles,
-      // Page 1 keeps KPI band; later pages still repeat the table header (showHead everyPage).
       didDrawPage: (hook) => {
-        const page = hook.pageNumber;
         drawHeader(doc, {
           company: chrome.company,
           title: model.title,
           dateLabel: model.dateLabel,
           logo: chrome.logo,
         });
-        if (page === 1) {
+        if (hook.pageNumber === 1) {
           drawKpis(doc, model.kpis);
           drawSectionCaption(doc, model.detailCaption);
         }
@@ -778,32 +799,77 @@ function renderTable(
         if (cell && typeof cell === "object" && cell.styles) {
           Object.assign(hook.cell.styles, cell.styles);
         }
-        // Shared row height: every column uses the tallest content height so
-        // Rating/Issue borders stay aligned with remarks when notes wrap.
         const shared = rowMinHeights[hook.row.index] ?? floorH;
         raiseMinCellHeight(hook, shared);
         applySharedRowMinHeight(hook, shared);
+        const meta = cell && typeof cell === "object" ? cell._meta : undefined;
+        // Custom-painted fields: keep a 1-line placeholder so autotable cannot
+        // splice "Booking" / HR note lines onto a later page (row height comes from minCellHeight).
+        if (
+          meta?.kind === "remarks" ||
+          meta?.kind === "hrNote" ||
+          meta?.kind === "combinedNotes" ||
+          meta?.kind === "ratingIssue" ||
+          meta?.kind === "empDept"
+        ) {
+          hook.cell.text = [" "];
+        }
       },
       willDrawCell: (hook) => {
         if (hook.section !== "body") return;
+        // Skip remainder fragments from a forced split (index -1) — no orphan paint.
+        if (hook.row.index < 0) {
+          clearCellTextAfterMeasure(hook);
+          return false;
+        }
         const cell = body[hook.row.index]?.[hook.column.index];
         const meta = cell && typeof cell === "object" ? cell._meta : undefined;
-        if (meta?.kind === "remarks" || meta?.kind === "combinedNotes" || meta?.kind === "ratingIssue") {
-          // Clear AFTER measure so default paint is suppressed but row height stays expanded.
-          // Do NOT redraw fills here/after — that overpaints grid borders when rows expand.
+        if (
+          meta?.kind === "remarks" ||
+          meta?.kind === "hrNote" ||
+          meta?.kind === "combinedNotes" ||
+          meta?.kind === "ratingIssue" ||
+          meta?.kind === "empDept"
+        ) {
+          // Clear AFTER measure so default linebreak cannot orphan dept on the next page.
           clearCellTextAfterMeasure(hook);
         }
       },
       didDrawCell: (hook) => {
         if (hook.section !== "body") return;
+        if (hook.row.index < 0) return;
         const cell = body[hook.row.index]?.[hook.column.index];
         if (!cell || typeof cell !== "object" || !cell._meta) return;
         const meta = cell._meta;
         const row = rowsRef[hook.row.index];
         if (!row) return;
-        // Use final cell dims (shared row height) for text layout — no custom fills.
         const textW = Math.max(8, hook.cell.width - padX);
         const textX = hook.cell.x + (pad.left ?? 3);
+
+        if (meta.kind === "empDept") {
+          drawEmpDept(doc, row, textX, cellTextTopY(hook, 9.5));
+          return;
+        }
+
+        if (meta.kind === "hrNote") {
+          const note = (meta.hrNote || "").trim();
+          const topY = cellTextTopY(hook, 9.1);
+          if (!note) {
+            doc.setTextColor(...DAILY_THEME.muted);
+            doc.setFont("helvetica", "normal").setFontSize(9.1);
+            doc.text(DASH, textX, topY);
+            return;
+          }
+          doc.setTextColor(...DAILY_THEME.ink);
+          doc.setFont("helvetica", "normal").setFontSize(9.1);
+          const factor = (9.1 + REMARK_LINE_GAP) / 9.1;
+          const prevFactor = typeof doc.getLineHeightFactor === "function" ? doc.getLineHeightFactor() : 1.15;
+          doc.setLineHeightFactor(factor);
+          const lines = doc.splitTextToSize(note, textW) as string[];
+          doc.text(lines, textX, topY);
+          doc.setLineHeightFactor(prevFactor);
+          return;
+        }
 
         if (meta.kind === "remarks" && meta.remarks) {
           const topY = cellTextTopY(hook, 9.0);
@@ -814,17 +880,17 @@ function renderTable(
         if (meta.kind === "combinedNotes") {
           const segs = meta.combinedRemarks ?? [];
           const hasHr = !!(meta.combinedHr && meta.combinedHr.trim());
-          const startY = cellTextTopY(hook, 8.8);
-          let bottom = startY;
+          const paintY = cellTextTopY(hook, 8.8);
+          let bottom = paintY;
           if (segs.length) {
-            bottom = drawRemarkSegs(doc, segs, textX, startY, textW, 8.8);
+            bottom = drawRemarkSegs(doc, segs, textX, paintY, textW, 8.8);
           } else if (!hasHr) {
             doc.setTextColor(...DAILY_THEME.muted);
             doc.setFont("helvetica", "normal").setFontSize(8.8);
-            doc.text(DASH, textX, startY);
+            doc.text(DASH, textX, paintY);
           }
           if (hasHr) {
-            const baseY = segs.length ? bottom + 11 : startY;
+            const baseY = segs.length ? bottom + 11 : paintY;
             doc.setFont("helvetica", "bold").setFontSize(8.8);
             doc.setTextColor(...DAILY_THEME.green);
             const prefix = "HR note: ";
@@ -843,7 +909,6 @@ function renderTable(
         }
 
         if (meta.kind === "ratingIssue") {
-          // Background comes from styles.fillColor (Good/Average/Poor) — never overpaint borders.
           const tone = meta.ratingTone ?? "none";
           doc.setFont("helvetica", "bold").setFontSize(9.2);
           doc.setTextColor(...ratingTextColor(tone));
@@ -887,17 +952,12 @@ export function buildDailyPdfDoc(
   const pages = doc.getNumberOfPages();
   doc.setPage(pages);
   const H = doc.internal.pageSize.getHeight();
-  if (finalY < H - 56) {
-    drawLegend(doc, finalY + 10, model.legend);
+  // Never create a trailing header-only page just for the legend — tuck it above the footer.
+  const footerTop = H - 30;
+  if (finalY + 22 < footerTop) {
+    drawLegend(doc, finalY + 8, model.legend);
   } else {
-    doc.addPage();
-    drawHeader(doc, {
-      company: opts.company,
-      title: model.title,
-      dateLabel: model.dateLabel,
-      logo,
-    });
-    drawLegend(doc, 80, model.legend);
+    drawLegend(doc, Math.max(finalY + 4, footerTop - 16), model.legend, { compact: true });
   }
 
   const total = doc.getNumberOfPages();
