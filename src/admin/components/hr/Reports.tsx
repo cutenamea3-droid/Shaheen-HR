@@ -6,6 +6,8 @@ import {
   monthlyAttendance, monthlyOvertime, monthlyPerformance, type Table,
 } from "@/admin/lib/reports";
 import { downloadMonthlyPdf, loadLogoDataUrl, type MonthlyPdfMode } from "@/admin/lib/monthly-pdf";
+import { downloadDailyPdf } from "@/admin/lib/daily-pdf";
+import type { DailyReportKind } from "@/admin/lib/daily-pdf-model";
 import { downloadEmployeeReportPdf } from "@/admin/lib/employee-report-pdf";
 import { useMonthClosing } from "@/admin/lib/month-closing";
 import { useHrAuditHistory } from "@/admin/lib/hr-audit-history";
@@ -27,7 +29,20 @@ import { SectionTitle, todayStr } from "./common";
 
 const asText = (v: unknown) => (v == null ? "" : typeof v === "string" ? v : String(v));
 
-function Card({ title, sub, make, name }: { title: string; sub: string; make: () => Table[]; name: string }) {
+function Card({
+  title,
+  sub,
+  make,
+  name,
+  onPdf,
+}: {
+  title: string;
+  sub: string;
+  make: () => Table[];
+  name: string;
+  /** Sharp daily PDF path — when set, replaces generic table PDF. */
+  onPdf?: () => void | Promise<void>;
+}) {
   const company = useApp((s) => s.settings.company);
   return (
     <div className="admin-emp-card flex flex-col justify-between gap-3">
@@ -36,7 +51,16 @@ function Card({ title, sub, make, name }: { title: string; sub: string; make: ()
         <p className="mt-0.5 text-sm leading-snug text-muted-foreground">{sub}</p>
       </div>
       <div className="admin-toolbar">
-        <button type="button" className="btn-primary" onClick={() => void downloadPdf(make(), company, `${name}.pdf`)}>PDF</button>
+        <button
+          type="button"
+          className="btn-primary"
+          onClick={() => {
+            if (onPdf) void onPdf();
+            else void downloadPdf(make(), company, `${name}.pdf`);
+          }}
+        >
+          PDF
+        </button>
         <button type="button" className="btn-ghost" onClick={() => downloadExcel(make(), `${name}.xls`)}>Excel</button>
         <button type="button" className="btn-ghost" onClick={() => downloadCsv(make(), `${name}.csv`)}>CSV</button>
       </div>
@@ -139,6 +163,16 @@ export function Reports() {
       kind: "pdf_workforce",
       detail: `Workforce Performance download ${workforceStatusLabel(month, report.status)} v${report.version}`,
       month,
+    });
+  };
+
+  const exportDaily = (kind: DailyReportKind) => {
+    void downloadDailyPdf(data, { company, date, kind });
+    recordAudit({
+      who,
+      kind: "pdf_daily",
+      detail: `Daily ${kind} PDF exported for ${date}`,
+      month: date.slice(0, 7),
     });
   };
 
@@ -268,11 +302,33 @@ export function Reports() {
         />
       </section>
       <section>
-        <SectionTitle title="CEO daily reports" sub="Bordered tables, violations printed in red." right={<input type="date" className="field w-auto" value={asText(date)} onChange={(e) => e.target.value && setDate(e.target.value)} />} />
+        <SectionTitle
+          title="CEO daily reports"
+          sub="Sharp forest/gold daily PDFs from the selected date (live attendance). Violations in red."
+          right={<input type="date" className="field w-auto" value={asText(date)} onChange={(e) => e.target.value && setDate(e.target.value)} />}
+        />
         <div className="grid gap-3 md:grid-cols-3">
-          <Card title="Combined daily" sub="Attendance + performance in one sheet" make={() => [dailyCombined(data, date)]} name={`daily-combined-${date}`} />
-          <Card title="Daily attendance" sub="Punches, breaks, hours, remarks, notes" make={() => [dailyAttendance(data, date)]} name={`daily-attendance-${date}`} />
-          <Card title="Daily performance" sub="Ratings, violations and notes" make={() => [dailyPerformance(data, date)]} name={`daily-performance-${date}`} />
+          <Card
+            title="Combined daily"
+            sub="Attendance + performance in one sheet"
+            make={() => [dailyCombined(data, date)]}
+            name={`daily-combined-${date}`}
+            onPdf={() => exportDaily("combined")}
+          />
+          <Card
+            title="Daily attendance"
+            sub="Punches, breaks, hours, remarks, notes"
+            make={() => [dailyAttendance(data, date)]}
+            name={`daily-attendance-${date}`}
+            onPdf={() => exportDaily("attendance")}
+          />
+          <Card
+            title="Daily performance"
+            sub="Ratings, violations and notes"
+            make={() => [dailyPerformance(data, date)]}
+            name={`daily-performance-${date}`}
+            onPdf={() => exportDaily("performance")}
+          />
         </div>
       </section>
       <section>
