@@ -817,10 +817,10 @@ function renderTable(
       },
       willDrawCell: (hook) => {
         if (hook.section !== "body") return;
-        // Skip remainder fragments from a forced split (index -1) — no orphan paint.
+        // Remainder fragments from a forced split (index -1): suppress text only.
         if (hook.row.index < 0) {
           clearCellTextAfterMeasure(hook);
-          return false;
+          return;
         }
         const cell = body[hook.row.index]?.[hook.column.index];
         const meta = cell && typeof cell === "object" ? cell._meta : undefined;
