@@ -9,6 +9,14 @@ import { downloadMonthlyPdf, loadLogoDataUrl, type MonthlyPdfMode } from "@/admi
 import { downloadDailyPdf } from "@/admin/lib/daily-pdf";
 import type { DailyReportKind } from "@/admin/lib/daily-pdf-model";
 import { downloadEmployeeReportPdf } from "@/admin/lib/employee-report-pdf";
+import { downloadMonthlySalaryExcel } from "@/admin/lib/monthly-salary-excel";
+import { buildMonthlySalaryModel } from "@/admin/lib/monthly-salary-model";
+import { useBonusStore } from "@/admin/lib/bonus-store";
+import { useEmployeeFinanceLive } from "@/admin/lib/employee-finance-live";
+import { useEmployeeFinanceMock } from "@/admin/lib/employee-finance-mock";
+import { shouldShowFinanceMockUi } from "@/admin/lib/employee-finance-mode";
+import { asPayrollPolicy, usePayrollPolicyStore } from "@/admin/lib/payroll-policy";
+import { useMonthlySalaryReviewStore } from "@/admin/lib/monthly-salary-review-store";
 import { useMonthClosing } from "@/admin/lib/month-closing";
 import { useHrAuditHistory } from "@/admin/lib/hr-audit-history";
 import {
@@ -97,6 +105,17 @@ export function Reports() {
   const setWfExclude = useWorkforcePerformance((st) => st.setExcludeIds);
   const regenerateWf = useWorkforcePerformance((st) => st.regenerate);
   const edgeCronBlocker = useWorkforcePerformance((st) => st.edgeCronBlocker);
+  const showFinanceMock = shouldShowFinanceMockUi();
+  const livePayments = useEmployeeFinanceLive((st) => st.payments);
+  const mockPayments = useEmployeeFinanceMock((st) => st.payments);
+  const liveMeta = useEmployeeFinanceLive((st) => st.meta);
+  const mockMeta = useEmployeeFinanceMock((st) => st.meta);
+  const bonusesRaw = useBonusStore((st) => st.bonuses);
+  const bonuses = Array.isArray(bonusesRaw) ? bonusesRaw : [];
+  const policy = asPayrollPolicy(usePayrollPolicyStore((st) => st.policy));
+  const payrollProfiles = useMonthlySalaryReviewStore((st) => st.payrollProfiles);
+  const salaryAdjustments = useMonthlySalaryReviewStore((st) => st.adjustments);
+  const leaveCarry = useMonthlySalaryReviewStore((st) => st.leaveCarry);
 
   const monthEmployees = useMemo(() => {
     const model = buildWorkforcePerformanceModel(data, month, {});
@@ -186,6 +205,29 @@ export function Reports() {
     });
   };
 
+  const exportMonthlySalaryExcel = () => {
+    const paymentsRaw = showFinanceMock ? mockPayments : livePayments;
+    const payments = Array.isArray(paymentsRaw) ? paymentsRaw : [];
+    const metaRaw = showFinanceMock ? mockMeta : liveMeta;
+    const meta = metaRaw && typeof metaRaw === "object" && !Array.isArray(metaRaw) ? metaRaw : {};
+    const model = buildMonthlySalaryModel(data, month, {
+      payments,
+      bonuses,
+      meta,
+      policy,
+      payrollProfiles,
+      adjustments: salaryAdjustments,
+      leaveCarry,
+    });
+    void downloadMonthlySalaryExcel(model);
+    recordAudit({
+      who,
+      kind: "excel_monthly_salary",
+      detail: `Monthly Salary Excel exported for ${month} (${model.namedRecords} records / ${model.rosterCount} roster)`,
+      month,
+    });
+  };
+
   const exportEmployee = () => {
     if (!empId) {
       setCloseMsg("Select an employee for the individual report.");
@@ -271,35 +313,61 @@ export function Reports() {
         {closeMsg && <p className="text-sm font-medium text-primary">{closeMsg}</p>}
       </section>
 
-      <section className="admin-emp-card space-y-1">
+      <section className="admin-emp-card space-y-3">
         <SectionTitle
           title="Payroll export"
-          sub="Summary CSV for the selected date range (reuses attendance calc rules — formulas unchanged). Hours only — no bank/IBAN."
+          sub="Month salary workbook matches the Shaheen template (real Excel formulas). CSV remains hours-only — no bank/IBAN."
           right={
-            <>
-              <input type="month" className="field w-auto" aria-label="Payroll month" value={asText(month)} onChange={(e) => onMonthChange(e.target.value)} />
-              <input type="date" className="field w-auto" aria-label="Payroll range from" value={asText(from)} onChange={(e) => e.target.value && setFrom(e.target.value)} />
-              <span className="text-sm text-muted-foreground" aria-hidden>
-                to
-              </span>
-              <input type="date" className="field w-auto" aria-label="Payroll range to" value={asText(to)} onChange={(e) => e.target.value && setTo(e.target.value)} />
-              <button
-                type="button"
-                className="btn-primary"
-                onClick={() =>
-                  downloadPayrollCsv(
-                    data,
-                    from,
-                    to,
-                    (from == null ? "" : typeof from === "string" ? from : String(from)).slice(0, 7),
-                  )
-                }
-              >
-                Export Payroll CSV
-              </button>
-            </>
+            <input
+              type="month"
+              className="field w-auto"
+              aria-label="Payroll month"
+              value={asText(month)}
+              onChange={(e) => onMonthChange(e.target.value)}
+            />
           }
         />
+        <div className="admin-toolbar flex-wrap">
+          <button
+            type="button"
+            className="btn-primary"
+            data-testid="admin-monthly-salary-excel"
+            onClick={exportMonthlySalaryExcel}
+          >
+            Download Monthly Salary Excel
+          </button>
+          <input
+            type="date"
+            className="field w-auto"
+            aria-label="Payroll range from"
+            value={asText(from)}
+            onChange={(e) => e.target.value && setFrom(e.target.value)}
+          />
+          <span className="text-sm text-muted-foreground" aria-hidden>
+            to
+          </span>
+          <input
+            type="date"
+            className="field w-auto"
+            aria-label="Payroll range to"
+            value={asText(to)}
+            onChange={(e) => e.target.value && setTo(e.target.value)}
+          />
+          <button
+            type="button"
+            className="btn-ghost"
+            onClick={() =>
+              downloadPayrollCsv(
+                data,
+                from,
+                to,
+                (from == null ? "" : typeof from === "string" ? from : String(from)).slice(0, 7),
+              )
+            }
+          >
+            Export Payroll CSV
+          </button>
+        </div>
       </section>
       <section>
         <SectionTitle

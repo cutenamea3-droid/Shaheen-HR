@@ -11,6 +11,7 @@ const KINDS: { id: "all" | HrAuditKind; label: string }[] = [
   { id: "pdf_management", label: "Mgmt PDF" },
   { id: "pdf_audit", label: "Audit PDF" },
   { id: "pdf_employee", label: "Employee PDF" },
+  { id: "excel_monthly_salary", label: "Salary Excel" },
   { id: "perf_followup_add", label: "Follow-up" },
   { id: "reminder_add", label: "Reminder" },
 ];
