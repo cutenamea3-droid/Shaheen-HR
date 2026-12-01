@@ -293,7 +293,8 @@ function writeDataRow(ws: ExcelJS.Worksheet, row: MonthlySalaryRow, excelRow: nu
   ws.getCell(r, 3).value = row.department;
 
   styleInput(ws.getCell(r, 4), "right", MONEY_FMT);
-  ws.getCell(r, 4).value = row.basicSalaryPkr;
+  // Missing salary ≠ zero: leave blank so sheet formulas stay empty (IF D="").
+  ws.getCell(r, 4).value = row.basicSalaryMissing ? null : row.basicSalaryPkr;
 
   styleInput(ws.getCell(r, 5), "center", DAY_FMT);
   ws.getCell(r, 5).value = row.workedDays;
@@ -541,10 +542,13 @@ export async function buildMonthlySalaryWorkbook(
         name: "",
         department: "",
         basicSalaryPkr: 0,
+        basicSalaryMissing: true,
+        basicSalarySource: "missing",
         workedDays: 0,
         paidLeaveDays: 0,
         unpaidAbsentDays: 0,
         halfDays: 0,
+        paidHalfDays: 0,
         extraDays: 0,
         otHours: 0,
         advanceDeductionPkr: 0,
@@ -552,7 +556,14 @@ export async function buildMonthlySalaryWorkbook(
         bonusStatus: "Pending",
         probation: "No",
         notes: "No named attendance records for this month.",
+        adjustmentReason: "",
         additionalDayClass: "none",
+        payableDays: 0,
+        dailyRatePkr: 0,
+        extraDayPayPkr: 0,
+        otPayPkr: 0,
+        salaryWithoutBonusPkr: 0,
+        salaryWithBonusPkr: 0,
         hasAdjustment: false,
       },
       first,

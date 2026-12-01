@@ -42,12 +42,23 @@ type State = MonthlySalaryFinanceSlice & {
     who: string,
     reason: string,
   ) => void;
+  /** Clear all field overrides for one employee/month (Reset to Calculated). */
+  clearEmployeeAdjustments: (
+    month: string,
+    employeeId: string,
+    who: string,
+    reason: string,
+  ) => { ok: boolean; error?: string };
   computeLeaveCarry: (
     month: string,
     employees: Employee[],
     records: Record<string, Record<string, DayRec>>,
   ) => LeaveCarryRow[];
   saveLeaveCarry: (rows: LeaveCarryRow[]) => void;
+  /** HR leave balance override for one entitlement month (no fabrication when missing history). */
+  upsertLeaveCarryRow: (
+    row: Omit<LeaveCarryRow, "updatedAt"> & { updatedAt?: number },
+  ) => { ok: boolean; error?: string };
   saveSnapshot: (snap: Omit<SalarySnapshot, "createdAt"> & { createdAt?: number }) => {
     ok: boolean;
     error?: string;
@@ -88,10 +99,12 @@ function healAdjustment(raw: unknown): SalaryAdjustment | null {
   return {
     employeeId,
     month,
+    basicSalaryPkr: r.basicSalaryPkr ?? null,
     workedDays: r.workedDays ?? null,
     paidLeaveDays: r.paidLeaveDays ?? null,
     unpaidAbsentDays: r.unpaidAbsentDays ?? null,
     halfDays: r.halfDays ?? null,
+    paidHalfDays: r.paidHalfDays ?? null,
     extraDays: r.extraDays ?? null,
     otHours: r.otHours ?? null,
     advanceDeductionPkr: r.advanceDeductionPkr ?? null,
@@ -99,6 +112,7 @@ function healAdjustment(raw: unknown): SalaryAdjustment | null {
     bonusStatus: (r.bonusStatus as BonusStatus | null | undefined) ?? null,
     probation: (r.probation as ProbationFlag | null | undefined) ?? null,
     notes: r.notes ?? null,
+    adjustmentReason: r.adjustmentReason ?? null,
     additionalDayClass: r.additionalDayClass ?? null,
     updatedAt:
       typeof r.updatedAt === "number" && Number.isFinite(r.updatedAt) ? r.updatedAt : Date.now(),
@@ -140,16 +154,19 @@ export function healMonthlySalaryFinanceSlice(raw: unknown): MonthlySalaryFinanc
     const employeeId = asText(r.employeeId);
     const month = asText(r.month).slice(0, 7);
     if (!employeeId || !/^\d{4}-\d{2}$/.test(month)) continue;
-    leaveCarry[asText(k) || salaryAdjKey(month, employeeId)] = {
+    const leaveRow: LeaveCarryRow = {
       employeeId,
       month,
       opening: Number(r.opening) || 0,
       accrued: Number(r.accrued) || 0,
       usedPaid: Number(r.usedPaid) || 0,
       closing: Number(r.closing) || 0,
+      hrAdjusted: !!r.hrAdjusted,
       updatedAt:
         typeof r.updatedAt === "number" && Number.isFinite(r.updatedAt) ? r.updatedAt : Date.now(),
     };
+    if (r.note != null && asText(r.note) !== "") leaveRow.note = asText(r.note);
+    leaveCarry[asText(k) || salaryAdjKey(month, employeeId)] = leaveRow;
   }
   const snapshots: Record<string, SalarySnapshot> = {};
   const srcS =
@@ -212,7 +229,16 @@ export const useMonthlySalaryReviewStore = create<State>()(
         const id = asText(employeeId);
         if (!id) return { ok: false, error: "Employee required" };
         const prev = get().payrollProfiles[id];
-        const basicRaw = patch.basicSalaryPkr ?? prev?.basicSalaryPkr ?? 0;
+        // Never overwrite a real salary with 0 when the caller omits basic.
+        // Explicit 0 is allowed only when patch.basicSalaryPkr is provided.
+        let basicRaw: number;
+        if (patch.basicSalaryPkr !== undefined) {
+          basicRaw = patch.basicSalaryPkr;
+        } else if (prev && Number.isFinite(prev.basicSalaryPkr)) {
+          basicRaw = prev.basicSalaryPkr;
+        } else {
+          return { ok: false, error: "Basic salary required (missing ≠ zero)" };
+        }
         if (!Number.isFinite(basicRaw) || basicRaw < 0 || Math.round(basicRaw) !== basicRaw) {
           return { ok: false, error: "Basic salary must be whole non-negative PKR" };
         }
@@ -244,6 +270,8 @@ export const useMonthlySalaryReviewStore = create<State>()(
         const next: SalaryAdjustment = {
           employeeId: id,
           month: m,
+          basicSalaryPkr:
+            patch.basicSalaryPkr !== undefined ? patch.basicSalaryPkr : prev?.basicSalaryPkr ?? null,
           workedDays: patch.workedDays !== undefined ? patch.workedDays : prev?.workedDays ?? null,
           paidLeaveDays:
             patch.paidLeaveDays !== undefined ? patch.paidLeaveDays : prev?.paidLeaveDays ?? null,
@@ -252,6 +280,8 @@ export const useMonthlySalaryReviewStore = create<State>()(
               ? patch.unpaidAbsentDays
               : prev?.unpaidAbsentDays ?? null,
           halfDays: patch.halfDays !== undefined ? patch.halfDays : prev?.halfDays ?? null,
+          paidHalfDays:
+            patch.paidHalfDays !== undefined ? patch.paidHalfDays : prev?.paidHalfDays ?? null,
           extraDays: patch.extraDays !== undefined ? patch.extraDays : prev?.extraDays ?? null,
           otHours: patch.otHours !== undefined ? patch.otHours : prev?.otHours ?? null,
           advanceDeductionPkr:
@@ -263,6 +293,10 @@ export const useMonthlySalaryReviewStore = create<State>()(
             patch.bonusStatus !== undefined ? patch.bonusStatus : prev?.bonusStatus ?? null,
           probation: patch.probation !== undefined ? patch.probation : prev?.probation ?? null,
           notes: patch.notes !== undefined ? patch.notes : prev?.notes ?? null,
+          adjustmentReason:
+            patch.adjustmentReason !== undefined
+              ? patch.adjustmentReason
+              : prev?.adjustmentReason ?? null,
           additionalDayClass:
             patch.additionalDayClass !== undefined
               ? patch.additionalDayClass
@@ -275,10 +309,12 @@ export const useMonthlySalaryReviewStore = create<State>()(
           ...(Array.isArray(get().adjustmentEvents) ? get().adjustmentEvents : []),
         ];
         const fields = [
+          "basicSalaryPkr",
           "workedDays",
           "paidLeaveDays",
           "unpaidAbsentDays",
           "halfDays",
+          "paidHalfDays",
           "extraDays",
           "otHours",
           "advanceDeductionPkr",
@@ -286,6 +322,7 @@ export const useMonthlySalaryReviewStore = create<State>()(
           "bonusStatus",
           "probation",
           "notes",
+          "adjustmentReason",
           "additionalDayClass",
         ] as const;
         for (const field of fields) {
@@ -314,6 +351,33 @@ export const useMonthlySalaryReviewStore = create<State>()(
 
       clearAdjustmentField: (month, employeeId, field, who, reason) => {
         get().setAdjustment(month, employeeId, { [field]: null } as Partial<SalaryAdjustment>, who, reason);
+      },
+
+      clearEmployeeAdjustments: (month, employeeId, who, reason) => {
+        const m = asText(month).slice(0, 7);
+        const id = asText(employeeId);
+        if (!/^\d{4}-\d{2}$/.test(m) || !id) return { ok: false, error: "Month and employee required" };
+        const key = salaryAdjKey(m, id);
+        const prev = get().adjustments[key];
+        if (!prev) return { ok: true };
+        const events: SalaryAdjustmentEvent[] = [
+          {
+            id: uid(),
+            at: Date.now(),
+            who: asText(who) || "HR",
+            month: m,
+            employeeId: id,
+            field: "*",
+            from: "overrides",
+            to: "cleared",
+            reason: asText(reason).trim() || "Reset to calculated",
+          },
+          ...(Array.isArray(get().adjustmentEvents) ? get().adjustmentEvents : []),
+        ];
+        const nextAdj = { ...get().adjustments };
+        delete nextAdj[key];
+        set({ adjustments: nextAdj, adjustmentEvents: events.slice(0, 500) });
+        return { ok: true };
       },
 
       computeLeaveCarry: (month, employees, records) => {
@@ -362,6 +426,39 @@ export const useMonthlySalaryReviewStore = create<State>()(
           next[salaryAdjKey(r.month, r.employeeId)] = r;
         }
         set({ leaveCarry: next });
+      },
+
+      upsertLeaveCarryRow: (row) => {
+        const employeeId = asText(row.employeeId);
+        const month = asText(row.month).slice(0, 7);
+        if (!employeeId || !/^\d{4}-\d{2}$/.test(month)) {
+          return { ok: false, error: "Employee and entitlement month required" };
+        }
+        const opening = Number(row.opening);
+        const accrued = Number(row.accrued);
+        const usedPaid = Number(row.usedPaid);
+        if (![opening, accrued, usedPaid].every((n) => Number.isFinite(n))) {
+          return { ok: false, error: "Leave figures must be numbers" };
+        }
+        const closing =
+          row.closing != null && Number.isFinite(Number(row.closing))
+            ? Number(row.closing)
+            : opening + accrued - usedPaid;
+        const next: LeaveCarryRow = {
+          employeeId,
+          month,
+          opening,
+          accrued,
+          usedPaid,
+          closing,
+          hrAdjusted: true,
+          updatedAt: row.updatedAt ?? Date.now(),
+        };
+        if (row.note != null && asText(row.note) !== "") next.note = asText(row.note);
+        set((s) => ({
+          leaveCarry: { ...s.leaveCarry, [salaryAdjKey(month, employeeId)]: next },
+        }));
+        return { ok: true };
       },
 
       saveSnapshot: (snap) => {

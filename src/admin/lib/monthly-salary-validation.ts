@@ -41,6 +41,15 @@ export function validateMonthlySalaryRows(
         severity: "error",
       });
     }
+    if (r.basicSalaryMissing) {
+      out.push({
+        employeeId: r.employeeId,
+        name,
+        code: "missing_basic",
+        message: "Basic salary missing (not zero) — set Salary Pay due, payroll profile, or adjust",
+        severity: "warn",
+      });
+    }
     const accounted = r.workedDays + r.paidLeaveDays + r.unpaidAbsentDays;
     if (accounted - r.halfDays / 2 > rateDays + 0.51) {
       out.push({

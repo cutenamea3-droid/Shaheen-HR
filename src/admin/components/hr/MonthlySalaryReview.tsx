@@ -2,24 +2,138 @@
  * Monthly Salary Review — live attendance draft, HR adjustments + audit,
  * leave carry-forward, validation, snapshot, Excel download (template + Unpaid/Absent).
  */
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useApp } from "@/admin/lib/store";
-import { buildMonthlySalaryModel } from "@/admin/lib/monthly-salary-model";
+import {
+  BONUS_STATUS_OPTIONS,
+  PROBATION_OPTIONS,
+  buildMonthlySalaryModel,
+  type AdditionalDayClass,
+  type BonusStatus,
+  type MonthlySalaryRow,
+  type ProbationFlag,
+} from "@/admin/lib/monthly-salary-model";
 import { downloadMonthlySalaryExcel } from "@/admin/lib/monthly-salary-excel";
 import {
   salaryValidationBlocksExport,
   validateMonthlySalaryRows,
 } from "@/admin/lib/monthly-salary-validation";
 import { useMonthlySalaryReviewStore } from "@/admin/lib/monthly-salary-review-store";
+import { salaryAdjKey } from "@/admin/lib/monthly-salary-types";
 import { useBonusStore } from "@/admin/lib/bonus-store";
 import { useEmployeeFinanceLive } from "@/admin/lib/employee-finance-live";
 import { useEmployeeFinanceMock } from "@/admin/lib/employee-finance-mock";
 import { shouldShowFinanceMockUi } from "@/admin/lib/employee-finance-mode";
 import { asPayrollPolicy, usePayrollPolicyStore } from "@/admin/lib/payroll-policy";
 import { useHrAuditHistory } from "@/admin/lib/hr-audit-history";
+import { computeSalaryTotals } from "@/admin/lib/monthly-salary-resolve";
 import { SectionTitle, todayStr } from "./common";
 
 const asText = (v: unknown) => (v == null ? "" : typeof v === "string" ? v : String(v));
+
+const ADDL_CLASS_OPTIONS: AdditionalDayClass[] = [
+  "ordinary",
+  "sunday",
+  "holiday_extra",
+  "mixed",
+  "none",
+];
+
+type AdjustDraft = {
+  basicSalaryPkr: string;
+  workedDays: string;
+  paidLeaveDays: string;
+  unpaidAbsentDays: string;
+  paidHalfDays: string;
+  unpaidHalfDays: string;
+  extraDays: string;
+  additionalDayClass: AdditionalDayClass;
+  otHours: string;
+  advanceDeductionPkr: string;
+  bonusPkr: string;
+  bonusStatus: BonusStatus;
+  probation: ProbationFlag;
+  payrollCode: string;
+  notes: string;
+  adjustmentReason: string;
+  leaveOpening: string;
+  leaveAccrued: string;
+  leaveUsed: string;
+  leaveEntitlementMonth: string;
+};
+
+function draftFromRow(row: MonthlySalaryRow, salaryMonth: string): AdjustDraft {
+  return {
+    basicSalaryPkr: row.basicSalaryMissing ? "" : String(row.basicSalaryPkr),
+    workedDays: String(row.workedDays),
+    paidLeaveDays: String(row.paidLeaveDays),
+    unpaidAbsentDays: String(row.unpaidAbsentDays),
+    paidHalfDays: String(row.paidHalfDays),
+    unpaidHalfDays: String(row.halfDays),
+    extraDays: String(row.extraDays),
+    additionalDayClass: row.additionalDayClass,
+    otHours: String(row.otHours),
+    advanceDeductionPkr: String(row.advanceDeductionPkr),
+    bonusPkr: String(row.bonusPkr),
+    bonusStatus: row.bonusStatus,
+    probation: row.probation,
+    payrollCode: row.displayId,
+    notes: row.notes,
+    adjustmentReason: row.adjustmentReason || "",
+    leaveOpening: row.leaveOpening != null ? String(row.leaveOpening) : "",
+    leaveAccrued: row.leaveAccrued != null ? String(row.leaveAccrued) : "",
+    leaveUsed: row.leaveUsed != null ? String(row.leaveUsed) : "",
+    leaveEntitlementMonth: salaryMonth,
+  };
+}
+
+function parseNonNeg(raw: string): number | null {
+  const t = raw.trim();
+  if (t === "") return null;
+  const n = Number(t);
+  if (!Number.isFinite(n) || n < 0) return NaN;
+  return n;
+}
+
+function formatPkr(n: number | null | undefined) {
+  if (n == null || !Number.isFinite(n)) return "—";
+  return Math.round(n).toLocaleString();
+}
+
+function sourceLabel(row: MonthlySalaryRow) {
+  switch (row.basicSalarySource) {
+    case "payment":
+      return "Salary Pay";
+    case "profile":
+      return "Payroll profile";
+    case "prior_payment":
+      return `Prior Salary Pay (${row.basicSalarySourceMonth || "?"})`;
+    case "adjustment":
+      return "HR adjustment";
+    default:
+      return "Missing";
+  }
+}
+
+function Field({
+  label,
+  calculated,
+  children,
+}: {
+  label: string;
+  calculated?: string;
+  children: ReactNode;
+}) {
+  return (
+    <label className="block space-y-1 text-sm">
+      <span className="font-semibold text-foreground">{label}</span>
+      {calculated != null && (
+        <span className="block text-xs text-muted-foreground">Calculated: {calculated}</span>
+      )}
+      {children}
+    </label>
+  );
+}
 
 export function MonthlySalaryReview() {
   const s = useApp();
@@ -44,9 +158,11 @@ export function MonthlySalaryReview() {
   const snapshots = useMonthlySalaryReviewStore((st) => st.snapshots);
   const events = useMonthlySalaryReviewStore((st) => st.adjustmentEvents);
   const setAdjustment = useMonthlySalaryReviewStore((st) => st.setAdjustment);
+  const clearEmployeeAdjustments = useMonthlySalaryReviewStore((st) => st.clearEmployeeAdjustments);
   const upsertProfile = useMonthlySalaryReviewStore((st) => st.upsertProfile);
   const computeLeaveCarry = useMonthlySalaryReviewStore((st) => st.computeLeaveCarry);
   const saveLeaveCarry = useMonthlySalaryReviewStore((st) => st.saveLeaveCarry);
+  const upsertLeaveCarryRow = useMonthlySalaryReviewStore((st) => st.upsertLeaveCarryRow);
   const saveSnapshot = useMonthlySalaryReviewStore((st) => st.saveSnapshot);
   const approveSnapshot = useMonthlySalaryReviewStore((st) => st.approveSnapshot);
   const recordAudit = useHrAuditHistory((st) => st.record);
@@ -54,10 +170,7 @@ export function MonthlySalaryReview() {
   const [month, setMonth] = useState(todayStr().slice(0, 7));
   const [msg, setMsg] = useState("");
   const [editId, setEditId] = useState<string | null>(null);
-  const [otDraft, setOtDraft] = useState("");
-  const [basicDraft, setBasicDraft] = useState("");
-  const [codeDraft, setCodeDraft] = useState("");
-  const [reason, setReason] = useState("HR salary review");
+  const [draft, setDraft] = useState<AdjustDraft | null>(null);
 
   const model = useMemo(() => {
     const paymentsRaw = showFinanceMock ? mockPayments : livePayments;
@@ -92,11 +205,91 @@ export function MonthlySalaryReview() {
     () => validateMonthlySalaryRows(model.rows, model.rateDays),
     [model.rows, model.rateDays],
   );
+  const issueByEmp = useMemo(() => {
+    const map = new Map<string, typeof issues>();
+    for (const i of issues) {
+      const list = map.get(i.employeeId) ?? [];
+      list.push(i);
+      map.set(i.employeeId, list);
+    }
+    return map;
+  }, [issues]);
   const snap = snapshots[month];
   const monthEvents = useMemo(
     () => (Array.isArray(events) ? events : []).filter((e) => e.month === month).slice(0, 12),
     [events, month],
   );
+
+  const editingRow = useMemo(
+    () => (editId ? model.rows.find((r) => r.employeeId === editId) ?? null : null),
+    [editId, model.rows],
+  );
+
+  useEffect(() => {
+    if (!editId) {
+      setDraft(null);
+      return;
+    }
+    const row = model.rows.find((r) => r.employeeId === editId);
+    if (!row) {
+      setEditId(null);
+      setDraft(null);
+      return;
+    }
+    setDraft((prev) => {
+      if (prev && prev.leaveEntitlementMonth !== month && prev.leaveEntitlementMonth) {
+        // Keep entitlement month selection when salary month changes only if user picked it.
+      }
+      // Refresh calculated leave fields for the selected entitlement month when opening.
+      return draftFromRow(row, month);
+    });
+    // Intentionally only when opening a different employee or month changes while open.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [editId, month]);
+
+  const livePreview = useMemo(() => {
+    if (!draft || !editingRow) return null;
+    const basicRaw = draft.basicSalaryPkr.trim();
+    const basic =
+      basicRaw === ""
+        ? editingRow.basicSalaryMissing
+          ? 0
+          : editingRow.basicSalaryPkr
+        : Number(basicRaw);
+    const worked = Number(draft.workedDays);
+    const paidLeave = Number(draft.paidLeaveDays);
+    const half = Number(draft.unpaidHalfDays);
+    const extra = Number(draft.extraDays);
+    const ot = Number(draft.otHours);
+    const advance = Number(draft.advanceDeductionPkr);
+    const bonus = Number(draft.bonusPkr);
+    if (![basic, worked, paidLeave, half, extra, ot, advance, bonus].every(Number.isFinite)) {
+      return null;
+    }
+    return computeSalaryTotals({
+      basicSalaryPkr: basic,
+      rateDays: model.rateDays,
+      workedDays: worked,
+      paidLeaveDays: paidLeave,
+      halfDays: half,
+      extraDays: extra,
+      otHours: ot,
+      extraDayRatePkr: model.extraDayRatePkr,
+      normalShiftHours: model.normalShiftHours,
+      advanceDeductionPkr: advance,
+      bonusPkr: bonus,
+      bonusStatus: draft.bonusStatus,
+    });
+  }, [draft, editingRow, model.rateDays, model.extraDayRatePkr, model.normalShiftHours]);
+
+  const leavePreviewClosing = useMemo(() => {
+    if (!draft) return null;
+    const o = parseNonNeg(draft.leaveOpening);
+    const a = parseNonNeg(draft.leaveAccrued);
+    const u = parseNonNeg(draft.leaveUsed);
+    if (o == null || a == null || u == null || [o, a, u].some((n) => Number.isNaN(n))) return null;
+    return o + a - u;
+  }, [draft]);
 
   const onRefreshLeave = () => {
     const rows = computeLeaveCarry(month, employees, records);
@@ -131,7 +324,7 @@ export function MonthlySalaryReview() {
       approvedAt: null,
       approvedBy: null,
       rowsJson: JSON.stringify(model.rows),
-      note: reason,
+      note: draft?.adjustmentReason || "Monthly salary review",
     });
     if (!r.ok) {
       setMsg(r.error || "Snapshot failed");
@@ -149,33 +342,191 @@ export function MonthlySalaryReview() {
     }
   };
 
-  const saveOt = (employeeId: string) => {
-    const n = Number(otDraft);
-    if (!Number.isFinite(n) || n < 0) {
-      setMsg("OT hours must be a non-negative number");
-      return;
-    }
-    setAdjustment(month, employeeId, { otHours: n }, "HR", reason);
-    setEditId(null);
-    setMsg(`OT hours updated for employee (audit logged).`);
+  const openAdjust = (row: MonthlySalaryRow) => {
+    setEditId(row.employeeId);
+    setDraft(draftFromRow(row, month));
+    setMsg("");
   };
 
-  const saveProfile = (employeeId: string) => {
-    const basic = Math.round(Number(basicDraft) || 0);
-    const r = upsertProfile(employeeId, {
-      basicSalaryPkr: basic,
-      payrollCode: codeDraft.trim(),
+  const onCancelAdjust = () => {
+    setEditId(null);
+    setDraft(null);
+  };
+
+  const onResetCalculated = () => {
+    if (!editId) return;
+    clearEmployeeAdjustments(month, editId, "HR", "Reset to calculated values");
+    const paymentsRaw = showFinanceMock ? mockPayments : livePayments;
+    const payments = Array.isArray(paymentsRaw) ? paymentsRaw : [];
+    const metaRaw = showFinanceMock ? mockMeta : liveMeta;
+    const meta = metaRaw && typeof metaRaw === "object" && !Array.isArray(metaRaw) ? metaRaw : {};
+    const fresh = buildMonthlySalaryModel(data, month, {
+      payments,
+      bonuses,
+      meta,
+      policy,
+      payrollProfiles: useMonthlySalaryReviewStore.getState().payrollProfiles,
+      adjustments: useMonthlySalaryReviewStore.getState().adjustments,
+      leaveCarry: useMonthlySalaryReviewStore.getState().leaveCarry,
     });
-    if (!r.ok) {
-      setMsg(r.error || "Profile save failed");
+    const row = fresh.rows.find((r) => r.employeeId === editId);
+    if (row) setDraft(draftFromRow(row, draft?.leaveEntitlementMonth || month));
+    setMsg("Reset to calculated values (overrides cleared).");
+  };
+
+  const onSaveAdjustments = () => {
+    if (!editId || !draft || !editingRow) return;
+    const reason = draft.adjustmentReason.trim() || "HR salary review";
+
+    const basicParsed = parseNonNeg(draft.basicSalaryPkr);
+    if (basicParsed !== null && Number.isNaN(basicParsed)) {
+      setMsg("Basic salary must be a non-negative whole PKR amount (or blank if missing).");
       return;
     }
+    if (basicParsed != null && Math.round(basicParsed) !== basicParsed) {
+      setMsg("Basic salary must be whole PKR.");
+      return;
+    }
+
+    const nums = {
+      workedDays: parseNonNeg(draft.workedDays),
+      paidLeaveDays: parseNonNeg(draft.paidLeaveDays),
+      unpaidAbsentDays: parseNonNeg(draft.unpaidAbsentDays),
+      paidHalfDays: parseNonNeg(draft.paidHalfDays),
+      unpaidHalfDays: parseNonNeg(draft.unpaidHalfDays),
+      extraDays: parseNonNeg(draft.extraDays),
+      otHours: parseNonNeg(draft.otHours),
+      advanceDeductionPkr: parseNonNeg(draft.advanceDeductionPkr),
+      bonusPkr: parseNonNeg(draft.bonusPkr),
+    };
+    for (const [k, v] of Object.entries(nums)) {
+      if (v != null && Number.isNaN(v)) {
+        setMsg(`${k} must be a non-negative number`);
+        return;
+      }
+    }
+
+    const patch = {
+      basicSalaryPkr: basicParsed,
+      workedDays: nums.workedDays,
+      paidLeaveDays: nums.paidLeaveDays,
+      unpaidAbsentDays: nums.unpaidAbsentDays,
+      paidHalfDays: nums.paidHalfDays,
+      halfDays: nums.unpaidHalfDays,
+      extraDays: nums.extraDays,
+      otHours: nums.otHours,
+      advanceDeductionPkr: nums.advanceDeductionPkr,
+      bonusPkr: nums.bonusPkr,
+      bonusStatus: draft.bonusStatus,
+      probation: draft.probation,
+      notes: draft.notes,
+      adjustmentReason: reason,
+      additionalDayClass:
+        draft.additionalDayClass === "none" ? null : draft.additionalDayClass,
+    };
+
+    const adj = setAdjustment(month, editId, patch, "HR", reason);
+    if (!adj.ok) {
+      setMsg(adj.error || "Adjustment save failed");
+      return;
+    }
+
+    // Persist EDI code on profile without wiping real basic with blank→0.
+    const code = draft.payrollCode.trim();
+    if (code && code !== editingRow.displayId) {
+      const profilePatch: { payrollCode: string; basicSalaryPkr?: number } = { payrollCode: code };
+      if (basicParsed != null && basicParsed > 0) profilePatch.basicSalaryPkr = basicParsed;
+      else if (!editingRow.basicSalaryMissing && editingRow.basicSalaryPkr > 0) {
+        profilePatch.basicSalaryPkr = editingRow.basicSalaryPkr;
+      }
+      if (profilePatch.basicSalaryPkr != null || profiles[editId]) {
+        const pr = upsertProfile(editId, profilePatch);
+        if (!pr.ok) {
+          setMsg(pr.error || "Profile code save failed");
+          return;
+        }
+      }
+    } else if (basicParsed != null && basicParsed > 0 && editingRow.basicSalarySource === "missing") {
+      const pr = upsertProfile(editId, {
+        basicSalaryPkr: basicParsed,
+        payrollCode: code || editingRow.displayId,
+      });
+      if (!pr.ok) {
+        setMsg(pr.error || "Profile save failed");
+        return;
+      }
+    }
+
+    const leaveMonth = draft.leaveEntitlementMonth.slice(0, 7);
+    const lo = parseNonNeg(draft.leaveOpening);
+    const la = parseNonNeg(draft.leaveAccrued);
+    const lu = parseNonNeg(draft.leaveUsed);
+    const hasLeaveEdit =
+      draft.leaveOpening.trim() !== "" ||
+      draft.leaveAccrued.trim() !== "" ||
+      draft.leaveUsed.trim() !== "";
+    if (hasLeaveEdit) {
+      if ([lo, la, lu].some((n) => n == null || Number.isNaN(n))) {
+        setMsg("Leave opening / accrued / used must be numbers when adjusting leave.");
+        return;
+      }
+      const existing = leaveCarry[salaryAdjKey(leaveMonth, editId)];
+      if (!existing && leaveMonth !== month) {
+        setMsg(
+          `No leave snapshot for ${leaveMonth}. Refresh leave for that month first — do not fabricate history.`,
+        );
+        return;
+      }
+      const lr = upsertLeaveCarryRow({
+        employeeId: editId,
+        month: leaveMonth,
+        opening: lo!,
+        accrued: la!,
+        usedPaid: lu!,
+        closing: lo! + la! - lu!,
+        note: reason,
+        hrAdjusted: true,
+      });
+      if (!lr.ok) {
+        setMsg(lr.error || "Leave save failed");
+        return;
+      }
+    }
+
     setEditId(null);
-    setMsg("Payroll profile saved.");
+    setDraft(null);
+    setMsg(`Adjustments saved for ${editingRow.name} (audit logged).`);
+  };
+
+  const loadLeaveForEntitlementMonth = (entitlementMonth: string) => {
+    if (!editId || !draft) return;
+    const key = salaryAdjKey(entitlementMonth, editId);
+    const carry = leaveCarry[key];
+    if (!carry) {
+      setDraft({
+        ...draft,
+        leaveEntitlementMonth: entitlementMonth,
+        leaveOpening: "",
+        leaveAccrued: "",
+        leaveUsed: "",
+      });
+      setMsg(
+        `No leave carry snapshot for ${entitlementMonth}. Use Refresh leave carry-forward on that month — history is not fabricated.`,
+      );
+      return;
+    }
+    setDraft({
+      ...draft,
+      leaveEntitlementMonth: entitlementMonth,
+      leaveOpening: String(carry.opening),
+      leaveAccrued: String(carry.accrued),
+      leaveUsed: String(carry.usedPaid),
+    });
+    setMsg("");
   };
 
   return (
-    <div className="space-y-6" data-testid="monthly-salary-review">
+    <div className="relative space-y-6" data-testid="monthly-salary-review">
       <section className="admin-emp-card space-y-3">
         <SectionTitle
           title="Monthly Salary Review"
@@ -231,108 +582,95 @@ export function MonthlySalaryReview() {
 
       <section className="admin-emp-card space-y-2 overflow-x-auto">
         <h3 className="font-bold tracking-tight">Review grid</h3>
-        <table className="w-full min-w-[960px] text-left text-sm">
+        <table className="w-full min-w-[1100px] border-collapse text-left text-sm">
           <thead>
-            <tr className="border-b text-xs text-muted-foreground">
-              <th className="p-2">Code</th>
-              <th className="p-2">Name</th>
-              <th className="p-2">Basic</th>
-              <th className="p-2">Worked</th>
-              <th className="p-2">Paid Lv</th>
-              <th className="p-2">Unpaid/Abs</th>
-              <th className="p-2">Half</th>
-              <th className="p-2">Extra</th>
-              <th className="p-2">OT h</th>
-              <th className="p-2">Addl class</th>
-              <th className="p-2">Leave open→close</th>
-              <th className="p-2">Actions</th>
+            <tr className="border-b-2 border-border bg-muted/40 text-xs uppercase tracking-wide text-muted-foreground">
+              <th className="border border-border/60 px-2 py-1.5">Employee ID</th>
+              <th className="border border-border/60 px-2 py-1.5">Employee Name</th>
+              <th className="border border-border/60 px-2 py-1.5">Basic Salary (PKR)</th>
+              <th className="border border-border/60 px-2 py-1.5">Worked Days</th>
+              <th className="border border-border/60 px-2 py-1.5">Paid Leave</th>
+              <th className="border border-border/60 px-2 py-1.5">Unpaid / Absent</th>
+              <th className="border border-border/60 px-2 py-1.5">Half Days</th>
+              <th className="border border-border/60 px-2 py-1.5">Extra Days</th>
+              <th className="border border-border/60 px-2 py-1.5">OT Hours</th>
+              <th className="border border-border/60 px-2 py-1.5">Salary w/o Bonus</th>
+              <th className="border border-border/60 px-2 py-1.5">Salary w/ Bonus</th>
+              <th className="border border-border/60 px-2 py-1.5">Leave Open→Used→Remain</th>
+              <th className="border border-border/60 px-2 py-1.5">Actions</th>
             </tr>
           </thead>
           <tbody>
-            {model.rows.map((r) => (
-              <tr key={r.employeeId} className="border-b border-border/50 align-top">
-                <td className="p-2 font-mono text-xs">{r.displayId}</td>
-                <td className="p-2 font-semibold">
-                  {r.name}
-                  {r.hasAdjustment ? (
-                    <span className="ml-1 text-xs font-normal text-primary">adj</span>
-                  ) : null}
-                </td>
-                <td className="p-2">{r.basicSalaryPkr.toLocaleString()}</td>
-                <td className="p-2">{r.workedDays}</td>
-                <td className="p-2">{r.paidLeaveDays}</td>
-                <td className="p-2">{r.unpaidAbsentDays}</td>
-                <td className="p-2">{r.halfDays}</td>
-                <td className="p-2">{r.extraDays}</td>
-                <td className="p-2">{r.otHours}</td>
-                <td className="p-2 text-xs">{r.additionalDayClass}</td>
-                <td className="p-2 text-xs">
-                  {r.leaveOpening != null ? `${r.leaveOpening}→${r.leaveClosing}` : "—"}
-                </td>
-                <td className="p-2">
-                  {editId === r.employeeId ? (
-                    <div className="flex flex-col gap-1">
-                      <input
-                        className="field"
-                        placeholder="OT hours"
-                        value={otDraft}
-                        onChange={(e) => setOtDraft(e.target.value)}
-                        aria-label={`OT hours ${r.name}`}
-                      />
-                      <input
-                        className="field"
-                        placeholder="Basic PKR"
-                        value={basicDraft}
-                        onChange={(e) => setBasicDraft(e.target.value)}
-                        aria-label={`Basic ${r.name}`}
-                      />
-                      <input
-                        className="field"
-                        placeholder="EDI code"
-                        value={codeDraft}
-                        onChange={(e) => setCodeDraft(e.target.value)}
-                        aria-label={`Code ${r.name}`}
-                      />
-                      <input
-                        className="field"
-                        placeholder="Reason"
-                        value={reason}
-                        onChange={(e) => setReason(e.target.value)}
-                        aria-label="Adjustment reason"
-                      />
-                      <div className="flex gap-1">
-                        <button type="button" className="btn-primary" onClick={() => saveOt(r.employeeId)}>
-                          Save OT
-                        </button>
-                        <button
-                          type="button"
-                          className="btn-ghost"
-                          onClick={() => saveProfile(r.employeeId)}
-                        >
-                          Save profile
-                        </button>
-                        <button type="button" className="btn-ghost" onClick={() => setEditId(null)}>
-                          Cancel
-                        </button>
-                      </div>
-                    </div>
-                  ) : (
-                    <button
-                      type="button"
-                      className="btn-ghost"
-                      onClick={() => {
-                        setEditId(r.employeeId);
-                        setOtDraft(String(r.otHours));
-                        setBasicDraft(String(r.basicSalaryPkr));
-                        setCodeDraft(r.displayId);
-                      }}
-                    >
+            {model.rows.map((r) => {
+              const rowIssues = issueByEmp.get(r.employeeId) ?? [];
+              const hasError = rowIssues.some((i) => i.severity === "error");
+              const hasWarn = rowIssues.some((i) => i.severity === "warn");
+              const rowTone = hasError
+                ? "bg-destructive/10"
+                : r.basicSalaryMissing || hasWarn
+                  ? "bg-amber-50"
+                  : r.hasAdjustment
+                    ? "bg-primary/5"
+                    : "";
+              return (
+                <tr key={r.employeeId} className={`border-b border-border/60 ${rowTone}`}>
+                  <td className="border border-border/40 px-2 py-1 font-mono text-xs">{r.displayId}</td>
+                  <td className="border border-border/40 px-2 py-1 font-semibold leading-tight">
+                    {r.name}
+                    {r.hasAdjustment ? (
+                      <span className="ml-1 text-xs font-normal text-primary">adj</span>
+                    ) : null}
+                  </td>
+                  <td className="border border-border/40 px-2 py-1 leading-tight">
+                    {r.basicSalaryMissing ? (
+                      <span className="font-semibold text-amber-800">Missing</span>
+                    ) : (
+                      formatPkr(r.basicSalaryPkr)
+                    )}
+                    <div className="text-[10px] text-muted-foreground">{sourceLabel(r)}</div>
+                  </td>
+                  <td className="border border-border/40 px-2 py-1">{r.workedDays}</td>
+                  <td className="border border-border/40 px-2 py-1">{r.paidLeaveDays}</td>
+                  <td className="border border-border/40 px-2 py-1">{r.unpaidAbsentDays}</td>
+                  <td className="border border-border/40 px-2 py-1">
+                    {r.halfDays}
+                    {r.paidHalfDays > 0 ? (
+                      <span className="block text-[10px] text-muted-foreground">
+                        paid {r.paidHalfDays}
+                      </span>
+                    ) : null}
+                  </td>
+                  <td className="border border-border/40 px-2 py-1">
+                    {r.extraDays}
+                    <span className="block text-[10px] text-muted-foreground">{r.additionalDayClass}</span>
+                  </td>
+                  <td className="border border-border/40 px-2 py-1">{r.otHours}</td>
+                  <td className="border border-border/40 px-2 py-1 font-semibold">
+                    {r.basicSalaryMissing ? "—" : formatPkr(r.salaryWithoutBonusPkr)}
+                  </td>
+                  <td className="border border-border/40 px-2 py-1 font-semibold">
+                    {r.basicSalaryMissing ? "—" : formatPkr(r.salaryWithBonusPkr)}
+                  </td>
+                  <td className="border border-border/40 px-2 py-1 text-xs leading-tight">
+                    {r.leaveOpening != null ? (
+                      <>
+                        {r.leaveOpening} → {r.leaveUsed ?? 0} → {r.leaveClosing}
+                        {r.leaveHrAdjusted ? (
+                          <span className="ml-1 text-primary">HR</span>
+                        ) : null}
+                      </>
+                    ) : (
+                      "—"
+                    )}
+                  </td>
+                  <td className="border border-border/40 px-2 py-1">
+                    <button type="button" className="btn-ghost" onClick={() => openAdjust(r)}>
                       Adjust
                     </button>
-                  )}
-                </td>
-              </tr>
-            ))}
+                  </td>
+                </tr>
+              );
+            })}
           </tbody>
         </table>
         {model.rows.length === 0 && (
@@ -352,6 +690,318 @@ export function MonthlySalaryReview() {
             ))}
           </ul>
         </section>
+      )}
+
+      {editId && draft && editingRow && (
+        <>
+          <button
+            type="button"
+            className="fixed inset-0 z-40 bg-black/30"
+            aria-label="Close adjustment panel"
+            onClick={onCancelAdjust}
+          />
+          <aside
+            className="fixed inset-y-0 right-0 z-50 flex w-full max-w-xl flex-col border-l border-border bg-background shadow-xl"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="salary-adjust-title"
+            data-testid="monthly-salary-adjust-panel"
+          >
+            <div className="border-b border-border px-5 py-4">
+              <h3 id="salary-adjust-title" className="font-display text-lg font-extrabold tracking-tight">
+                Adjust · {editingRow.name}
+              </h3>
+              <p className="text-sm text-muted-foreground">
+                {editingRow.displayId} · {month} · source {sourceLabel(editingRow)}
+              </p>
+            </div>
+            <div className="flex-1 space-y-4 overflow-y-auto px-5 py-4">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <Field
+                  label="Basic salary (PKR)"
+                  calculated={
+                    editingRow.basicSalaryMissing
+                      ? "Missing"
+                      : formatPkr(editingRow.basicSalaryPkr)
+                  }
+                >
+                  <input
+                    className="field"
+                    inputMode="numeric"
+                    value={draft.basicSalaryPkr}
+                    onChange={(e) => setDraft({ ...draft, basicSalaryPkr: e.target.value })}
+                    aria-label="Basic salary"
+                    placeholder="Leave blank if missing"
+                  />
+                </Field>
+                <Field label="Payroll / EDI code">
+                  <input
+                    className="field"
+                    value={draft.payrollCode}
+                    onChange={(e) => setDraft({ ...draft, payrollCode: e.target.value })}
+                    aria-label="Payroll code"
+                  />
+                </Field>
+                <Field label="Worked days" calculated={String(editingRow.workedDays)}>
+                  <input
+                    className="field"
+                    inputMode="decimal"
+                    value={draft.workedDays}
+                    onChange={(e) => setDraft({ ...draft, workedDays: e.target.value })}
+                    aria-label="Worked days"
+                  />
+                </Field>
+                <Field label="Paid leave" calculated={String(editingRow.paidLeaveDays)}>
+                  <input
+                    className="field"
+                    inputMode="decimal"
+                    value={draft.paidLeaveDays}
+                    onChange={(e) => setDraft({ ...draft, paidLeaveDays: e.target.value })}
+                    aria-label="Paid leave"
+                  />
+                </Field>
+                <Field
+                  label="Unpaid leave / Absent days"
+                  calculated={String(editingRow.unpaidAbsentDays)}
+                >
+                  <input
+                    className="field"
+                    inputMode="decimal"
+                    value={draft.unpaidAbsentDays}
+                    onChange={(e) => setDraft({ ...draft, unpaidAbsentDays: e.target.value })}
+                    aria-label="Unpaid leave or absent days"
+                  />
+                </Field>
+                <Field label="Paid half-days" calculated={String(editingRow.paidHalfDays)}>
+                  <input
+                    className="field"
+                    inputMode="decimal"
+                    value={draft.paidHalfDays}
+                    onChange={(e) => setDraft({ ...draft, paidHalfDays: e.target.value })}
+                    aria-label="Paid half days"
+                  />
+                </Field>
+                <Field
+                  label="Unpaid half-days (deductible)"
+                  calculated={String(editingRow.halfDays)}
+                >
+                  <input
+                    className="field"
+                    inputMode="decimal"
+                    value={draft.unpaidHalfDays}
+                    onChange={(e) => setDraft({ ...draft, unpaidHalfDays: e.target.value })}
+                    aria-label="Unpaid half days"
+                  />
+                </Field>
+                <Field label="Additional working days" calculated={String(editingRow.extraDays)}>
+                  <input
+                    className="field"
+                    inputMode="decimal"
+                    value={draft.extraDays}
+                    onChange={(e) => setDraft({ ...draft, extraDays: e.target.value })}
+                    aria-label="Additional working days"
+                  />
+                </Field>
+                <Field label="Additional-day compensation type">
+                  <select
+                    className="field"
+                    value={draft.additionalDayClass}
+                    onChange={(e) =>
+                      setDraft({
+                        ...draft,
+                        additionalDayClass: e.target.value as AdditionalDayClass,
+                      })
+                    }
+                    aria-label="Additional day compensation type"
+                  >
+                    {ADDL_CLASS_OPTIONS.map((o) => (
+                      <option key={o} value={o}>
+                        {o}
+                      </option>
+                    ))}
+                  </select>
+                </Field>
+                <Field label="Approved overtime hours" calculated={String(editingRow.otHours)}>
+                  <input
+                    className="field"
+                    inputMode="decimal"
+                    value={draft.otHours}
+                    onChange={(e) => setDraft({ ...draft, otHours: e.target.value })}
+                    aria-label="Approved overtime hours"
+                  />
+                </Field>
+                <Field
+                  label="Advances and deductions (PKR)"
+                  calculated={formatPkr(editingRow.advanceDeductionPkr)}
+                >
+                  <input
+                    className="field"
+                    inputMode="numeric"
+                    value={draft.advanceDeductionPkr}
+                    onChange={(e) => setDraft({ ...draft, advanceDeductionPkr: e.target.value })}
+                    aria-label="Advances and deductions"
+                  />
+                </Field>
+                <Field label="Bonus amount (PKR)" calculated={formatPkr(editingRow.bonusPkr)}>
+                  <input
+                    className="field"
+                    inputMode="numeric"
+                    value={draft.bonusPkr}
+                    onChange={(e) => setDraft({ ...draft, bonusPkr: e.target.value })}
+                    aria-label="Bonus amount"
+                  />
+                </Field>
+                <Field label="Bonus status">
+                  <select
+                    className="field"
+                    value={draft.bonusStatus}
+                    onChange={(e) =>
+                      setDraft({ ...draft, bonusStatus: e.target.value as BonusStatus })
+                    }
+                    aria-label="Bonus status"
+                  >
+                    {BONUS_STATUS_OPTIONS.map((o) => (
+                      <option key={o} value={o}>
+                        {o}
+                      </option>
+                    ))}
+                  </select>
+                </Field>
+                <Field label="Probation status">
+                  <select
+                    className="field"
+                    value={draft.probation}
+                    onChange={(e) =>
+                      setDraft({ ...draft, probation: e.target.value as ProbationFlag })
+                    }
+                    aria-label="Probation status"
+                  >
+                    {PROBATION_OPTIONS.map((o) => (
+                      <option key={o} value={o}>
+                        {o}
+                      </option>
+                    ))}
+                  </select>
+                </Field>
+              </div>
+
+              <div className="rounded-md border border-border bg-muted/30 p-3 text-sm">
+                <div className="mb-2 font-semibold">Live recalculation</div>
+                {livePreview ? (
+                  <ul className="grid grid-cols-2 gap-x-3 gap-y-1">
+                    <li>Payable days: {livePreview.payableDays}</li>
+                    <li>Daily rate: {formatPkr(livePreview.dailyRatePkr)}</li>
+                    <li>Additional-day pay: {formatPkr(livePreview.extraDayPayPkr)}</li>
+                    <li>OT pay: {formatPkr(livePreview.otPayPkr)}</li>
+                    <li className="font-semibold">
+                      Without bonus: {formatPkr(livePreview.salaryWithoutBonusPkr)}
+                    </li>
+                    <li className="font-semibold">
+                      With bonus: {formatPkr(livePreview.salaryWithBonusPkr)}
+                    </li>
+                  </ul>
+                ) : (
+                  <p className="text-muted-foreground">Enter valid numbers to recalculate.</p>
+                )}
+                <p className="mt-2 text-xs text-muted-foreground">
+                  Unpaid/absent is recorded separately and is not subtracted again in advances.
+                </p>
+              </div>
+
+              <div className="space-y-3 rounded-md border border-border p-3">
+                <div className="font-semibold text-sm">Leave balances</div>
+                <Field label="Leave entitlement month">
+                  <input
+                    type="month"
+                    className="field"
+                    value={draft.leaveEntitlementMonth}
+                    onChange={(e) => loadLeaveForEntitlementMonth(e.target.value)}
+                    aria-label="Leave entitlement month"
+                  />
+                </Field>
+                <div className="grid grid-cols-2 gap-3">
+                  <Field
+                    label="Opening"
+                    calculated={
+                      editingRow.leaveOpening != null ? String(editingRow.leaveOpening) : "—"
+                    }
+                  >
+                    <input
+                      className="field"
+                      inputMode="decimal"
+                      value={draft.leaveOpening}
+                      onChange={(e) => setDraft({ ...draft, leaveOpening: e.target.value })}
+                      aria-label="Leave opening"
+                      placeholder="No fabricated history"
+                    />
+                  </Field>
+                  <Field
+                    label="Accrued / carried"
+                    calculated={
+                      editingRow.leaveAccrued != null ? String(editingRow.leaveAccrued) : "—"
+                    }
+                  >
+                    <input
+                      className="field"
+                      inputMode="decimal"
+                      value={draft.leaveAccrued}
+                      onChange={(e) => setDraft({ ...draft, leaveAccrued: e.target.value })}
+                      aria-label="Leave accrued"
+                    />
+                  </Field>
+                  <Field
+                    label="Used (paid)"
+                    calculated={editingRow.leaveUsed != null ? String(editingRow.leaveUsed) : "—"}
+                  >
+                    <input
+                      className="field"
+                      inputMode="decimal"
+                      value={draft.leaveUsed}
+                      onChange={(e) => setDraft({ ...draft, leaveUsed: e.target.value })}
+                      aria-label="Leave used"
+                    />
+                  </Field>
+                  <Field label="Remaining (closing)">
+                    <input
+                      className="field"
+                      readOnly
+                      value={leavePreviewClosing == null ? "—" : String(leavePreviewClosing)}
+                      aria-label="Leave remaining"
+                    />
+                  </Field>
+                </div>
+              </div>
+
+              <Field label="HR notes">
+                <textarea
+                  className="field min-h-[88px]"
+                  value={draft.notes}
+                  onChange={(e) => setDraft({ ...draft, notes: e.target.value })}
+                  aria-label="HR notes"
+                />
+              </Field>
+              <Field label="Adjustment reasons">
+                <input
+                  className="field"
+                  value={draft.adjustmentReason}
+                  onChange={(e) => setDraft({ ...draft, adjustmentReason: e.target.value })}
+                  aria-label="Adjustment reasons"
+                />
+              </Field>
+            </div>
+            <div className="flex flex-wrap gap-2 border-t border-border px-5 py-4">
+              <button type="button" className="btn-primary" onClick={onSaveAdjustments}>
+                Save Adjustments
+              </button>
+              <button type="button" className="btn-ghost" onClick={onResetCalculated}>
+                Reset to Calculated Values
+              </button>
+              <button type="button" className="btn-ghost" onClick={onCancelAdjust}>
+                Cancel
+              </button>
+            </div>
+          </aside>
+        </>
       )}
     </div>
   );

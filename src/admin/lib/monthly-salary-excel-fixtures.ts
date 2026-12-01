@@ -3,8 +3,68 @@
  * plus Unpaid Leave / Absent Days column (template extension).
  */
 import type { MonthlySalaryModel, MonthlySalaryRow } from "./monthly-salary-model";
+import { computeSalaryTotals } from "./monthly-salary-resolve";
 
-const NOV_ROWS: MonthlySalaryRow[] = [
+type FixtureSeed = Omit<
+  MonthlySalaryRow,
+  | "basicSalaryMissing"
+  | "basicSalarySource"
+  | "paidHalfDays"
+  | "adjustmentReason"
+  | "payableDays"
+  | "dailyRatePkr"
+  | "extraDayPayPkr"
+  | "otPayPkr"
+  | "salaryWithoutBonusPkr"
+  | "salaryWithBonusPkr"
+> &
+  Partial<
+    Pick<
+      MonthlySalaryRow,
+      | "basicSalaryMissing"
+      | "basicSalarySource"
+      | "paidHalfDays"
+      | "adjustmentReason"
+      | "payableDays"
+      | "dailyRatePkr"
+      | "extraDayPayPkr"
+      | "otPayPkr"
+      | "salaryWithoutBonusPkr"
+      | "salaryWithBonusPkr"
+    >
+  >;
+
+function finalizeFixtureRow(seed: FixtureSeed, rateDays = 25, extraDayRatePkr = 2000, normalShiftHours = 10): MonthlySalaryRow {
+  const totals = computeSalaryTotals({
+    basicSalaryPkr: seed.basicSalaryPkr,
+    rateDays,
+    workedDays: seed.workedDays,
+    paidLeaveDays: seed.paidLeaveDays,
+    halfDays: seed.halfDays,
+    extraDays: seed.extraDays,
+    otHours: seed.otHours,
+    extraDayRatePkr,
+    normalShiftHours,
+    advanceDeductionPkr: seed.advanceDeductionPkr,
+    bonusPkr: seed.bonusPkr,
+    bonusStatus: seed.bonusStatus,
+  });
+  return {
+    ...seed,
+    basicSalaryMissing: seed.basicSalaryMissing ?? false,
+    basicSalarySource: seed.basicSalarySource ?? "payment",
+    paidHalfDays: seed.paidHalfDays ?? 0,
+    adjustmentReason: seed.adjustmentReason ?? "",
+    payableDays: seed.payableDays ?? totals.payableDays,
+    dailyRatePkr: seed.dailyRatePkr ?? totals.dailyRatePkr,
+    extraDayPayPkr: seed.extraDayPayPkr ?? totals.extraDayPayPkr,
+    otPayPkr: seed.otPayPkr ?? totals.otPayPkr,
+    salaryWithoutBonusPkr: seed.salaryWithoutBonusPkr ?? totals.salaryWithoutBonusPkr,
+    salaryWithBonusPkr: seed.salaryWithBonusPkr ?? totals.salaryWithBonusPkr,
+  };
+}
+
+const NOV_SEEDS: FixtureSeed[] = [
   {
     employeeId: "EDI-003",
     displayId: "EDI-003",
@@ -290,6 +350,8 @@ const NOV_ROWS: MonthlySalaryRow[] = [
     hasAdjustment: false,
   },
 ];
+
+const NOV_ROWS: MonthlySalaryRow[] = NOV_SEEDS.map((seed) => finalizeFixtureRow(seed));
 
 export function fixtureNovember2026SalaryModel(): MonthlySalaryModel {
   return {
