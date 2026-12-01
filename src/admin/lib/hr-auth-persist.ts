@@ -12,6 +12,32 @@ export const HR_CLOUD_EMAIL_HINT_KEY = "shaheen-hr-cloud-email-hint-v1";
 /** Refresh when access JWT is within this many seconds of expiry (or already past). */
 export const HR_AUTH_EXPIRY_SKEW_SEC = 120;
 
+/** Soft ceiling so Admin boot never white-screens waiting on hung Auth network. */
+export const HR_AUTH_RECOVER_TIMEOUT_MS = 8_000;
+
+/** Race a promise against a timeout; resolves `fallback` when the timer wins. */
+export function withHrTimeout<T>(
+  promise: Promise<T>,
+  ms: number,
+  fallback: T,
+  opts?: { delay?: (ms: number) => Promise<void> },
+): Promise<T> {
+  if (!Number.isFinite(ms) || ms <= 0) return promise;
+  const delay =
+    opts?.delay ??
+    ((wait: number) => new Promise<void>((resolve) => setTimeout(resolve, wait)));
+  return new Promise<T>((resolve) => {
+    let settled = false;
+    const finish = (value: T) => {
+      if (settled) return;
+      settled = true;
+      resolve(value);
+    };
+    void promise.then(finish, () => finish(fallback));
+    void delay(ms).then(() => finish(fallback));
+  });
+}
+
 export type HrPersistedSession = {
   access_token: string;
   refresh_token: string;
@@ -241,6 +267,8 @@ export async function recoverHrAuthSession(
     sleep?: (ms: number) => Promise<void>;
     nowSec?: number;
     skewSec?: number;
+    /** When set, abort recover with null after this many ms (Admin boot failsafe). */
+    timeoutMs?: number;
   } = {},
 ): Promise<HrPersistedSession | null> {
   const store = opts.store === undefined ? storageOrNull() : opts.store;
@@ -250,62 +278,68 @@ export async function recoverHrAuthSession(
   const delayMs = opts.delayMs ?? 160;
   const expiryOpts = hrExpiryOpts(opts);
 
-  const acceptFresh = async (session: HrPersistedSession | null | undefined) => {
-    if (!session?.access_token) return null;
-    if (!isHrSessionExpired(session, expiryOpts)) {
-      writeHrAuthSessionBackup(session, store);
-      return session;
+  const run = async (): Promise<HrPersistedSession | null> => {
+    const acceptFresh = async (session: HrPersistedSession | null | undefined) => {
+      if (!session?.access_token) return null;
+      if (!isHrSessionExpired(session, expiryOpts)) {
+        writeHrAuthSessionBackup(session, store);
+        return session;
+      }
+      // Stale access JWT after days idle — refresh before claiming Cloud Saved.
+      const refreshed = await refreshAndBackup(client, store);
+      if (refreshed) return refreshed;
+      // Refresh failed but tokens may still work via setSession from this copy.
+      return null;
+    };
+
+    let session = await acceptFresh((await client.getSession()).data.session);
+    if (session) return session;
+
+    // Opera / partitioned storage can lag the first read after soft refresh.
+    await sleep(delayMs);
+    session = await acceptFresh((await client.getSession()).data.session);
+    if (session) return session;
+
+    const backup = readHrAuthSessionBackup(store);
+    if (backup?.access_token && backup.refresh_token) {
+      try {
+        const { data, error } = await client.setSession({
+          access_token: backup.access_token,
+          refresh_token: backup.refresh_token,
+        });
+        if (!error && data.session?.access_token) {
+          const fromSet = await acceptFresh(data.session);
+          if (fromSet) return fromSet;
+          // setSession returned an already-expired session — force refresh.
+          const refreshed = await refreshAndBackup(client, store);
+          if (refreshed) return refreshed;
+        }
+      } catch {
+        /* try refresh next */
+      }
     }
-    // Stale access JWT after days idle — refresh before claiming Cloud Saved.
-    const refreshed = await refreshAndBackup(client, store);
-    if (refreshed) return refreshed;
-    // Refresh failed but tokens may still work via setSession from this copy.
+
+    session = await refreshAndBackup(client, store);
+    if (session) return session;
+
+    try {
+      const { data: userData } = await client.getUser();
+      if (userData.user) {
+        session = await acceptFresh((await client.getSession()).data.session);
+        if (session) return session;
+        session = await refreshAndBackup(client, store);
+        if (session) return session;
+      }
+    } catch {
+      /* stay signed out / local-only */
+    }
+
     return null;
   };
 
-  let session = await acceptFresh((await client.getSession()).data.session);
-  if (session) return session;
-
-  // Opera / partitioned storage can lag the first read after soft refresh.
-  await sleep(delayMs);
-  session = await acceptFresh((await client.getSession()).data.session);
-  if (session) return session;
-
-  const backup = readHrAuthSessionBackup(store);
-  if (backup?.access_token && backup.refresh_token) {
-    try {
-      const { data, error } = await client.setSession({
-        access_token: backup.access_token,
-        refresh_token: backup.refresh_token,
-      });
-      if (!error && data.session?.access_token) {
-        const fromSet = await acceptFresh(data.session);
-        if (fromSet) return fromSet;
-        // setSession returned an already-expired session — force refresh.
-        const refreshed = await refreshAndBackup(client, store);
-        if (refreshed) return refreshed;
-      }
-    } catch {
-      /* try refresh next */
-    }
-  }
-
-  session = await refreshAndBackup(client, store);
-  if (session) return session;
-
-  try {
-    const { data: userData } = await client.getUser();
-    if (userData.user) {
-      session = await acceptFresh((await client.getSession()).data.session);
-      if (session) return session;
-      session = await refreshAndBackup(client, store);
-      if (session) return session;
-    }
-  } catch {
-    /* stay signed out / local-only */
-  }
-
-  return null;
+  const timeoutMs = opts.timeoutMs;
+  if (timeoutMs == null) return run();
+  return withHrTimeout(run(), timeoutMs, null, { delay: sleep });
 }
 
 /**

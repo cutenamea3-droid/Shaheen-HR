@@ -8,6 +8,7 @@ import {
   readHrCloudEmailHint,
   recoverHrAuthSession,
   resolveHrReconnectEmail,
+  withHrTimeout,
   writeHrAuthSessionBackup,
   writeHrCloudEmailHint,
 } from "./hr-auth-persist";
@@ -207,5 +208,32 @@ describe("hr-auth-persist", () => {
     clearHrAuthPersistArtifacts(store);
     expect(readHrAuthSessionBackup(store)).toBeNull();
     expect(readHrCloudEmailHint(store)).toBeNull();
+  });
+
+  it("withHrTimeout returns fallback when the promise hangs (boot white-screen guard)", async () => {
+    const hung = new Promise<string>(() => undefined);
+    const value = await withHrTimeout(hung, 5, "fallback", {
+      delay: async () => undefined,
+    });
+    expect(value).toBe("fallback");
+  });
+
+  it("recoverHrAuthSession timeoutMs yields null instead of hanging forever", async () => {
+    const store = memStore();
+    const session = await recoverHrAuthSession(
+      {
+        getSession: () => new Promise(() => undefined),
+        setSession: vi.fn(),
+        refreshSession: vi.fn(),
+        getUser: vi.fn(),
+      },
+      {
+        store,
+        delayMs: 0,
+        timeoutMs: 5,
+        sleep: async () => undefined,
+      },
+    );
+    expect(session).toBeNull();
   });
 });

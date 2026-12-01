@@ -3,6 +3,7 @@ import { test, expect } from "vitest";
 import {
   decideHrSync,
   hrAttendanceEntryCount,
+  hrDayRecHasAttendance,
   isHrPayloadEmpty,
   isHrPayloadMissing,
   isHrSeedLike,
@@ -26,7 +27,7 @@ const emptyShaped = {
 const richLocal = {
   depts: [{ id: "d1", name: "Ops", start: 0, end: 100 }],
   employees: [{ id: "e1", name: "Alex", deptId: "d1", afterHours: false }],
-  records: { "2026-11-01": { e1: { status: "present" } } },
+  records: { "2026-11-01": { e1: { status: "present", in: 480, out: 1020 } } },
   perf: {},
   tasks: [],
   settings: (seed as { settings: unknown }).settings,
@@ -102,10 +103,37 @@ test("soft-refresh: roster-only local (Entered 0) auto-prefers cloud with punche
   expect(refuseSeedOrEmptyPush(rosterOnly, richLocal)).toBe(true);
 });
 
+test("empty present stubs (0 entered look) do not count as punches — Prefer cloud", () => {
+  expect(hrDayRecHasAttendance({ status: "present", in: null, out: null })).toBe(false);
+  expect(hrDayRecHasAttendance({ status: "present", in: 480, out: 1020 })).toBe(true);
+  expect(hrDayRecHasAttendance({ status: "leave" })).toBe(true);
+  const stubLocal = {
+    ...richLocal,
+    // Roster + empty day stubs — Overview class: 0 entered / N missing
+    records: {
+      "2026-12-01": {
+        e1: { status: "present", in: null, out: null, bin: null, bout: null },
+      },
+    },
+  };
+  expect(hrAttendanceEntryCount(stubLocal)).toBe(0);
+  expect(shouldAutoPreferCloud(stubLocal, richLocal)).toBe(true);
+  expect(decideHrSync(stubLocal, richLocal, { unsynced: true })).toBe("apply_cloud");
+  expect(
+    needsExplicitConflictUx({
+      localMeaningful: true,
+      cloudMeaningful: true,
+      diverge: true,
+      pendingUnsynced: true,
+      autoPreferCloud: shouldAutoPreferCloud(stubLocal, richLocal),
+    }),
+  ).toBe(false);
+});
+
 test("dual meaningful with local punches still keep_local when unsynced", () => {
   const other = {
     ...richLocal,
-    records: { "2026-11-02": { e1: { status: "present" } } },
+    records: { "2026-11-02": { e1: { status: "present", in: 500, out: 1100 } } },
   };
   expect(shouldAutoPreferCloud(richLocal, other)).toBe(false);
   expect(decideHrSync(richLocal, other, { unsynced: true })).toBe("keep_local");
