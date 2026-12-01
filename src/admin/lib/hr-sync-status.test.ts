@@ -1,7 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { decideHrSync, isHrMeaningful, isHrPayloadEmpty, isHrSeedLike, refuseSeedOrEmptyPush } from "./hr-sync-protect";
 import { reconnectTreatAsUnsynced, saveNowMessage } from "./hr-local-pending";
-import { hrPayloadsDiverge, hrSyncStatusLabel, needsExplicitConflictUx } from "./hr-sync-status";
+import {
+  hrAttendanceSubstantivelyDiverges,
+  hrPayloadsDiverge,
+  hrSyncStatusLabel,
+  needsExplicitConflictUx,
+} from "./hr-sync-status";
 import seed from "@/admin/data/seed.json";
 
 const KEYS = ["depts", "employees", "records", "perf", "tasks", "settings", "team", "logs"] as const;
@@ -152,6 +157,39 @@ describe("Batch 1 attendance sync tests 1–17", () => {
         pendingUnsynced: true,
       }),
     ).toBe(false);
+  });
+
+  it("13b. settings/tasks/perf noise alone does not force attendance conflict", () => {
+    const noisy = {
+      ...richA,
+      settings: { ...(richA.settings as object), company: "Other Co" },
+      tasks: [{ id: "t1", title: "noise" }],
+      perf: { "2026-11-01": { e1: { rating: "good", note: "n" } } },
+    };
+    expect(hrPayloadsDiverge(richA, noisy, KEYS)).toBe(true);
+    expect(hrAttendanceSubstantivelyDiverges(richA, noisy)).toBe(false);
+    expect(
+      needsExplicitConflictUx({
+        localMeaningful: true,
+        cloudMeaningful: true,
+        diverge: hrPayloadsDiverge(richA, noisy, KEYS) && hrAttendanceSubstantivelyDiverges(richA, noisy),
+        pendingUnsynced: true,
+        attendanceDiverge: hrAttendanceSubstantivelyDiverges(richA, noisy),
+      }),
+    ).toBe(false);
+  });
+
+  it("13c. dual real punch edits still require conflict UX", () => {
+    expect(hrAttendanceSubstantivelyDiverges(richA, richB)).toBe(true);
+    expect(
+      needsExplicitConflictUx({
+        localMeaningful: true,
+        cloudMeaningful: true,
+        diverge: true,
+        pendingUnsynced: true,
+        attendanceDiverge: true,
+      }),
+    ).toBe(true);
   });
 
   it("14. non-unsynced dual meaningful still LWW-apply (multi-device pull path)", () => {

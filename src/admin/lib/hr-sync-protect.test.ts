@@ -8,6 +8,7 @@ import {
   isHrPayloadMissing,
   isHrSeedLike,
   isHrMeaningful,
+  localAttendanceIsSubsetOfCloud,
   refuseSeedOrEmptyPush,
   shouldAutoPreferCloud,
 } from "./hr-sync-protect";
@@ -137,4 +138,35 @@ test("dual meaningful with local punches still keep_local when unsynced", () => 
   };
   expect(shouldAutoPreferCloud(richLocal, other)).toBe(false);
   expect(decideHrSync(richLocal, other, { unsynced: true })).toBe("keep_local");
+});
+
+test("thinner local attendance that matches cloud on overlap Prefer cloud", () => {
+  const cloudRicher = {
+    ...richLocal,
+    records: {
+      "2026-11-01": { e1: { status: "present", in: 480, out: 1020 } },
+      "2026-11-02": { e1: { status: "present", in: 500, out: 1100 } },
+    },
+  };
+  expect(localAttendanceIsSubsetOfCloud(richLocal, cloudRicher)).toBe(true);
+  expect(shouldAutoPreferCloud(richLocal, cloudRicher)).toBe(true);
+  expect(decideHrSync(richLocal, cloudRicher, { unsynced: true })).toBe("apply_cloud");
+  expect(
+    needsExplicitConflictUx({
+      localMeaningful: true,
+      cloudMeaningful: true,
+      diverge: true,
+      pendingUnsynced: true,
+      autoPreferCloud: shouldAutoPreferCloud(richLocal, cloudRicher),
+    }),
+  ).toBe(false);
+});
+
+test("divergent overlapping punch is not a subset — keep conflict path", () => {
+  const cloudChanged = {
+    ...richLocal,
+    records: { "2026-11-01": { e1: { status: "present", in: 500, out: 1100 } } },
+  };
+  expect(localAttendanceIsSubsetOfCloud(richLocal, cloudChanged)).toBe(false);
+  expect(shouldAutoPreferCloud(richLocal, cloudChanged)).toBe(false);
 });

@@ -19,7 +19,12 @@ import {
   refuseSeedOrEmptyPush,
   shouldAutoPreferCloud,
 } from "./hr-sync-protect";
-import { hrPayloadsDiverge, needsExplicitConflictUx, type HrSyncUi } from "./hr-sync-status";
+import {
+  hrAttendanceSubstantivelyDiverges,
+  hrPayloadsDiverge,
+  needsExplicitConflictUx,
+  type HrSyncUi,
+} from "./hr-sync-status";
 import { healHrBlob, useApp, whenAttendanceHydrated } from "./store";
 import {
   exportHrFinanceBlob,
@@ -34,6 +39,32 @@ export { hrSyncStatusLabel } from "./hr-sync-status";
 const ATTENDANCE_KEYS = ["depts", "employees", "records", "perf", "tasks", "settings", "team", "logs"] as const;
 
 /**
+ * While >0, store/finance mutations from cloud apply must NOT mark unsynced /
+ * schedule push / append activity logs. Prevents Prefer-cloud / Use cloud from
+ * immediately re-dirtying and reopening sticky Not Synced.
+ */
+let cloudApplyQuietDepth = 0;
+let rebaseLiveBaseline: (() => void) | null = null;
+let rebaseLocalOnlyBaseline: (() => void) | null = null;
+
+/** True while cloud sync is applying a remote snapshot (suppress side-effect dirty). */
+export function isHrCloudApplyQuiet(): boolean {
+  return cloudApplyQuietDepth > 0;
+}
+
+function withCloudApplyQuiet(fn: () => void) {
+  cloudApplyQuietDepth += 1;
+  try {
+    fn();
+  } finally {
+    cloudApplyQuietDepth -= 1;
+    // Absorb the applied snapshot as the new baseline so the next real edit is detected.
+    rebaseLiveBaseline?.();
+    rebaseLocalOnlyBaseline?.();
+  }
+}
+
+/**
  * Apply cloud/local HR blob with the same heal as persist merge —
  * tasks, employees, settings, records, … so My HR Today / TaskGate cannot throw on corrupt shapes.
  * Also applies durable `hrFinance` (masked banking / payments / OT / expenses / audit).
@@ -41,22 +72,24 @@ const ATTENDANCE_KEYS = ["depts", "employees", "records", "perf", "tasks", "sett
 function applyHrPayload(raw: unknown) {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return;
   const blob = raw as Record<string, unknown>;
-  const s = useApp.getState();
-  useApp.setState(
-    healHrBlob(blob, {
-      depts: s.depts,
-      employees: s.employees,
-      records: s.records,
-      perf: s.perf,
-      tasks: s.tasks,
-      settings: s.settings,
-      team: s.team,
-      logs: s.logs,
-    }) as never,
-  );
-  if (HR_FINANCE_SYNC_KEY in blob) {
-    importHrFinanceBlob(blob[HR_FINANCE_SYNC_KEY]);
-  }
+  withCloudApplyQuiet(() => {
+    const s = useApp.getState();
+    useApp.setState(
+      healHrBlob(blob, {
+        depts: s.depts,
+        employees: s.employees,
+        records: s.records,
+        perf: s.perf,
+        tasks: s.tasks,
+        settings: s.settings,
+        team: s.team,
+        logs: s.logs,
+      }) as never,
+    );
+    if (HR_FINANCE_SYNC_KEY in blob) {
+      importHrFinanceBlob(blob[HR_FINANCE_SYNC_KEY]);
+    }
+  });
 }
 let timer: ReturnType<typeof setTimeout> | null = null;
 let pollTimer: ReturnType<typeof setInterval> | null = null;
@@ -263,7 +296,14 @@ export async function startLocalOnlyGuard() {
   await whenAttendanceHydrated();
   // Baseline after hydrate: Auth death alone must not invent hr-attendance-unsynced.
   let last = JSON.stringify(snapshot());
+  rebaseLocalOnlyBaseline = () => {
+    last = JSON.stringify(snapshot());
+  };
   const onLocalEdit = () => {
+    if (isHrCloudApplyQuiet()) {
+      last = JSON.stringify(snapshot());
+      return;
+    }
     const now = JSON.stringify(snapshot());
     if (now === last) return;
     last = now;
@@ -274,19 +314,29 @@ export async function startLocalOnlyGuard() {
   localOnlyUnsub = () => {
     unsubApp();
     unsubFinance();
+    rebaseLocalOnlyBaseline = null;
   };
 }
 
 export function stopLocalOnlyGuard() {
   localOnlyUnsub?.();
   localOnlyUnsub = null;
+  rebaseLocalOnlyBaseline = null;
 }
 
 function wireLiveSync(userId: string) {
   unsub?.();
   let last = JSON.stringify(snapshot());
+  rebaseLiveBaseline = () => {
+    last = JSON.stringify(snapshot());
+  };
   const onChange = () => {
     if (currentUser !== userId) return;
+    if (isHrCloudApplyQuiet()) {
+      // Cloud apply / Prefer cloud / Use cloud — absorb without re-dirty.
+      last = JSON.stringify(snapshot());
+      return;
+    }
     const now = JSON.stringify(snapshot());
     if (now === last) return;
     last = now;
@@ -304,6 +354,7 @@ function wireLiveSync(userId: string) {
   unsub = () => {
     unsubApp();
     unsubFinance();
+    rebaseLiveBaseline = null;
   };
   if (pollTimer) clearInterval(pollTimer);
   pollTimer = setInterval(() => {
@@ -337,9 +388,14 @@ export async function resolveHrConflict(choice: "keep_local" | "use_cloud"): Pro
     const held = conflictCloud;
     const stamp = conflictCloudStamp;
     clearConflict();
-    clearHrPendingUnsynced();
+    if (timer) clearTimeout(timer);
+    timer = null;
+    // Quiet apply + clear pending AFTER so activity-log / wire cannot re-open conflict.
     applyHrPayload(held);
+    clearHrPendingUnsynced();
+    setHrLocalOnlySessionFlag(false);
     lastStamp = stamp || lastStamp;
+    rebaseLiveBaseline?.();
     setStatus("synced");
     return saveNowMessage("cloud_ok");
   }
@@ -408,20 +464,24 @@ export async function startSync(userId: string) {
     const cloudData = data?.data;
     const cloudMeaningful =
       cloudData != null && isHrMeaningful(cloudData) && !isHrPayloadEmpty(cloudData);
+    const attendanceDiverge = hrAttendanceSubstantivelyDiverges(local, cloudData);
+    const fullDiverge = hrPayloadsDiverge(local, cloudData, ATTENDANCE_KEYS);
     if (
       needsExplicitConflictUx({
         localMeaningful: true,
         cloudMeaningful,
-        diverge: hrPayloadsDiverge(local, cloudData, ATTENDANCE_KEYS),
+        // Full-payload noise (settings/tasks/perf/heal) is not enough — need real punches.
+        diverge: fullDiverge && attendanceDiverge,
         pendingUnsynced: true,
         autoPreferCloud: shouldAutoPreferCloud(local, cloudData),
+        attendanceDiverge,
       })
     ) {
       openConflict(cloudData, data?.updated_at ?? "");
       wireLiveSync(userId);
       return;
     }
-    // Prefer cloud when local attendance looks empty — do not push empty over cloud.
+    // Prefer cloud when local attendance looks empty / thinner — do not push empty over cloud.
     if (shouldAutoPreferCloud(local, cloudData)) {
       clearHrPendingUnsynced();
       if (cloudData && !isHrPayloadEmpty(cloudData)) {
@@ -431,6 +491,18 @@ export async function startSync(userId: string) {
       setStatus("synced");
       wireLiveSync(userId);
       return;
+    }
+    // Pending but attendance matches cloud (or only non-attendance noise) → push safely,
+    // never open sticky Not Synced for heal/settings/log side effects.
+    if (!attendanceDiverge) {
+      clearHrPendingUnsynced();
+      if (cloudMeaningful && cloudData && !isHrPayloadEmpty(cloudData) && !fullDiverge) {
+        // Identical after ignore-logs: adopt cloud stamp without rewriting punches.
+        lastStamp = data?.updated_at ?? lastStamp;
+        setStatus("synced");
+        wireLiveSync(userId);
+        return;
+      }
     }
     await push(userId);
   } else {
@@ -445,6 +517,7 @@ export async function startSync(userId: string) {
 export function stopSync() {
   unsub?.();
   unsub = null;
+  rebaseLiveBaseline = null;
   if (timer) clearTimeout(timer);
   timer = null;
   if (pollTimer) clearInterval(pollTimer);
