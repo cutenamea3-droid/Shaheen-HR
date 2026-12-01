@@ -83,4 +83,33 @@ describe("daily sharp PDF render", () => {
     expect(model.dateLabel).toContain("2026");
     expect(model.dateLabel).toContain("WEDNESDAY");
   });
+
+  it("expands row height for long HR notes instead of truncating", () => {
+    setLogoCacheForTests(logoFromPublic());
+    const data = fixtureSharpNov25();
+    const day = data.records[SHARP_NOV25_DATE]!;
+    const long =
+      "Employee was Informed to Tariq Sir About Late ! Follow-up: second reminder issued after over-break and miss punch review with manager sign-off required before next shift.";
+    day.e1 = { ...day.e1!, note: long };
+    day.e14 = { ...day.e14!, note: `${long} Additional note for pagination stress.` };
+
+    const { doc, model } = buildDailyPdfDoc(data, {
+      company: "Shaheen Transport LLC",
+      date: SHARP_NOV25_DATE,
+      kind: "attendance",
+      logo: logoFromPublic(),
+    });
+    expect(model.rows.find((r) => r.employee.id === "e1")?.hrNote).toBe(long);
+    expect(model.rows.find((r) => r.employee.id === "e1")?.hrNote).not.toMatch(/\.\.\.$/);
+    // Full note survives into the PDF stream (no ellipsis truncation).
+    const text = doc.internal.pages
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      ? String((doc as any).output("documentstring") ?? "")
+      : "";
+    const raw = text || Buffer.from(doc.output("arraybuffer")).toString("latin1");
+    expect(raw.includes("Follow-up") || raw.includes("second reminder") || raw.includes("manager sign-off")).toBe(
+      true,
+    );
+    expect(doc.getNumberOfPages()).toBeGreaterThanOrEqual(1);
+  });
 });

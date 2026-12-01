@@ -5,6 +5,7 @@
 import { jsPDF } from "jspdf";
 import autoTable from "jspdf-autotable";
 import { fmtHours, shortDate } from "./calc";
+import { withAdminPdfTableDefaults } from "./pdf-table";
 import { reportStatusPdfStyles, toneFromStatusLabel } from "./report-status";
 import { RATING_LABEL, type Rating } from "./types";
 import type { Data } from "./reports";
@@ -117,23 +118,26 @@ function renderEmployee(doc: jsPDF, emp: EmpMonth, opts: {
 
   y = section(doc, y + 6, "B", "Daily attendance");
   const days = Array.isArray(emp.days) ? emp.days : [];
-  autoTable(doc, {
-    startY: y,
-    head: [["Date", "Status", "Hours", "Late", "Break", "OT", "Note"]],
-    body: days.map((d) => [
-      shortDate(d.date),
-      asText(d.rec.status),
-      d.rec.status === "present" || d.rec.status === "half" ? fmtHours(d.c.worked ?? 0) : "—",
-      d.c.lateLevel === "late" ? `${d.c.lateMin}m` : d.c.lateLevel === "grace" ? `g ${d.c.lateMin}m` : "—",
-      d.c.breakLevel === "over" ? `${d.c.overBreak}m` : "—",
-      d.c.overtimeMin > 0 ? fmtHours(d.c.overtimeMin) : "—",
-      asText(d.rec.note).slice(0, 80),
-    ]),
-    styles: { fontSize: 9, cellPadding: 3, textColor: PDF_THEME.charcoal },
-    headStyles: { fillColor: PDF_THEME.forest, textColor: PDF_THEME.white, fontStyle: "bold" },
-    alternateRowStyles: { fillColor: PDF_THEME.zebra },
-    margin: { left: MARGIN.left, right: MARGIN.right },
-  });
+  autoTable(
+    doc,
+    withAdminPdfTableDefaults({
+      startY: y,
+      head: [["Date", "Status", "Hours", "Late", "Break", "OT", "Note"]],
+      body: days.map((d) => [
+        shortDate(d.date),
+        asText(d.rec.status),
+        d.rec.status === "present" || d.rec.status === "half" ? fmtHours(d.c.worked ?? 0) : "—",
+        d.c.lateLevel === "late" ? `${d.c.lateMin}m` : d.c.lateLevel === "grace" ? `g ${d.c.lateMin}m` : "—",
+        d.c.breakLevel === "over" ? `${d.c.overBreak}m` : "—",
+        d.c.overtimeMin > 0 ? fmtHours(d.c.overtimeMin) : "—",
+        asText(d.rec.note),
+      ]),
+      styles: { fontSize: 9, cellPadding: 3, textColor: PDF_THEME.charcoal, overflow: "linebreak", valign: "top" },
+      headStyles: { fillColor: PDF_THEME.forest, textColor: PDF_THEME.white, fontStyle: "bold" },
+      alternateRowStyles: { fillColor: PDF_THEME.zebra },
+      margin: { left: MARGIN.left, right: MARGIN.right },
+    }),
+  );
   y = ((doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable?.finalY ?? y) + 14;
 
   if (y > doc.internal.pageSize.getHeight() - 160) {
@@ -153,43 +157,49 @@ function renderEmployee(doc: jsPDF, emp: EmpMonth, opts: {
   const ratingRows = (Object.keys(ratingCounts) as Rating[])
     .filter((r) => ratingCounts[r] > 0)
     .map((r) => [RATING_LABEL[r], String(ratingCounts[r])]);
-  autoTable(doc, {
-    startY: y,
-    head: [["Assessment rating", "Days"]],
-    body: ratingRows.length ? ratingRows : [["Not assessed", "0"]],
-    styles: { fontSize: 9.5, cellPadding: 3 },
-    headStyles: { fillColor: PDF_THEME.forest, textColor: PDF_THEME.white },
-    margin: { left: MARGIN.left, right: MARGIN.right },
-    didParseCell: (h) => {
-      if (h.section !== "body" || h.column.index !== 0) return;
-      const label = Array.isArray(h.row.raw) ? String(h.row.raw[0] ?? "") : "";
-      const styles = reportStatusPdfStyles(toneFromStatusLabel(label));
-      if (styles) {
-        h.cell.styles.textColor = styles.textColor;
-        h.cell.styles.fontStyle = styles.fontStyle;
-      }
-    },
-  });
+  autoTable(
+    doc,
+    withAdminPdfTableDefaults({
+      startY: y,
+      head: [["Assessment rating", "Days"]],
+      body: ratingRows.length ? ratingRows : [["Not assessed", "0"]],
+      styles: { fontSize: 9.5, cellPadding: 3, overflow: "linebreak", valign: "top" },
+      headStyles: { fillColor: PDF_THEME.forest, textColor: PDF_THEME.white },
+      margin: { left: MARGIN.left, right: MARGIN.right },
+      didParseCell: (h) => {
+        if (h.section !== "body" || h.column.index !== 0) return;
+        const label = Array.isArray(h.row.raw) ? String(h.row.raw[0] ?? "") : "";
+        const styles = reportStatusPdfStyles(toneFromStatusLabel(label));
+        if (styles) {
+          h.cell.styles.textColor = styles.textColor;
+          h.cell.styles.fontStyle = styles.fontStyle;
+        }
+      },
+    }),
+  );
   y = ((doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable?.finalY ?? y) + 14;
 
   const notes = days
     .flatMap((d) => {
       const rows: string[][] = [];
       const recNote = asText(d.rec.note).trim();
-      if (recNote) rows.push([shortDate(d.date), "Attendance statement", recNote.slice(0, 120)]);
+      if (recNote) rows.push([shortDate(d.date), "Attendance statement", recNote]);
       const perfNote = asText(d.p?.note).trim();
-      if (perfNote) rows.push([shortDate(d.date), "Performance statement", perfNote.slice(0, 120)]);
+      if (perfNote) rows.push([shortDate(d.date), "Performance statement", perfNote]);
       return rows;
     });
   y = section(doc, y, "D", "Statements (recorded text)");
-  autoTable(doc, {
-    startY: y,
-    head: [["Date", "Source", "Statement"]],
-    body: notes.length ? notes : [["—", "—", "No statements recorded"]],
-    styles: { fontSize: 9, cellPadding: 3 },
-    headStyles: { fillColor: PDF_THEME.forest, textColor: PDF_THEME.white },
-    margin: { left: MARGIN.left, right: MARGIN.right },
-  });
+  autoTable(
+    doc,
+    withAdminPdfTableDefaults({
+      startY: y,
+      head: [["Date", "Source", "Statement"]],
+      body: notes.length ? notes : [["—", "—", "No statements recorded"]],
+      styles: { fontSize: 9, cellPadding: 3, overflow: "linebreak", valign: "top" },
+      headStyles: { fillColor: PDF_THEME.forest, textColor: PDF_THEME.white },
+      margin: { left: MARGIN.left, right: MARGIN.right },
+    }),
+  );
 
   doc.setFont("helvetica", "italic").setFontSize(9);
   doc.setTextColor(...PDF_THEME.muted);

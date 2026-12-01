@@ -5,6 +5,7 @@
 import { jsPDF } from "jspdf";
 import autoTable from "jspdf-autotable";
 import { loadLogoDataUrl, setLogoCacheForTests } from "./monthly-pdf";
+import { withAdminPdfTableDefaults } from "./pdf-table";
 import type { Data } from "./reports";
 import {
   buildWorkforcePerformanceModel,
@@ -344,36 +345,40 @@ function renderPage1(
     { content: fmtWorkforceExtra(t.extraMin), styles: { fontStyle: "bold", textColor: WF_THEME.white, fillColor: WF_THEME.navy, halign: "center" } },
   ]);
 
-  autoTable(doc, {
-    startY: y,
-    head: [["DEPARTMENT", "STAFF", "HOURS", "GOOD DAYS", "AVG DAYS", "POOR DAYS", "FLAG DAYS", "OT HRS", "EXTRA HRS"]],
-    body: deptBody,
-    theme: "grid",
-    margin: { left: MARGIN.left, right: MARGIN.right },
-    styles: {
-      fontSize: 8.5,
-      cellPadding: 3.5,
-      lineColor: WF_THEME.line,
-      lineWidth: 0.4,
-      textColor: WF_THEME.navyText,
-      valign: "middle",
-    },
-    headStyles: {
-      fillColor: WF_THEME.navy,
-      textColor: WF_THEME.white,
-      fontStyle: "bold",
-      fontSize: 7.5,
-      halign: "center",
-    },
-    alternateRowStyles: { fillColor: WF_THEME.zebra },
-    didParseCell: (hook) => {
-      if (hook.section !== "body") return;
-      const raw = hook.cell.raw;
-      if (raw && typeof raw === "object" && "styles" in (raw as object)) {
-        Object.assign(hook.cell.styles, (raw as { styles?: object }).styles ?? {});
-      }
-    },
-  });
+  autoTable(
+    doc,
+    withAdminPdfTableDefaults({
+      startY: y,
+      head: [["DEPARTMENT", "STAFF", "HOURS", "GOOD DAYS", "AVG DAYS", "POOR DAYS", "FLAG DAYS", "OT HRS", "EXTRA HRS"]],
+      body: deptBody,
+      theme: "grid",
+      margin: { left: MARGIN.left, right: MARGIN.right },
+      styles: {
+        fontSize: 8.5,
+        cellPadding: 3.5,
+        lineColor: WF_THEME.line,
+        lineWidth: 0.4,
+        textColor: WF_THEME.navyText,
+        valign: "top",
+        overflow: "linebreak",
+      },
+      headStyles: {
+        fillColor: WF_THEME.navy,
+        textColor: WF_THEME.white,
+        fontStyle: "bold",
+        fontSize: 7.5,
+        halign: "center",
+      },
+      alternateRowStyles: { fillColor: WF_THEME.zebra },
+      didParseCell: (hook) => {
+        if (hook.section !== "body") return;
+        const raw = hook.cell.raw;
+        if (raw && typeof raw === "object" && "styles" in (raw as object)) {
+          Object.assign(hook.cell.styles, (raw as { styles?: object }).styles ?? {});
+        }
+      },
+    }),
+  );
 
   y = lastY(doc) + 16;
   y = sectionHead(doc, y, "Performance rating mix");
@@ -519,45 +524,49 @@ function renderPage2(
     { content: fmtWorkforceExtra(t.extraMin), styles: { fontStyle: "bold", textColor: WF_THEME.white, fillColor: WF_THEME.navy, halign: "center" } },
   ]);
 
-  autoTable(doc, {
-    startY: y,
-    head: [
-      [
-        { content: "EMPLOYEE & DEPARTMENT", colSpan: 2, styles: { halign: "center" } },
-        { content: "WORK", colSpan: 2, styles: { halign: "center" } },
-        { content: "RATED DAYS & FLAGS", colSpan: 4, styles: { halign: "center" } },
-        { content: "CONTROL EXCEPTIONS", colSpan: 3, styles: { halign: "center" } },
-        { content: "EXTRA WORK (H)", colSpan: 2, styles: { halign: "center" } },
+  autoTable(
+    doc,
+    withAdminPdfTableDefaults({
+      startY: y,
+      head: [
+        [
+          { content: "EMPLOYEE & DEPARTMENT", colSpan: 2, styles: { halign: "center" } },
+          { content: "WORK", colSpan: 2, styles: { halign: "center" } },
+          { content: "RATED DAYS & FLAGS", colSpan: 4, styles: { halign: "center" } },
+          { content: "CONTROL EXCEPTIONS", colSpan: 3, styles: { halign: "center" } },
+          { content: "EXTRA WORK (H)", colSpan: 2, styles: { halign: "center" } },
+        ],
+        ["EMPLOYEE", "DEPARTMENT", "DAYS", "HOURS", "GOOD", "AVG", "POOR", "FLAG DAYS", "LATE", "BREAK", "PUNCH", "OT", "EXTRA"],
       ],
-      ["EMPLOYEE", "DEPARTMENT", "DAYS", "HOURS", "GOOD", "AVG", "POOR", "FLAG DAYS", "LATE", "BREAK", "PUNCH", "OT", "EXTRA"],
-    ],
-    body,
-    theme: "grid",
-    margin: { left: MARGIN.left, right: MARGIN.right },
-    styles: {
-      fontSize: 8,
-      cellPadding: 2.8,
-      lineColor: WF_THEME.line,
-      lineWidth: 0.35,
-      textColor: WF_THEME.navyText,
-      valign: "middle",
-    },
-    headStyles: {
-      fillColor: WF_THEME.navy,
-      textColor: WF_THEME.white,
-      fontStyle: "bold",
-      fontSize: 7,
-      halign: "center",
-    },
-    alternateRowStyles: { fillColor: WF_THEME.zebra },
-    didParseCell: (hook) => {
-      if (hook.section !== "body") return;
-      const raw = hook.cell.raw;
-      if (raw && typeof raw === "object" && "styles" in (raw as object)) {
-        Object.assign(hook.cell.styles, (raw as { styles?: object }).styles ?? {});
-      }
-    },
-  });
+      body,
+      theme: "grid",
+      margin: { left: MARGIN.left, right: MARGIN.right },
+      styles: {
+        fontSize: 8,
+        cellPadding: 2.8,
+        lineColor: WF_THEME.line,
+        lineWidth: 0.35,
+        textColor: WF_THEME.navyText,
+        valign: "top",
+        overflow: "linebreak",
+      },
+      headStyles: {
+        fillColor: WF_THEME.navy,
+        textColor: WF_THEME.white,
+        fontStyle: "bold",
+        fontSize: 7,
+        halign: "center",
+      },
+      alternateRowStyles: { fillColor: WF_THEME.zebra },
+      didParseCell: (hook) => {
+        if (hook.section !== "body") return;
+        const raw = hook.cell.raw;
+        if (raw && typeof raw === "object" && "styles" in (raw as object)) {
+          Object.assign(hook.cell.styles, (raw as { styles?: object }).styles ?? {});
+        }
+      },
+    }),
+  );
 
   y = lastY(doc) + 14;
   doc.setTextColor(...WF_THEME.forestDeep);
@@ -646,24 +655,35 @@ function renderPage3(
     ]);
   }
 
-  autoTable(doc, {
-    startY: y,
-    head: [["EMPLOYEE", "DATE", "DOCUMENTED REASON"]],
-    body: poorBody,
-    theme: "grid",
-    margin: { left: MARGIN.left, right: W - (MARGIN.left + leftW) },
-    tableWidth: leftW,
-    styles: { fontSize: 8, cellPadding: 3, lineColor: WF_THEME.line, lineWidth: 0.35, textColor: WF_THEME.navyText, valign: "top" },
-    headStyles: { fillColor: WF_THEME.navy, textColor: WF_THEME.white, fontStyle: "bold", fontSize: 7.5 },
-    alternateRowStyles: { fillColor: WF_THEME.zebra },
-    didParseCell: (hook) => {
-      if (hook.section !== "body") return;
-      const raw = hook.cell.raw;
-      if (raw && typeof raw === "object" && "styles" in (raw as object)) {
-        Object.assign(hook.cell.styles, (raw as { styles?: object }).styles ?? {});
-      }
-    },
-  });
+  autoTable(
+    doc,
+    withAdminPdfTableDefaults({
+      startY: y,
+      head: [["EMPLOYEE", "DATE", "DOCUMENTED REASON"]],
+      body: poorBody,
+      theme: "grid",
+      margin: { left: MARGIN.left, right: W - (MARGIN.left + leftW) },
+      tableWidth: leftW,
+      styles: {
+        fontSize: 8,
+        cellPadding: 3,
+        lineColor: WF_THEME.line,
+        lineWidth: 0.35,
+        textColor: WF_THEME.navyText,
+        valign: "top",
+        overflow: "linebreak",
+      },
+      headStyles: { fillColor: WF_THEME.navy, textColor: WF_THEME.white, fontStyle: "bold", fontSize: 7.5 },
+      alternateRowStyles: { fillColor: WF_THEME.zebra },
+      didParseCell: (hook) => {
+        if (hook.section !== "body") return;
+        const raw = hook.cell.raw;
+        if (raw && typeof raw === "object" && "styles" in (raw as object)) {
+          Object.assign(hook.cell.styles, (raw as { styles?: object }).styles ?? {});
+        }
+      },
+    }),
+  );
   const leftEnd = lastY(doc);
 
   const avgBody: Cell[][] = model.avgIssues.map((a) => [
@@ -683,25 +703,36 @@ function renderPage3(
     avgBody.push([{ content: "None", styles: { textColor: WF_THEME.muted } }, "", ""]);
   }
 
-  autoTable(doc, {
-    startY: y,
-    head: [["EMPLOYEE", "AVG", "ISSUES ON AVG-RATED DAYS"]],
-    body: avgBody,
-    theme: "grid",
-    margin: { left: mid, right: MARGIN.right },
-    tableWidth: rightW,
-    styles: { fontSize: 8, cellPadding: 3, lineColor: WF_THEME.line, lineWidth: 0.35, textColor: WF_THEME.navyText, valign: "top" },
-    headStyles: { fillColor: WF_THEME.navy, textColor: WF_THEME.white, fontStyle: "bold", fontSize: 7.5 },
-    alternateRowStyles: { fillColor: WF_THEME.zebra },
-    columnStyles: { 1: { cellWidth: 28 } },
-    didParseCell: (hook) => {
-      if (hook.section !== "body") return;
-      const raw = hook.cell.raw;
-      if (raw && typeof raw === "object" && "styles" in (raw as object)) {
-        Object.assign(hook.cell.styles, (raw as { styles?: object }).styles ?? {});
-      }
-    },
-  });
+  autoTable(
+    doc,
+    withAdminPdfTableDefaults({
+      startY: y,
+      head: [["EMPLOYEE", "AVG", "ISSUES ON AVG-RATED DAYS"]],
+      body: avgBody,
+      theme: "grid",
+      margin: { left: mid, right: MARGIN.right },
+      tableWidth: rightW,
+      styles: {
+        fontSize: 8,
+        cellPadding: 3,
+        lineColor: WF_THEME.line,
+        lineWidth: 0.35,
+        textColor: WF_THEME.navyText,
+        valign: "top",
+        overflow: "linebreak",
+      },
+      headStyles: { fillColor: WF_THEME.navy, textColor: WF_THEME.white, fontStyle: "bold", fontSize: 7.5 },
+      alternateRowStyles: { fillColor: WF_THEME.zebra },
+      columnStyles: { 1: { cellWidth: 28 } },
+      didParseCell: (hook) => {
+        if (hook.section !== "body") return;
+        const raw = hook.cell.raw;
+        if (raw && typeof raw === "object" && "styles" in (raw as object)) {
+          Object.assign(hook.cell.styles, (raw as { styles?: object }).styles ?? {});
+        }
+      },
+    }),
+  );
   const rightEnd = lastY(doc);
   y = Math.max(leftEnd, rightEnd) + 12;
 
