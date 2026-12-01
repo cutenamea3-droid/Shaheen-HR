@@ -336,7 +336,7 @@ function healRow(raw: Partial<OtApprovalRow> & { id?: string }): OtApprovalRow |
       : kind === "additional_day"
         ? "ordinary_additional_day"
         : "overtime";
-  return {
+  const healed: OtApprovalRow = {
     id: asText(raw.id) || otApprovalId(asText(raw.employeeId), asText(raw.date), kind),
     employeeId: asText(raw.employeeId),
     date: asText(raw.date).slice(0, 10),
@@ -349,8 +349,9 @@ function healRow(raw: Partial<OtApprovalRow> & { id?: string }): OtApprovalRow |
     source,
     payable: raw.payable !== false && category !== "used_comp_off" && category !== "holiday_available",
     category,
-    audit: raw.audit != null ? asText(raw.audit) : undefined,
   };
+  if (raw.audit != null) healed.audit = asText(raw.audit);
+  return healed;
 }
 
 export const useOtApprovalStore = create<OtApprovalState>()(
@@ -378,54 +379,42 @@ export const useOtApprovalStore = create<OtApprovalState>()(
           const nextCategory = !payable ? category : existing.category ?? category;
           const nextStatus: OtApprovalStatus =
             !payable && existing.status === "pending" ? "rejected" : existing.status;
-          set({
-            rows: {
-              ...rows,
-              [id]: {
-                ...existing,
-                minutes: nextMinutes,
-                note:
-                  !payable
-                    ? USED_COMP_OFF_NOTE
-                    : c.note != null
-                      ? asText(c.note)
-                      : asText(existing.note),
-                source: existing.source === "manual" ? "manual" : source,
-                payable: nextPayable,
-                category: nextCategory,
-                status: nextStatus,
-                decidedAt:
-                  !payable && existing.status === "pending" ? Date.now() : existing.decidedAt,
-                audit:
-                  c.audit != null
-                    ? asText(c.audit)
-                    : existing.audit != null
-                      ? asText(existing.audit)
-                      : undefined,
-              },
-            },
-          });
+          const next: OtApprovalRow = {
+            ...existing,
+            minutes: nextMinutes,
+            note:
+              !payable
+                ? USED_COMP_OFF_NOTE
+                : c.note != null
+                  ? asText(c.note)
+                  : asText(existing.note),
+            source: existing.source === "manual" ? "manual" : source,
+            payable: nextPayable,
+            category: nextCategory,
+            status: nextStatus,
+            decidedAt:
+              !payable && existing.status === "pending" ? Date.now() : existing.decidedAt,
+          };
+          if (c.audit != null) next.audit = asText(c.audit);
+          else if (existing.audit != null) next.audit = asText(existing.audit);
+          set({ rows: { ...rows, [id]: next } });
           return;
         }
-        set({
-          rows: {
-            ...rows,
-            [id]: {
-              id,
-              employeeId: asText(c.employeeId),
-              date: asText(c.date),
-              kind: c.kind,
-              minutes: c.minutes,
-              status: payable ? "pending" : "rejected",
-              note: payable ? asText(c.note) : USED_COMP_OFF_NOTE,
-              decidedAt: payable ? null : Date.now(),
-              source,
-              payable,
-              category,
-              audit: c.audit != null ? asText(c.audit) : undefined,
-            },
-          },
-        });
+        const created: OtApprovalRow = {
+          id,
+          employeeId: asText(c.employeeId),
+          date: asText(c.date),
+          kind: c.kind,
+          minutes: c.minutes,
+          status: payable ? "pending" : "rejected",
+          note: payable ? asText(c.note) : USED_COMP_OFF_NOTE,
+          decidedAt: payable ? null : Date.now(),
+          source,
+          payable,
+          category,
+        };
+        if (c.audit != null) created.audit = asText(c.audit);
+        set({ rows: { ...rows, [id]: created } });
       },
 
       setStatus: (id, status, note) => {

@@ -1093,12 +1093,10 @@ export function Attendance() {
                         {settings.overpay && (
                           <Toggle
                             checked={!!r.extraMarked}
-                            onChange={(v) =>
-                              set({
-                                extraMarked: v,
-                                doubleShift: v ? false : r.doubleShift,
-                              })
-                            }
+                            onChange={(v) => {
+                              if (v) set({ extraMarked: true, doubleShift: false });
+                              else set({ extraMarked: false });
+                            }}
                             label="Additional day"
                           />
                         )}
