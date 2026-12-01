@@ -33,7 +33,7 @@ function memStorage(initial: Record<string, string> = {}): Storage {
 const richLocal = {
   depts: [{ id: "d1", name: "Ops", start: 0, end: 100 }],
   employees: [{ id: "e1", name: "Alex", deptId: "d1", afterHours: false }],
-  records: { "2026-11-01": { e1: { status: "present" } } },
+  records: { "2026-11-01": { e1: { status: "present", in: 480, out: 1020 } } },
   perf: {},
   tasks: [],
   settings: { company: "X", grace: 0, breakMins: 0, satTarget: 0, overpay: 0 },
@@ -44,7 +44,7 @@ const richLocal = {
 const richCloud = {
   ...richLocal,
   employees: [{ id: "e2", name: "Sam", deptId: "d1", afterHours: false }],
-  records: { "2026-11-02": { e2: { status: "present" } } },
+  records: { "2026-11-02": { e2: { status: "present", in: 500, out: 1100 } } },
 };
 
 describe("hr-local-pending flags", () => {

@@ -9,7 +9,7 @@ const KEYS = ["depts", "employees", "records", "perf", "tasks", "settings", "tea
 const richA = {
   depts: [{ id: "d1", name: "Ops", start: 0, end: 100 }],
   employees: [{ id: "e1", name: "Alex", deptId: "d1", afterHours: false }],
-  records: { "2026-11-01": { e1: { status: "present" } } },
+  records: { "2026-11-01": { e1: { status: "present", in: 480, out: 1020 } } },
   perf: {},
   tasks: [],
   settings: (seed as { settings: unknown }).settings,
@@ -20,7 +20,7 @@ const richA = {
 const richB = {
   ...richA,
   employees: [{ id: "e2", name: "Sam", deptId: "d1", afterHours: false }],
-  records: { "2026-11-02": { e2: { status: "present" } } },
+  records: { "2026-11-02": { e2: { status: "present", in: 500, out: 1100 } } },
 };
 
 const emptyShaped = {

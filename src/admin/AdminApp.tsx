@@ -61,6 +61,7 @@ import { attemptHrLogin } from "@/admin/lib/hr-login";
 import {
   clearHrAuthPersistArtifacts,
   ensureHrAuthPersisted,
+  HR_AUTH_RECOVER_TIMEOUT_MS,
   maintainHrAuthSession,
   recoverHrAuthSession,
   resolveHrReconnectEmail,
@@ -70,6 +71,27 @@ import {
 } from "@/admin/lib/hr-auth-persist";
 import { isPreviewIsolated } from "@/lib/preview-isolated";
 import { BackupButtons, downloadBackup } from "@/admin/components/hr/Settings";
+
+/** Soft ceiling so hung startSync cannot leave Admin on a blank ready=false screen. */
+const ADMIN_BOOT_READY_FAILSAFE_MS = 10_000;
+
+/** Visible boot shell — never return null while Auth/sync recover (white-screen class). */
+function AdminBootShell() {
+  return (
+    <div
+      className="flex min-h-[50vh] flex-col items-center justify-center gap-2 px-4 py-10 text-center"
+      data-testid="admin-boot-shell"
+      role="status"
+      aria-live="polite"
+      aria-busy="true"
+    >
+      <p className="text-sm font-semibold text-foreground">Connecting…</p>
+      <p className="max-w-sm text-sm text-muted-foreground">
+        Restoring Admin &amp; Attendance session. This screen replaces the old blank white load.
+      </p>
+    </div>
+  );
+}
 
 /**
  * Explicit conflict chooser — Prefer cloud when this browser looks empty (Entered 0).
@@ -108,8 +130,8 @@ function ConflictChooser() {
             Always click <strong>Download backup</strong> first.
           </li>
           <li>
-            If this browser looks empty but cloud had your real records, choose{" "}
-            <strong>Use cloud</strong>.
+            If Overview looks empty (0 entered / many missing) or this browser looks empty while
+            cloud had your real records, choose <strong>Use cloud</strong>.
           </li>
           <li>
             Only choose <strong>Keep this browser</strong> if you are sure the browser copy is
@@ -595,72 +617,93 @@ export function AdminApp() {
       },
     };
 
+    const markReady = (gen: number) => {
+      if (!cancelled && gen === applyGen) setReady(true);
+    };
+
     const apply = async (uid: string | null, mail: string, opts?: { forceSignOut?: boolean }) => {
       if (cancelled) return;
       const gen = ++applyGen;
-      if (uid) {
-        if (cloudUid !== uid) {
-          cloudUid = uid;
-          await startSync(uid);
-          if (cancelled || gen !== applyGen) return;
-        }
-        if (gen !== applyGen) return;
-        setLocalOnly(false);
-        setEmail(mail);
-        setAuthedState(true);
-      } else {
-        // Late null INITIAL_SESSION / TOKEN_REFRESHED must not wipe a restored cloud session
-        // (Opera soft-refresh race). Only explicit SIGNED_OUT or finished recover may clear.
-        if (cloudUid && !opts?.forceSignOut) return;
-        // Primary Auth key wiped / refresh failed: try backup restore once before local-only.
-        if (opts?.forceSignOut) {
-          const rescued = await recoverHrAuthSession(authClient, { delayMs: 0 });
-          if (cancelled || gen !== applyGen) return;
-          if (rescued?.user?.id) {
-            cloudUid = rescued.user.id;
-            await startSync(rescued.user.id);
+      try {
+        if (uid) {
+          // Paint shell immediately (Connecting… badge) — never wait on startSync for ready.
+          if (gen !== applyGen) return;
+          setLocalOnly(false);
+          setEmail(mail);
+          setAuthedState(true);
+          markReady(gen);
+          if (cloudUid !== uid) {
+            cloudUid = uid;
+            try {
+              await startSync(uid);
+            } catch (err) {
+              console.error("[Admin boot] startSync failed:", err);
+            }
             if (cancelled || gen !== applyGen) return;
-            setLocalOnly(false);
-            setEmail(rescued.user.email ?? mail);
-            setAuthedState(true);
-            if (!cancelled && gen === applyGen) setReady(true);
-            return;
           }
-        }
-        cloudUid = null;
-        stopSync();
-        try {
-          const { readHrLocalSessionEmail } = await import("@/admin/lib/hr-auth-local");
-          const { readHrCloudEmailHint } = await import("@/admin/lib/hr-auth-persist");
-          if (cancelled || gen !== applyGen || cloudUid) return;
-          // Prefer cloud Auth path; if Auth is gone (Opera storage quirk) keep reconnect UX
-          // via local session or prior cloud email hint — never strand empty-looking local.
-          const reconnectMail = resolveHrReconnectEmail({
-            localSessionEmail: readHrLocalSessionEmail(),
-            cloudHintEmail: readHrCloudEmailHint(),
-            fallbackEmail: "",
-          });
-          if (cancelled || gen !== applyGen || cloudUid) return;
-          if (reconnectMail) {
-            setLocalOnly(true);
-            setEmail(reconnectMail);
-            setAuthedState(true);
-            void startLocalOnlyGuard();
-          } else {
+        } else {
+          // Late null INITIAL_SESSION / TOKEN_REFRESHED must not wipe a restored cloud session
+          // (Opera soft-refresh race). Only explicit SIGNED_OUT or finished recover may clear.
+          if (cloudUid && !opts?.forceSignOut) return;
+          // Primary Auth key wiped / refresh failed: try backup restore once before local-only.
+          if (opts?.forceSignOut) {
+            const rescued = await recoverHrAuthSession(authClient, {
+              delayMs: 0,
+              timeoutMs: HR_AUTH_RECOVER_TIMEOUT_MS,
+            });
+            if (cancelled || gen !== applyGen) return;
+            if (rescued?.user?.id) {
+              cloudUid = rescued.user.id;
+              setLocalOnly(false);
+              setEmail(rescued.user.email ?? mail);
+              setAuthedState(true);
+              markReady(gen);
+              try {
+                await startSync(rescued.user.id);
+              } catch (err) {
+                console.error("[Admin boot] rescued startSync failed:", err);
+              }
+              return;
+            }
+          }
+          cloudUid = null;
+          stopSync();
+          try {
+            const { readHrLocalSessionEmail } = await import("@/admin/lib/hr-auth-local");
+            const { readHrCloudEmailHint } = await import("@/admin/lib/hr-auth-persist");
+            if (cancelled || gen !== applyGen || cloudUid) return;
+            // Prefer cloud Auth path; if Auth is gone (Opera storage quirk) keep reconnect UX
+            // via local session or prior cloud email hint — never strand empty-looking local.
+            const reconnectMail = resolveHrReconnectEmail({
+              localSessionEmail: readHrLocalSessionEmail(),
+              cloudHintEmail: readHrCloudEmailHint(),
+              fallbackEmail: "",
+            });
+            if (cancelled || gen !== applyGen || cloudUid) return;
+            if (reconnectMail) {
+              setLocalOnly(true);
+              setEmail(reconnectMail);
+              setAuthedState(true);
+              void startLocalOnlyGuard();
+            } else {
+              stopLocalOnlyGuard();
+              setLocalOnly(false);
+              setEmail("");
+              setAuthedState(false);
+            }
+          } catch {
+            if (cancelled || gen !== applyGen || cloudUid) return;
             stopLocalOnlyGuard();
             setLocalOnly(false);
             setEmail("");
             setAuthedState(false);
           }
-        } catch {
-          if (cancelled || gen !== applyGen || cloudUid) return;
-          stopLocalOnlyGuard();
-          setLocalOnly(false);
-          setEmail("");
-          setAuthedState(false);
         }
+      } catch (err) {
+        console.error("[Admin boot] apply failed:", err);
+      } finally {
+        markReady(gen);
       }
-      if (!cancelled && gen === applyGen) setReady(true);
     };
 
     const wakeAuth = () => {
@@ -671,15 +714,27 @@ export function AdminApp() {
       });
     };
 
+    // Failsafe: hung Auth/network must never leave ready=false (permanent white screen).
+    const bootFailsafe = setTimeout(() => {
+      if (!cancelled) setReady(true);
+    }, ADMIN_BOOT_READY_FAILSAFE_MS);
+
     // Soft refresh: recover Auth (incl. Opera backup + expired refresh) before local-only.
     // Also listen for INITIAL_SESSION / TOKEN_REFRESHED — ignoring those left a local-only badge.
     void (async () => {
-      const session = await recoverHrAuthSession(authClient);
-      if (cancelled) return;
-      // forceSignOut when recover found nothing — allow local-only / lock screen.
-      await apply(session?.user?.id ?? null, session?.user?.email ?? "", {
-        forceSignOut: !session?.user?.id,
-      });
+      try {
+        const session = await recoverHrAuthSession(authClient, {
+          timeoutMs: HR_AUTH_RECOVER_TIMEOUT_MS,
+        });
+        if (cancelled) return;
+        // forceSignOut when recover found nothing — allow local-only / lock screen.
+        await apply(session?.user?.id ?? null, session?.user?.email ?? "", {
+          forceSignOut: !session?.user?.id,
+        });
+      } catch (err) {
+        console.error("[Admin boot] recover failed:", err);
+        if (!cancelled) setReady(true);
+      }
     })();
     const { data: sub } = supabase.auth.onAuthStateChange((ev, session) => {
       if (ev === "INITIAL_SESSION") {
@@ -733,6 +788,7 @@ export function AdminApp() {
 
     return () => {
       cancelled = true;
+      clearTimeout(bootFailsafe);
       sub.subscription.unsubscribe();
       stopLocalOnlyGuard();
       window.removeEventListener("focus", wakeAuth);
@@ -744,7 +800,7 @@ export function AdminApp() {
   const team = useApp((s) => s.team);
   const isAdmin = isAdminHrAdmin(email, team);
   useActivityLog(authed ? email : "");
-  if (!ready) return null;
+  if (!ready) return <AdminBootShell />;
   if (!authed) {
     return (
       <AdminLockGate

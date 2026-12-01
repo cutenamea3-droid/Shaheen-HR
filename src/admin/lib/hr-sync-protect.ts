@@ -33,7 +33,36 @@ function asRecord(data: unknown): Record<string, unknown> | null {
   return data as Record<string, unknown>;
 }
 
-/** Count attendance day-rows (employee punches across days). */
+/**
+ * True when a day-rec has real attendance content (punches, leave/absent, or
+ * verified/manual work) — not an empty present stub that inflate "Entered".
+ */
+export function hrDayRecHasAttendance(rec: unknown): boolean {
+  if (!rec || typeof rec !== "object" || Array.isArray(rec)) return false;
+  const r = rec as Record<string, unknown>;
+  if (r.in != null || r.out != null || r.bin != null || r.bout != null) return true;
+  if (r.punchInAt != null || r.punchOutAt != null) return true;
+  if (r.verifiedWorkedHours != null || r.hrVerified === true) return true;
+  if (r.entryMode === "manual_override") return true;
+  if (r.otMarked === true || r.extraMarked === true || r.provisional === true) return true;
+  const status = r.status;
+  if (
+    status === "leave" ||
+    status === "absent" ||
+    status === "half" ||
+    status === "company_off" ||
+    status === "comp_off"
+  ) {
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Count attendance day-rows with real content (employee punches / statuses).
+ * Empty `{ status: "present", in: null, … }` stubs do not count — those look like
+ * Overview "0 entered / N missing" and must Prefer cloud when cloud has punches.
+ */
 export function hrAttendanceEntryCount(data: unknown): number {
   const o = asRecord(data);
   if (!o) return 0;
@@ -41,7 +70,10 @@ export function hrAttendanceEntryCount(data: unknown): number {
   if (!records || typeof records !== "object" || Array.isArray(records)) return 0;
   let n = 0;
   for (const day of Object.values(records as Record<string, unknown>)) {
-    if (day && typeof day === "object" && !Array.isArray(day)) n += Object.keys(day as object).length;
+    if (!day || typeof day !== "object" || Array.isArray(day)) continue;
+    for (const rec of Object.values(day as Record<string, unknown>)) {
+      if (hrDayRecHasAttendance(rec)) n += 1;
+    }
   }
   return n;
 }
