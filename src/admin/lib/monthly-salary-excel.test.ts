@@ -9,9 +9,8 @@ import { fixtureCleanOctober } from "./monthly-pdf-fixtures";
 import { validateMonthlySalaryRows } from "./monthly-salary-validation";
 import { useMonthlySalaryReviewStore } from "./monthly-salary-review-store";
 
-const MEDIA_OUT =
-  process.env.MEDIA_OUT ||
-  "/cursor/stores/bc-d3613374-46e9-462a-9cb1-c6de508a3c4a/media/smart-monthly-salary-system";
+/** Only write artifacts when MEDIA_OUT is explicitly set (CI has no Cursor store mounts). */
+const MEDIA_OUT = process.env.MEDIA_OUT?.trim() || "";
 
 function cellFormula(cell: ExcelJS.Cell): string {
   const direct = (cell as ExcelJS.Cell & { formula?: string }).formula;
@@ -98,25 +97,25 @@ describe("November salary Excel (template + Unpaid/Absent column)", () => {
     expect(cellFormula(gws.getCell("D21"))).toBe("=SUM(D7:D20)");
     expect(cellFormula(gws.getCell("S21"))).toBe("=SUM(S7:S20)");
 
-    mkdirSync(MEDIA_OUT, { recursive: true });
-    const out = resolve(MEDIA_OUT, "Shaheen_November_2026_Salary_Generated.xlsx");
-    writeFileSync(out, Buffer.from(await generated.xlsx.writeBuffer()));
-    expect(existsSync(out)).toBe(true);
-
-    // Side-by-side note vs original template (structure delta documented)
-    const note = resolve(MEDIA_OUT, "nov-template-compare.txt");
-    writeFileSync(
-      note,
-      [
-        "November 2026 Salary Excel — template compare (extended)",
-        "Base template formulas preserved with column shift after Paid Leave.",
-        "NEW column G: Unpaid Leave / Absent Days",
-        "Payable formula uses E+F-H/2 (half); unpaid G is NOT subtracted again.",
-        "Advance/Deduction is independent — validation warns on double-deduction risk.",
-        "CF: payable I, bonus status Q, probation R",
-        "RESULT: PASS (extended template)",
-        "",
-      ].join("\n"),
-    );
+    if (MEDIA_OUT) {
+      mkdirSync(MEDIA_OUT, { recursive: true });
+      const out = resolve(MEDIA_OUT, "Shaheen_November_2026_Salary_Generated.xlsx");
+      writeFileSync(out, Buffer.from(await generated.xlsx.writeBuffer()));
+      expect(existsSync(out)).toBe(true);
+      const note = resolve(MEDIA_OUT, "nov-template-compare.txt");
+      writeFileSync(
+        note,
+        [
+          "November 2026 Salary Excel — template compare (extended)",
+          "Base template formulas preserved with column shift after Paid Leave.",
+          "NEW column G: Unpaid Leave / Absent Days",
+          "Payable formula uses E+F-H/2 (half); unpaid G is NOT subtracted again.",
+          "Advance/Deduction is independent — validation warns on double-deduction risk.",
+          "CF: payable I, bonus status Q, probation R",
+          "RESULT: PASS (extended template)",
+          "",
+        ].join("\n"),
+      );
+    }
   });
 });
