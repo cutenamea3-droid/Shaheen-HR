@@ -71,6 +71,7 @@ import {
 } from "@/admin/lib/hr-auth-persist";
 import { isPreviewIsolated } from "@/lib/preview-isolated";
 import { BackupButtons, downloadBackup } from "@/admin/components/hr/Settings";
+import { startWorkforcePerformanceAuto } from "@/admin/lib/workforce-performance-auto";
 
 /** Soft ceiling so hung startSync cannot leave Admin on a blank ready=false screen. */
 const ADMIN_BOOT_READY_FAILSAFE_MS = 10_000;
@@ -800,6 +801,7 @@ export function AdminApp() {
   const team = useApp((s) => s.team);
   const isAdmin = isAdminHrAdmin(email, team);
   useActivityLog(authed ? email : "");
+  useWorkforcePerformanceAutoStart(ready && authed);
   if (!ready) return <AdminBootShell />;
   if (!authed) {
     return (
@@ -1014,4 +1016,12 @@ function useActivityLog(who: string) {
       }
     });
   }, [who]);
+}
+
+/** Local auto Monthly Workforce Performance (Edge cron blocked — Lovable Cloud). */
+function useWorkforcePerformanceAutoStart(ready: boolean) {
+  useEffect(() => {
+    if (!ready) return;
+    startWorkforcePerformanceAuto();
+  }, [ready]);
 }

@@ -1,14 +1,28 @@
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useApp } from "@/admin/lib/store";
 import { monthDays } from "@/admin/lib/calc";
 import {
   dailyAttendance, dailyCombined, dailyPerformance, downloadCsv, downloadExcel, downloadPdf, downloadPayrollCsv,
   monthlyAttendance, monthlyOvertime, monthlyPerformance, type Table,
 } from "@/admin/lib/reports";
-import { downloadMonthlyPdf, type MonthlyPdfMode } from "@/admin/lib/monthly-pdf";
+import { downloadMonthlyPdf, loadLogoDataUrl, type MonthlyPdfMode } from "@/admin/lib/monthly-pdf";
 import { downloadEmployeeReportPdf } from "@/admin/lib/employee-report-pdf";
 import { useMonthClosing } from "@/admin/lib/month-closing";
 import { useHrAuditHistory } from "@/admin/lib/hr-audit-history";
+import {
+  base64ToBytes,
+  resolveMonthExcludeIds,
+  useWorkforcePerformance,
+  workforceStatusLabel,
+  WORKFORCE_EDGE_CRON_BLOCKER,
+} from "@/admin/lib/workforce-performance-store";
+import {
+  openWorkforcePdfBytes,
+  previewWorkforcePdfBytes,
+  workforcePdfFilename,
+} from "@/admin/lib/workforce-performance-pdf";
+import { buildWorkforcePerformanceModel } from "@/admin/lib/workforce-performance-model";
+import { scheduleWorkforcePerformanceRegen } from "@/admin/lib/workforce-performance-auto";
 import { SectionTitle, todayStr } from "./common";
 
 const asText = (v: unknown) => (v == null ? "" : typeof v === "string" ? v : String(v));
@@ -54,6 +68,28 @@ export function Reports() {
   const monthRec = useMonthClosing((st) => st.months[month]);
   const recordAudit = useHrAuditHistory((st) => st.record);
   const who = "HR";
+  const wfReport = useWorkforcePerformance((st) => st.reports[month] ?? null);
+  const wfOverride = useWorkforcePerformance((st) => st.overrides[month]);
+  const setWfExclude = useWorkforcePerformance((st) => st.setExcludeIds);
+  const regenerateWf = useWorkforcePerformance((st) => st.regenerate);
+  const edgeCronBlocker = useWorkforcePerformance((st) => st.edgeCronBlocker);
+
+  const monthEmployees = useMemo(() => {
+    const model = buildWorkforcePerformanceModel(data, month, {});
+    const ids = new Map<string, string>();
+    for (const e of model.included) ids.set(e.id, e.name);
+    for (const e of model.excluded) ids.set(e.id, e.name);
+    return [...ids.entries()].map(([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name));
+  }, [depts, employees, records, perf, s.settings, month]);
+
+  const defaultExcluded = useMemo(
+    () => new Set(resolveMonthExcludeIds(data, month, wfOverride)),
+    [employees, month, wfOverride],
+  );
+
+  useEffect(() => {
+    scheduleWorkforcePerformanceRegen(200);
+  }, [month, records, perf, employees, wfOverride]);
 
   const onMonthChange = (m: string) => {
     if (!m) return;
@@ -62,6 +98,48 @@ export function Reports() {
     setFrom(md[0]!);
     setTo(md[md.length - 1]!);
     setCloseMsg("");
+  };
+
+  const toggleWfExclude = (id: string) => {
+    const cur = new Set(defaultExcluded);
+    if (cur.has(id)) cur.delete(id);
+    else cur.add(id);
+    setWfExclude(month, [...cur]);
+  };
+
+  const ensureWfReport = async () => {
+    const logo = await loadLogoDataUrl();
+    return regenerateWf(data, month, { company, logo, force: true });
+  };
+
+  const onWfPreview = async () => {
+    const { report, model } = await ensureWfReport();
+    if (model.empty || !report.pdfBase64) {
+      setCloseMsg(model.emptyMessage);
+      return;
+    }
+    previewWorkforcePdfBytes(base64ToBytes(report.pdfBase64));
+    recordAudit({
+      who,
+      kind: "pdf_workforce",
+      detail: `Workforce Performance preview ${workforceStatusLabel(month, report.status)}`,
+      month,
+    });
+  };
+
+  const onWfDownload = async () => {
+    const { report, model } = await ensureWfReport();
+    if (model.empty || !report.pdfBase64) {
+      setCloseMsg(model.emptyMessage);
+      return;
+    }
+    openWorkforcePdfBytes(base64ToBytes(report.pdfBase64), report.filename || workforcePdfFilename(month));
+    recordAudit({
+      who,
+      kind: "pdf_workforce",
+      detail: `Workforce Performance download ${workforceStatusLabel(month, report.status)} v${report.version}`,
+      month,
+    });
   };
 
   const exportMonthly = (mode: MonthlyPdfMode) => {
@@ -258,6 +336,94 @@ export function Reports() {
                 Employee Report PDF
               </button>
             </div>
+          </div>
+
+          <div className="admin-emp-card flex flex-col gap-3 md:col-span-2" data-testid="workforce-performance-card">
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div>
+                <h3 className="font-bold tracking-tight">Monthly Workforce Performance</h3>
+                <p className="mt-0.5 text-sm leading-snug text-muted-foreground">
+                  Automatic 3-page scorecard from live attendance / OT / performance. Auto-includes staff with records;
+                  optional HR exclude is per-month only (Nov 2026 defaults exclude Toqeer).
+                </p>
+              </div>
+              <span
+                className={`chip font-semibold ${
+                  wfReport?.status === "ready"
+                    ? "bg-primary/10 text-primary"
+                    : wfReport?.status === "needs_review"
+                      ? "bg-destructive/10 text-destructive"
+                      : "bg-muted text-muted-foreground"
+                }`}
+              >
+                {workforceStatusLabel(month, wfReport?.status ?? "empty")}
+              </span>
+            </div>
+            <div className="text-xs text-muted-foreground space-y-0.5">
+              {wfReport?.generatedAt ? (
+                <p>
+                  Generated {new Date(wfReport.generatedAt).toLocaleString()}
+                  {wfReport.updatedAt && wfReport.updatedAt !== wfReport.generatedAt
+                    ? ` · Updated ${new Date(wfReport.updatedAt).toLocaleString()}`
+                    : ""}
+                  {wfReport.version ? ` · v${wfReport.version}` : ""}
+                </p>
+              ) : (
+                <p>Waiting for first automatic generation…</p>
+              )}
+              {wfReport?.summary ? <p>{wfReport.summary}</p> : null}
+              {wfReport?.status === "needs_review" && wfReport.issues.length > 0 ? (
+                <p className="text-destructive">{wfReport.issues[0]}</p>
+              ) : null}
+              <p title={edgeCronBlocker || WORKFORCE_EDGE_CRON_BLOCKER}>
+                Server schedule: Needs Review — local Admin auto-generation is active (Lovable Cloud Edge cron blocked).
+              </p>
+            </div>
+            {monthEmployees.length > 0 && (
+              <div className="rounded-md border border-border/60 p-2">
+                <p className="mb-1 text-xs font-semibold text-muted-foreground">Include employees (uncheck to exclude this month only)</p>
+                <div className="flex max-h-28 flex-wrap gap-x-3 gap-y-1 overflow-y-auto text-sm">
+                  {monthEmployees.map((e) => (
+                    <label key={e.id} className="inline-flex items-center gap-1.5">
+                      <input
+                        type="checkbox"
+                        checked={!defaultExcluded.has(e.id)}
+                        onChange={() => toggleWfExclude(e.id)}
+                        aria-label={`Include ${e.name}`}
+                      />
+                      <span>{e.name}</span>
+                    </label>
+                  ))}
+                </div>
+              </div>
+            )}
+            <div className="admin-toolbar flex-wrap">
+              <button type="button" className="btn-primary" onClick={() => void onWfPreview()}>
+                Preview
+              </button>
+              <button type="button" className="btn-primary" onClick={() => void onWfDownload()}>
+                Download
+              </button>
+              <button
+                type="button"
+                className="btn-ghost"
+                onClick={() => void ensureWfReport().then((r) => setCloseMsg(workforceStatusLabel(month, r.report.status)))}
+              >
+                Regenerate now
+              </button>
+            </div>
+            {wfReport?.history && wfReport.history.length > 0 && (
+              <details className="text-xs text-muted-foreground">
+                <summary className="cursor-pointer font-semibold">Version history ({wfReport.history.length})</summary>
+                <ul className="mt-1 space-y-0.5">
+                  {wfReport.history.map((h) => (
+                    <li key={`${h.version}-${h.at}`}>
+                      v{h.version} · {workforceStatusLabel(month, h.status)} · {new Date(h.at).toLocaleString()} · {h.summary}
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            )}
           </div>
 
           <Card title="Monthly attendance" sub="Days, hours, late, over break, miss punches, leaves, notes" make={() => monthlyAttendance(data, month)} name={`monthly-attendance-${month}`} />
