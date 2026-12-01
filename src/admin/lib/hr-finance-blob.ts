@@ -29,6 +29,11 @@ import type { HrAuditEvent } from "./hr-audit-history";
 import { normalizeHrAuditEvent } from "./hr-audit-history";
 import type { OtApprovalRow } from "./ot-approval";
 import { asPayrollPolicy, DEFAULT_PAYROLL_POLICY, type PayrollPolicy } from "./payroll-policy";
+import {
+  emptyMonthlySalaryFinanceSlice,
+  type MonthlySalaryFinanceSlice,
+} from "./monthly-salary-types";
+import { healMonthlySalaryFinanceSlice } from "./monthly-salary-review-store";
 
 export const HR_FINANCE_SYNC_KEY = "hrFinance" as const;
 
@@ -59,6 +64,8 @@ export type HrFinanceBlob = {
     extraPays: HolidayExtraPayRow[];
     outcomes: CompanyOffOutcomeRow[];
   };
+  /** Monthly Salary Review — profiles, adjustments, leave carry, snapshots (additive JSON). */
+  monthlySalary: MonthlySalaryFinanceSlice;
 };
 
 const asArr = <T>(v: unknown): T[] => (Array.isArray(v) ? (v as T[]) : []);
@@ -174,6 +181,7 @@ export function emptyHrFinanceBlob(): HrFinanceBlob {
     },
     hrAudit: [],
     companyOff: { events: [], credits: [], extraPays: [], outcomes: [] },
+    monthlySalary: emptyMonthlySalaryFinanceSlice(),
   };
 }
 
@@ -257,5 +265,6 @@ export function healHrFinanceBlob(raw: unknown): HrFinanceBlob {
         ),
       };
     })(),
+    monthlySalary: healMonthlySalaryFinanceSlice(o.monthlySalary),
   };
 }

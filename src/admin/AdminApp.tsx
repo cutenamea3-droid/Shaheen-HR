@@ -22,6 +22,7 @@ import {
   Users,
   Wallet,
   Scale,
+  Sheet,
 } from "lucide-react";
 import { AdminIslandBoundary } from "@/admin/components/AdminIslandBoundary";
 import { MyAccount } from "@/admin/components/hr/MyAccount";
@@ -35,6 +36,7 @@ import { MyHrToday } from "@/admin/components/hr/MyHrToday";
 import { SalaryPayments } from "@/admin/components/hr/SalaryPayments";
 import { ExpensesManagement } from "@/admin/components/hr/ExpensesManagement";
 import { PayrollVerify } from "@/admin/components/hr/PayrollVerify";
+import { MonthlySalaryReview } from "@/admin/components/hr/MonthlySalaryReview";
 import { AuditHistory } from "@/admin/components/hr/AuditHistory";
 import { useApp } from "@/admin/lib/store";
 import { supabase } from "@/admin/integrations/supabase/client";
@@ -499,6 +501,7 @@ const TABS = [
   ["directory", "Directory", EmployeeDirectory, FolderKanban],
   ["salary-pay", "Salary pay", SalaryPayments, Banknote],
   ["payroll-verify", "Payroll verify", PayrollVerify, Scale],
+  ["monthly-salary", "Monthly Salary", MonthlySalaryReview, Sheet],
   ["expenses", "Expenses", ExpensesManagement, Wallet],
   ["settings", "Settings", SettingsPanel, Settings],
 ] as const;
@@ -506,7 +509,7 @@ const TABS = [
 const OPS_IDS = new Set(["hr-today", "overview", "attendance", "leave", "company-off", "performance", "overtime"]);
 const REPORT_IDS = new Set(["reports", "audit-history", "tasks"]);
 const PEOPLE_IDS = new Set(["team", "directory"]);
-const FINANCE_IDS = new Set(["salary-pay", "payroll-verify", "expenses"]);
+const FINANCE_IDS = new Set(["salary-pay", "payroll-verify", "monthly-salary", "expenses"]);
 const CONFIG_IDS = new Set(["settings"]);
 
 const TAB_TITLE: Record<string, string> = {
@@ -524,6 +527,7 @@ const TAB_TITLE: Record<string, string> = {
   directory: "Employee Directory",
   "salary-pay": "Salary payments",
   "payroll-verify": "Payroll verification",
+  "monthly-salary": "Monthly Salary Review",
   expenses: "Expenses Management",
   settings: "Settings",
   account: "My Account",

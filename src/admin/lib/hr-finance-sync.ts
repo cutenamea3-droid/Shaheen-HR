@@ -16,12 +16,14 @@ import {
 } from "./hr-finance-blob";
 import { useOtApprovalStore } from "./ot-approval";
 import { usePayrollPolicyStore } from "./payroll-policy";
+import { useMonthlySalaryReviewStore } from "./monthly-salary-review-store";
 
 export { HR_FINANCE_SYNC_KEY };
 
 export function exportHrFinanceBlob(): HrFinanceBlob {
   const live = useEmployeeFinanceLive.getState();
   const expenses = useExpensesStore.getState();
+  const salary = useMonthlySalaryReviewStore.getState();
   return healHrFinanceBlob({
     version: 1,
     meta: live.meta,
@@ -44,6 +46,13 @@ export function exportHrFinanceBlob(): HrFinanceBlob {
       credits: useCompanyOffStore.getState().credits,
       extraPays: useCompanyOffStore.getState().extraPays,
       outcomes: useCompanyOffStore.getState().outcomes,
+    },
+    monthlySalary: {
+      payrollProfiles: salary.payrollProfiles,
+      adjustments: salary.adjustments,
+      adjustmentEvents: salary.adjustmentEvents,
+      leaveCarry: salary.leaveCarry,
+      snapshots: salary.snapshots,
     },
   });
 }
@@ -75,6 +84,7 @@ export function importHrFinanceBlob(raw: unknown): void {
     extraPays: blob.companyOff.extraPays,
     outcomes: blob.companyOff.outcomes,
   });
+  useMonthlySalaryReviewStore.getState().applySlice(blob.monthlySalary);
 }
 
 type Unsub = () => void;
@@ -89,6 +99,7 @@ export function subscribeHrFinance(listener: () => void): Unsub {
     useExpensesStore.subscribe(listener),
     useHrAuditHistory.subscribe(listener),
     useCompanyOffStore.subscribe(listener),
+    useMonthlySalaryReviewStore.subscribe(listener),
   ];
   return () => unsubs.forEach((u) => u());
 }
