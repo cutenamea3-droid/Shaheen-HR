@@ -8,7 +8,12 @@ describe("employee report days guards", () => {
     expect(src).toMatch(/Array\.isArray\(emp\.days\)/);
     expect(src).toMatch(/Array\.isArray\(model\.employees\)/);
     expect(src).toMatch(/Array\.isArray\(data\.employees\)/);
-    expect(src).toMatch(/asText\(d\.rec\.note\)\.slice\(0,\s*80\)/);
-    expect(src).not.toMatch(/\(d\.rec\.note \|\| ""\)\.slice/);
+    // Full notes wrap via shared PDF table defaults — never truncate with .slice.
+    expect(src).toMatch(/asText\(d\.rec\.note\)/);
+    expect(src).not.toMatch(/asText\(d\.rec\.note\)\.slice\(/);
+    expect(src).not.toMatch(/recNote\.slice\(/);
+    expect(src).not.toMatch(/perfNote\.slice\(/);
+    expect(src).toMatch(/withAdminPdfTableDefaults/);
+    expect(src).toMatch(/overflow:\s*["']linebreak["']/);
   });
 });
