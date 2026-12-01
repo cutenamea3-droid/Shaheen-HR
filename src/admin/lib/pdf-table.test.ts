@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { jsPDF } from "jspdf";
-import { measureWrappedText, withAdminPdfTableDefaults } from "./pdf-table";
+import {
+  ADMIN_PDF_CELL_SAFETY_PT,
+  measureWrappedText,
+  raiseMinCellHeight,
+  withAdminPdfTableDefaults,
+} from "./pdf-table";
 
 describe("pdf-table wrap helpers", () => {
   it("measures multi-line wrap height without truncating", () => {
@@ -18,6 +23,17 @@ describe("pdf-table wrap helpers", () => {
     expect(narrow.lines.join("")).not.toContain("...");
   });
 
+  it("preserves intentional newlines and grows with safety padding", () => {
+    const doc = new jsPDF({ unit: "pt", format: "a4" });
+    const one = "Line 1 only";
+    const ten = Array.from({ length: 10 }, (_, i) => `Line ${i + 1}: HR follow-up note`).join("\n");
+    const h1 = measureWrappedText(doc, one, { fontSize: 9, maxWidth: 160, padY: 4, safety: ADMIN_PDF_CELL_SAFETY_PT });
+    const h10 = measureWrappedText(doc, ten, { fontSize: 9, maxWidth: 160, padY: 4, safety: ADMIN_PDF_CELL_SAFETY_PT });
+    expect(h10.lineCount).toBeGreaterThanOrEqual(10);
+    expect(h10.height).toBeGreaterThan(h1.height * 4);
+    expect(h10.lines.join("\n")).toContain("Line 10");
+  });
+
   it("forces linebreak + everyPage headers in shared defaults", () => {
     const opts = withAdminPdfTableDefaults({
       styles: { overflow: "ellipsize", fontSize: 8 },
@@ -25,5 +41,15 @@ describe("pdf-table wrap helpers", () => {
     expect(opts.styles?.overflow).toBe("linebreak");
     expect(opts.showHead).toBe("everyPage");
     expect(opts.rowPageBreak).toBe("auto");
+  });
+
+  it("raiseMinCellHeight never shrinks an existing floor", () => {
+    const hook = {
+      cell: { styles: { minCellHeight: 40 } },
+    } as unknown as Parameters<typeof raiseMinCellHeight>[0];
+    raiseMinCellHeight(hook, 28);
+    expect(hook.cell.styles.minCellHeight).toBe(40);
+    raiseMinCellHeight(hook, 55);
+    expect(hook.cell.styles.minCellHeight).toBe(55);
   });
 });

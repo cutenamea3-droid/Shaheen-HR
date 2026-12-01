@@ -7,9 +7,12 @@ import { jsPDF } from "jspdf";
 import autoTable from "jspdf-autotable";
 import { loadLogoDataUrl, setLogoCacheForTests } from "./monthly-pdf";
 import {
+  ADMIN_PDF_CELL_SAFETY_PT,
+  applySharedRowMinHeight,
   cellTextTopY,
   clearCellTextAfterMeasure,
   measureWrappedText,
+  raiseMinCellHeight,
   withAdminPdfTableDefaults,
 } from "./pdf-table";
 import type { Data } from "./reports";
@@ -234,6 +237,78 @@ function remarksPlain(segs: RemarkSeg[]): string {
   return segs.map((s) => s.text).join(" · ");
 }
 
+const REMARK_LINE_GAP = 1.5;
+
+function remarkFontStyle(tone: RemarkSeg["tone"]): "bold" | "normal" {
+  return tone === "flag" ? "bold" : "normal";
+}
+
+function applyRemarkTone(doc: jsPDF, tone: RemarkSeg["tone"], fontSize: number) {
+  doc.setFont("helvetica", remarkFontStyle(tone)).setFontSize(fontSize);
+  if (tone === "flag") doc.setTextColor(...DAILY_THEME.red);
+  else if (tone === "ot") doc.setTextColor(...DAILY_THEME.green);
+  else if (tone === "muted") doc.setTextColor(...DAILY_THEME.muted);
+  else doc.setTextColor(...DAILY_THEME.ink);
+}
+
+/**
+ * Layout remark segments with the same wrap rules as paint (bold flags are wider).
+ * Returns baseline Y of the last line (paint origin) and total lines used.
+ */
+function layoutRemarkSegs(
+  doc: jsPDF,
+  segs: RemarkSeg[],
+  x: number,
+  y: number,
+  maxW: number,
+  fontSize: number,
+  paint: boolean,
+): { bottomY: number; lineCount: number } {
+  if (!segs.length) {
+    if (paint) {
+      doc.setTextColor(...DAILY_THEME.muted);
+      doc.setFont("helvetica", "normal").setFontSize(fontSize);
+      doc.text(DASH, x, y);
+    }
+    return { bottomY: y, lineCount: 1 };
+  }
+  const gap = " · ";
+  let cx = x;
+  let cy = y;
+  let lineCount = 1;
+  const lineH = fontSize + REMARK_LINE_GAP;
+  for (let i = 0; i < segs.length; i++) {
+    const seg = segs[i]!;
+    const chunk = i === 0 ? seg.text : gap + seg.text;
+    applyRemarkTone(doc, seg.tone, fontSize);
+    const remain = Math.max(1, maxW - (cx - x));
+    const parts = doc.splitTextToSize(chunk, remain) as string[];
+    if (parts.length === 1 && doc.getTextWidth(chunk) <= remain + 0.5) {
+      if (paint) doc.text(chunk, cx, cy);
+      cx += doc.getTextWidth(chunk);
+    } else {
+      if (cx > x && parts[0]) {
+        cy += lineH;
+        cx = x;
+        lineCount += 1;
+      }
+      const full = doc.splitTextToSize(seg.text, maxW) as string[];
+      full.forEach((line, li) => {
+        applyRemarkTone(doc, seg.tone, fontSize);
+        if (paint) doc.text(line, cx, cy);
+        if (li < full.length - 1) {
+          cy += lineH;
+          cx = x;
+          lineCount += 1;
+        } else {
+          cx += doc.getTextWidth(line);
+        }
+      });
+    }
+  }
+  return { bottomY: cy, lineCount };
+}
+
 /** Returns bottom Y after the last drawn line (for stacking HR notes under remarks). */
 function drawRemarkSegs(
   doc: jsPDF,
@@ -243,73 +318,29 @@ function drawRemarkSegs(
   maxW: number,
   fontSize = 9.1,
 ): number {
-  if (!segs.length) {
-    doc.setTextColor(...DAILY_THEME.muted);
-    doc.setFont("helvetica", "normal").setFontSize(fontSize);
-    doc.text(DASH, x, y);
-    return y;
-  }
-  const gap = " · ";
-  let cx = x;
-  let cy = y;
-  const lineH = fontSize + 1.5;
-  for (let i = 0; i < segs.length; i++) {
-    const seg = segs[i]!;
-    const chunk = i === 0 ? seg.text : gap + seg.text;
-    doc.setFont("helvetica", seg.tone === "flag" ? "bold" : "normal").setFontSize(fontSize);
-    if (seg.tone === "flag") doc.setTextColor(...DAILY_THEME.red);
-    else if (seg.tone === "ot") doc.setTextColor(...DAILY_THEME.green);
-    else if (seg.tone === "muted") doc.setTextColor(...DAILY_THEME.muted);
-    else doc.setTextColor(...DAILY_THEME.ink);
-
-    const parts = doc.splitTextToSize(chunk, maxW - (cx - x)) as string[];
-    if (parts.length === 1 && doc.getTextWidth(chunk) <= maxW - (cx - x) + 0.5) {
-      doc.text(chunk, cx, cy);
-      cx += doc.getTextWidth(chunk);
-    } else {
-      // wrap: finish current line then continue
-      if (cx > x && parts[0]) {
-        cy += lineH;
-        cx = x;
-      }
-      const full = doc.splitTextToSize(seg.text, maxW) as string[];
-      full.forEach((line, li) => {
-        if (seg.tone === "flag") {
-          doc.setTextColor(...DAILY_THEME.red);
-          doc.setFont("helvetica", "bold").setFontSize(fontSize);
-        } else if (seg.tone === "ot") {
-          doc.setTextColor(...DAILY_THEME.green);
-          doc.setFont("helvetica", "normal").setFontSize(fontSize);
-        } else if (seg.tone === "muted") {
-          doc.setTextColor(...DAILY_THEME.muted);
-          doc.setFont("helvetica", "normal").setFontSize(fontSize);
-        } else {
-          doc.setTextColor(...DAILY_THEME.ink);
-          doc.setFont("helvetica", "normal").setFontSize(fontSize);
-        }
-        doc.text(line, cx, cy);
-        if (li < full.length - 1) {
-          cy += lineH;
-          cx = x;
-        } else {
-          cx += doc.getTextWidth(line);
-        }
-      });
-    }
-  }
-  return cy;
+  return layoutRemarkSegs(doc, segs, x, y, maxW, fontSize, true).bottomY;
 }
 
-/** Estimate wrapped height for remark segments (measure-then-expand). */
+/** Estimate wrapped height for remark segments (bold-aware, matches paint). */
 function measureRemarksHeight(doc: jsPDF, segs: RemarkSeg[], maxW: number, fontSize: number, padY: number) {
-  const plain = remarksPlain(segs);
-  return measureWrappedText(doc, plain === DASH ? " " : plain, {
+  const lineH = fontSize + REMARK_LINE_GAP;
+  if (!segs.length) {
+    return lineH + padY;
+  }
+  const { lineCount } = layoutRemarkSegs(doc, segs, 0, 0, maxW, fontSize, false);
+  return lineCount * lineH + padY;
+}
+
+/** HR note / multiline body height with safety so text never touches borders. */
+function measureHrNoteHeight(doc: jsPDF, note: string, maxW: number, fontSize: number, padY: number) {
+  const text = (note || "").trim() ? note : " ";
+  return measureWrappedText(doc, text, {
     fontSize,
     maxWidth: maxW,
     padY,
     fontStyle: "normal",
-    // Matches drawRemarkSegs lineH = fontSize + 1.5
-    lineHeightFactor: (fontSize + 1.5) / fontSize,
+    lineHeightFactor: (fontSize + REMARK_LINE_GAP) / fontSize,
+    safety: ADMIN_PDF_CELL_SAFETY_PT,
   }).height;
 }
 
@@ -636,6 +667,61 @@ function renderTable(
   const pad = compact
     ? { top: 2.2, bottom: 2.2, left: 2.2, right: 2.2 }
     : { top: 3.5, bottom: 3.5, left: 3, right: 3 };
+  const padX = (pad.left ?? 0) + (pad.right ?? 0);
+  const padY = (pad.top ?? 0) + (pad.bottom ?? 0);
+  const floorH = compact ? 24 : 28;
+
+  /** One shared min height per body row = tallest content (remarks / HR / rating). */
+  const rowMinHeights = body.map((rowCells) => {
+    let maxH = floorH;
+    rowCells.forEach((cell, colIdx) => {
+      if (!cell || typeof cell !== "object" || !cell._meta) return;
+      const meta = cell._meta;
+      const colW = widths[colIdx] ?? 80;
+      const textW = Math.max(8, colW - padX);
+      if (meta.kind === "remarks" && meta.remarks) {
+        maxH = Math.max(maxH, measureRemarksHeight(doc, meta.remarks, textW, 9.0, padY) + ADMIN_PDF_CELL_SAFETY_PT);
+      } else if (meta.kind === "hrNote") {
+        maxH = Math.max(maxH, measureHrNoteHeight(doc, meta.hrNote || "", textW, 9.1, padY));
+      } else if (meta.kind === "combinedNotes") {
+        const remH = measureRemarksHeight(doc, meta.combinedRemarks ?? [], textW, 8.8, 0);
+        const hasHr = !!(meta.combinedHr && meta.combinedHr.trim());
+        let hrH = 0;
+        if (hasHr) {
+          doc.setFont("helvetica", "bold").setFontSize(8.8);
+          const prefixW = doc.getTextWidth("HR note: ");
+          hrH = measureWrappedText(doc, meta.combinedHr!, {
+            fontSize: 8.8,
+            maxWidth: Math.max(8, textW - prefixW),
+            padY: 0,
+            lineHeightFactor: (8.8 + REMARK_LINE_GAP) / 8.8,
+            safety: ADMIN_PDF_CELL_SAFETY_PT,
+          }).height;
+        }
+        const gap = meta.combinedRemarks?.length && hasHr ? 11 : 0;
+        maxH = Math.max(maxH, remH + hrH + gap + padY);
+      } else if (meta.kind === "ratingIssue") {
+        const label = meta.rating || DASH;
+        const issue = meta.issue?.trim() ?? "";
+        const labelH = measureWrappedText(doc, label, {
+          fontSize: 9.2,
+          maxWidth: textW,
+          fontStyle: "bold",
+          padY: 0,
+        }).height;
+        const issueH = issue
+          ? measureWrappedText(doc, issue, {
+              fontSize: 8.4,
+              maxWidth: textW,
+              padY: 0,
+              lineHeightFactor: (8.4 + REMARK_LINE_GAP) / 8.4,
+            }).height
+          : 0;
+        maxH = Math.max(maxH, labelH + issueH + padY + (issue ? 2 : 0) + ADMIN_PDF_CELL_SAFETY_PT);
+      }
+    });
+    return maxH;
+  });
 
   autoTable(
     doc,
@@ -644,6 +730,8 @@ function renderTable(
       head,
       body,
       theme: "grid",
+      // Prefer whole-row page breaks so custom-painted remarks/rating never clip mid-cell.
+      rowPageBreak: "avoid",
       margin: { left: MARGIN.left, right: MARGIN.right, top: MARGIN.top, bottom: compact ? 42 : MARGIN.bottom },
       styles: {
         font: "helvetica",
@@ -654,7 +742,7 @@ function renderTable(
         lineColor: DAILY_THEME.border,
         lineWidth: 0.55,
         textColor: DAILY_THEME.ink,
-        minCellHeight: compact ? 24 : 28,
+        minCellHeight: floorH,
       },
       headStyles: {
         fillColor: DAILY_THEME.green,
@@ -690,56 +778,11 @@ function renderTable(
         if (cell && typeof cell === "object" && cell.styles) {
           Object.assign(hook.cell.styles, cell.styles);
         }
-        // Do NOT clear text here — wrap height is measured from placeholder content after this hook.
-        // Column width is not final yet; use configured widths for measure-then-expand.
-        const meta = cell && typeof cell === "object" ? cell._meta : undefined;
-        if (!meta) return;
-        const colW = widths[hook.column.index] ?? hook.cell.width ?? 80;
-        const padX = (pad.left ?? 0) + (pad.right ?? 0);
-        const padY = (pad.top ?? 0) + (pad.bottom ?? 0);
-        const textW = Math.max(8, colW - padX);
-        if (meta.kind === "remarks" && meta.remarks) {
-          const h = measureRemarksHeight(doc, meta.remarks, textW, 9.0, padY);
-          hook.cell.styles.minCellHeight = Math.max(hook.cell.styles.minCellHeight ?? 0, h);
-        } else if (meta.kind === "combinedNotes") {
-          // Match custom paint: remarks block, then +11pt, then "HR note: " + wrapped body.
-          const remH = measureRemarksHeight(doc, meta.combinedRemarks ?? [], textW, 8.8, 0);
-          const hasHr = !!(meta.combinedHr && meta.combinedHr.trim());
-          let hrH = 0;
-          if (hasHr) {
-            doc.setFont("helvetica", "bold").setFontSize(8.8);
-            const prefixW = doc.getTextWidth("HR note: ");
-            hrH = measureWrappedText(doc, meta.combinedHr!, {
-              fontSize: 8.8,
-              maxWidth: Math.max(8, textW - prefixW),
-              padY: 0,
-              // drawRemarkSegs / multi-line text uses ~fontSize+1.5 spacing
-              lineHeightFactor: (8.8 + 1.5) / 8.8,
-            }).height;
-          }
-          const gap = (meta.combinedRemarks?.length ? remH : 0) && hasHr ? 11 : 0;
-          const safety = 6; // keep last descenders inside the cell border
-          hook.cell.styles.minCellHeight = Math.max(
-            hook.cell.styles.minCellHeight ?? 0,
-            remH + hrH + gap + padY + safety,
-          );
-        } else if (meta.kind === "ratingIssue") {
-          const label = meta.rating || DASH;
-          const issue = meta.issue?.trim() ?? "";
-          const labelH = measureWrappedText(doc, label, {
-            fontSize: 9.2,
-            maxWidth: textW,
-            fontStyle: "bold",
-            padY: 0,
-          }).height;
-          const issueH = issue
-            ? measureWrappedText(doc, issue, { fontSize: 8.4, maxWidth: textW, padY: 0 }).height
-            : 0;
-          hook.cell.styles.minCellHeight = Math.max(
-            hook.cell.styles.minCellHeight ?? 0,
-            labelH + issueH + padY + (issue ? 2 : 0),
-          );
-        }
+        // Shared row height: every column uses the tallest content height so
+        // Rating/Issue borders stay aligned with remarks when notes wrap.
+        const shared = rowMinHeights[hook.row.index] ?? floorH;
+        raiseMinCellHeight(hook, shared);
+        applySharedRowMinHeight(hook, shared);
       },
       willDrawCell: (hook) => {
         if (hook.section !== "body") return;
@@ -747,6 +790,7 @@ function renderTable(
         const meta = cell && typeof cell === "object" ? cell._meta : undefined;
         if (meta?.kind === "remarks" || meta?.kind === "combinedNotes" || meta?.kind === "ratingIssue") {
           // Clear AFTER measure so default paint is suppressed but row height stays expanded.
+          // Do NOT redraw fills here/after — that overpaints grid borders when rows expand.
           clearCellTextAfterMeasure(hook);
         }
       },
@@ -757,49 +801,50 @@ function renderTable(
         const meta = cell._meta;
         const row = rowsRef[hook.row.index];
         if (!row) return;
-        const textW = Math.max(8, hook.cell.width - 6);
-        const topY = cellTextTopY(hook, 9.0);
+        // Use final cell dims (shared row height) for text layout — no custom fills.
+        const textW = Math.max(8, hook.cell.width - padX);
+        const textX = hook.cell.x + (pad.left ?? 3);
 
         if (meta.kind === "remarks" && meta.remarks) {
-          doc.setFillColor(...(hook.row.index % 2 === 1 ? DAILY_THEME.zebra : DAILY_THEME.white));
-          doc.rect(hook.cell.x + 0.4, hook.cell.y + 0.4, hook.cell.width - 0.8, hook.cell.height - 0.8, "F");
-          drawRemarkSegs(doc, meta.remarks, hook.cell.x + 3, topY, textW, 9.0);
+          const topY = cellTextTopY(hook, 9.0);
+          drawRemarkSegs(doc, meta.remarks, textX, topY, textW, 9.0);
           return;
         }
 
         if (meta.kind === "combinedNotes") {
-          doc.setFillColor(...(hook.row.index % 2 === 1 ? DAILY_THEME.zebra : DAILY_THEME.white));
-          doc.rect(hook.cell.x + 0.4, hook.cell.y + 0.4, hook.cell.width - 0.8, hook.cell.height - 0.8, "F");
           const segs = meta.combinedRemarks ?? [];
           const hasHr = !!(meta.combinedHr && meta.combinedHr.trim());
           const startY = cellTextTopY(hook, 8.8);
           let bottom = startY;
           if (segs.length) {
-            bottom = drawRemarkSegs(doc, segs, hook.cell.x + 3, startY, textW, 8.8);
+            bottom = drawRemarkSegs(doc, segs, textX, startY, textW, 8.8);
           } else if (!hasHr) {
             doc.setTextColor(...DAILY_THEME.muted);
             doc.setFont("helvetica", "normal").setFontSize(8.8);
-            doc.text(DASH, hook.cell.x + 3, startY);
+            doc.text(DASH, textX, startY);
           }
           if (hasHr) {
             const baseY = segs.length ? bottom + 11 : startY;
             doc.setFont("helvetica", "bold").setFontSize(8.8);
             doc.setTextColor(...DAILY_THEME.green);
             const prefix = "HR note: ";
-            doc.text(prefix, hook.cell.x + 3, baseY);
+            doc.text(prefix, textX, baseY);
             const pw = doc.getTextWidth(prefix);
             doc.setFont("helvetica", "normal").setFontSize(8.8);
             doc.setTextColor(...DAILY_THEME.ink);
+            const factor = (8.8 + REMARK_LINE_GAP) / 8.8;
+            const prevFactor = typeof doc.getLineHeightFactor === "function" ? doc.getLineHeightFactor() : 1.15;
+            doc.setLineHeightFactor(factor);
             const rest = doc.splitTextToSize(meta.combinedHr!, Math.max(8, textW - pw)) as string[];
-            doc.text(rest, hook.cell.x + 3 + pw, baseY);
+            doc.text(rest, textX + pw, baseY);
+            doc.setLineHeightFactor(prevFactor);
           }
           return;
         }
 
         if (meta.kind === "ratingIssue") {
+          // Background comes from styles.fillColor (Good/Average/Poor) — never overpaint borders.
           const tone = meta.ratingTone ?? "none";
-          doc.setFillColor(...ratingFill(tone));
-          doc.rect(hook.cell.x + 0.3, hook.cell.y + 0.3, hook.cell.width - 0.6, hook.cell.height - 0.6, "F");
           doc.setFont("helvetica", "bold").setFontSize(9.2);
           doc.setTextColor(...ratingTextColor(tone));
           const hasIssue = !!(meta.issue && meta.issue.trim());
@@ -808,8 +853,12 @@ function renderTable(
           if (hasIssue) {
             doc.setFont("helvetica", "normal").setFontSize(8.4);
             doc.setTextColor(...DAILY_THEME.red);
+            const factor = (8.4 + REMARK_LINE_GAP) / 8.4;
+            const prevFactor = typeof doc.getLineHeightFactor === "function" ? doc.getLineHeightFactor() : 1.15;
+            doc.setLineHeightFactor(factor);
             const issueLines = doc.splitTextToSize(meta.issue!, textW) as string[];
             doc.text(issueLines, hook.cell.x + hook.cell.width / 2, labelY + 11, { align: "center" });
+            doc.setLineHeightFactor(prevFactor);
           }
         }
       },
