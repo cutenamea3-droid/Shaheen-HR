@@ -118,6 +118,17 @@ function healOt(raw: unknown): Record<string, OtApprovalRow> {
     const r = row as Partial<OtApprovalRow>;
     const kind = r.kind === "additional_day" ? "additional_day" : "overtime";
     const status = r.status === "approved" || r.status === "rejected" ? r.status : "pending";
+    const source = r.source === "manual" ? "manual" : "auto";
+    const category =
+      r.category === "ordinary_additional_day" ||
+      r.category === "holiday_available" ||
+      r.category === "used_comp_off" ||
+      r.category === "converted_extra_paid" ||
+      r.category === "overtime"
+        ? r.category
+        : kind === "additional_day"
+          ? "ordinary_additional_day"
+          : "overtime";
     out[asText(id) || id] = {
       id: asText(r.id) || asText(id) || id,
       employeeId: asText(r.employeeId),
@@ -135,6 +146,10 @@ function healOt(raw: unknown): Record<string, OtApprovalRow> {
           : typeof r.decidedAt === "number" && Number.isFinite(r.decidedAt)
             ? r.decidedAt
             : Number(r.decidedAt) || null,
+      source,
+      payable: r.payable !== false && category !== "used_comp_off" && category !== "holiday_available",
+      category,
+      ...(r.audit != null ? { audit: asText(r.audit) } : {}),
     };
   }
   return out;

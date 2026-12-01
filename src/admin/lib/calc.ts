@@ -99,7 +99,8 @@ export type DayCalc = {
   satTargetMiss: boolean;
   overtimeMin: number;
   extraDay: boolean;
-  naturalExtraDay?: boolean; // Sunday (normal) / Saturday (after-hours)
+  /** Always false — Additional Day is never automatic (legacy field kept for UI compat). */
+  naturalExtraDay?: boolean;
   extraDayMin: number;
   shortMin: number;
   flags: string[]; // human readable, for notes
@@ -116,8 +117,9 @@ const LABEL = { in: "punch in", bin: "break in", bout: "break out", out: "punch 
  * - Worked hours = punch out − punch in. Break is company time, so it is NOT subtracted.
  * - After-hours (overnight) employees only: any punch numerically smaller than punch in is moved +24h.
  * - Saturday: no late, no break; only a target (default 4h) must be met.
- * - Sunday: normal employee = additional day. After-hours employee = normal duty day.
- * - Saturday for after-hours employee = additional day.
+ * - Sunday / any weekday: normal working day unless HR explicitly marks Additional Day
+ *   (`extraMarked`) or Double shift (`doubleShift`). Never auto-count as Additional Day.
+ * - Holiday work does not auto-create Additional Day pay — use Comp Off credit / convert.
  * - Overtime only counts when HR marks it (auto = worked − shift, or custom hours).
  */
 export function calcDay(
@@ -192,8 +194,10 @@ export function calcDay(
     c.flags.push("Holiday Worked");
   }
 
-  c.naturalExtraDay = (isSun && !emp.afterHours) || (isSat && emp.afterHours);
-  const extraDayType = c.naturalExtraDay || !!rec.extraMarked;
+  // Owner rule: never auto Additional Day for Sunday/Saturday/holiday — HR must check
+  // Additional Day (`extraMarked`) or Double shift (`doubleShift`).
+  c.naturalExtraDay = false;
+  const extraDayType = !!rec.extraMarked;
   const noBreakDay = isSat || rec.noBreak;
   const manual = isManualOverride(rec);
   const verifiedMin = manual ? verifiedWorkedMinutes(rec) : null;
@@ -267,16 +271,23 @@ export function calcDay(
   }
 
   // Provisional must not auto-create OT / extra day / double shift — still allow late findings.
+  // Exception: Manual Custom Hours OT is an independent HR claim (Mehtab case) and survives
+  // missing Punch Out / Incomplete / provisional attendance.
   if (provisional) {
-    c.overtimeMin = 0;
     c.extraDay = false;
     c.extraDayMin = 0;
+    if (!(rec.otMarked && rec.otMode === "custom" && Number(rec.otHours) > 0)) {
+      c.overtimeMin = 0;
+    }
   }
 
   if (extraDayType && !provisional) {
     c.extraDay = true;
     c.extraDayMin = rec.extraHours != null ? Math.round(rec.extraHours * 60) : (c.worked ?? 0);
     c.flags.push(`Additional day (${fmtHours(c.extraDayMin)} h)`);
+    // Custom OT claim can coexist on an additional-day date as its own payable line.
+    applyOtClaim(c, rec, c.expected || shiftLen);
+    if (c.overtimeMin > 0) c.flags.push(`Over time ${fmtHours(c.overtimeMin)} h`);
     return c;
   }
 
@@ -289,10 +300,7 @@ export function calcDay(
       c.flags.push(f);
       c.violations.push(f);
     }
-    if (!provisional && rec.otMarked && c.worked != null) {
-      c.overtimeMin =
-        rec.otMode === "custom" ? Math.round(rec.otHours * 60) : Math.max(0, c.worked - c.expected);
-    }
+    applyOtClaim(c, rec, c.expected);
   } else {
     c.expected = half ? Math.round(shiftLen / 2) : shiftLen;
     // Late / early-start — overnight after-hours morning-side punch-in uses +24h.
@@ -353,10 +361,7 @@ export function calcDay(
     ) {
       c.shortMin = c.expected - c.worked;
     }
-    if (!provisional && rec.otMarked && c.worked != null) {
-      c.overtimeMin =
-        rec.otMode === "custom" ? Math.round(rec.otHours * 60) : Math.max(0, c.worked - shiftLen);
-    }
+    applyOtClaim(c, rec, shiftLen);
     if (!provisional && emp.afterHours && rec.doubleShift && c.worked != null) {
       const ext =
         rec.extraHours != null ? Math.round(rec.extraHours * 60) : Math.max(0, c.worked - shiftLen);
@@ -371,8 +376,31 @@ export function calcDay(
       return c;
     }
   }
+  // Provisional incomplete day: still surface independent Custom OT claim.
+  if (provisional && rec.otMarked && rec.otMode === "custom") {
+    applyOtClaim(c, rec, c.expected || shiftLen);
+  }
   if (c.overtimeMin > 0) c.flags.push(`Over time ${fmtHours(c.overtimeMin)} h`);
   return c;
+}
+
+/**
+ * Apply HR OT mark onto DayCalc.
+ * - Custom hours: independent claim — does not require Punch Out / worked minutes.
+ * - Auto: only when non-provisional and worked minutes are known.
+ */
+function applyOtClaim(c: DayCalc, rec: DayRec, baselineMin: number): void {
+  if (!rec.otMarked) return;
+  if (rec.otMode === "custom") {
+    const hrs = Number(rec.otHours);
+    if (Number.isFinite(hrs) && hrs > 0) {
+      c.overtimeMin = Math.round(hrs * 60);
+    }
+    return;
+  }
+  if (rec.provisional) return;
+  if (c.worked == null) return;
+  c.overtimeMin = Math.max(0, c.worked - baselineMin);
 }
 
 export function monthDays(month: unknown) {

@@ -192,14 +192,31 @@ export function mergePunchesOntoProvisional(
     halfReason: "",
     note: "",
   };
+  // Preserve HR Custom OT claim across ZK/fill merges (independent of punch completeness).
+  const priorCustomOt =
+    !!base.otMarked && base.otMode === "custom" && Number(base.otHours) > 0
+      ? { otMarked: true as const, otMode: "custom" as const, otHours: Number(base.otHours) }
+      : null;
   const merged: DayRec = { ...base, ...incoming };
-  // Never invent OT/extra from merge alone on provisional
+  // Never invent OT/extra from merge alone on provisional — but do not wipe an existing Custom OT claim.
   if (merged.provisional) {
-    merged.otMarked = false;
-    merged.doubleShift = false;
-    merged.extraMarked = false;
+    if (priorCustomOt) {
+      merged.otMarked = priorCustomOt.otMarked;
+      merged.otMode = priorCustomOt.otMode;
+      merged.otHours = priorCustomOt.otHours;
+    } else if (!incoming.otMarked) {
+      merged.otMarked = false;
+    }
+    if (!incoming.doubleShift) merged.doubleShift = false;
+    if (!incoming.extraMarked) merged.extraMarked = false;
     const r = reconcileProvisionalIfComplete(merged);
     return r.ok ? r.rec : merged;
+  }
+  // Non-provisional: still protect an existing Custom OT claim from blank ZK payloads.
+  if (priorCustomOt && !incoming.otMarked) {
+    merged.otMarked = priorCustomOt.otMarked;
+    merged.otMode = priorCustomOt.otMode;
+    merged.otHours = priorCustomOt.otHours;
   }
   return merged;
 }

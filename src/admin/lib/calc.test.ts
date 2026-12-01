@@ -65,14 +65,17 @@ describe("attendance rules", () => {
     expect(c.satTargetMiss).toBe(false);
     expect(calcDay(emp, dept, SAT, rec("6:00 AM", "", "", "9:30 AM"), s).satTargetMiss).toBe(true);
   });
-  it("Sunday is an additional day for normal staff, duty for after-hours", () => {
-    expect(calcDay(emp, dept, SUN, rec("5:00 AM", "9:00 AM", "9:45 AM", "3:00 PM"), s).extraDay).toBe(true);
+  it("Sunday without Additional Day mark is a normal working day (not auto extra)", () => {
+    const sun = calcDay(emp, dept, SUN, rec("5:00 AM", "9:00 AM", "9:45 AM", "3:00 PM"), s);
+    expect(sun.extraDay).toBe(false);
+    expect(sun.naturalExtraDay).toBe(false);
+    expect(sun.worked).toBe(600);
     expect(calcDay(night, dept, SUN, rec("5:00 AM", "9:00 AM", "9:45 AM", "3:00 PM"), s).extraDay).toBe(false);
   });
-  it("Saturday is an additional day for after-hours staff with custom hours", () => {
+  it("Saturday after-hours with hours only is not auto Additional Day", () => {
     const c = calcDay(night, dept, SAT, rec("9:00 AM", "", "", "1:00 PM", { extraHours: 3.5 }), s);
-    expect(c.extraDay).toBe(true);
-    expect(c.extraDayMin).toBe(210);
+    expect(c.extraDay).toBe(false);
+    expect(c.naturalExtraDay).toBe(false);
   });
 });
 
@@ -82,6 +85,31 @@ describe("manual additional day", () => {
     const c = calcDay(emp, undefined, "2026-10-21", r, s);
     expect(c.extraDay).toBe(true);
     expect(c.extraDayMin).toBe(300);
+  });
+  it("Sunday becomes Additional Day only when HR marks extraMarked", () => {
+    const marked = {
+      ...emptyRec(),
+      in: 300,
+      bin: 540,
+      bout: 585,
+      out: 900,
+      extraMarked: true,
+      extraHours: 10,
+    };
+    const c = calcDay(emp, dept, SUN, marked, s);
+    expect(c.extraDay).toBe(true);
+    expect(c.extraDayMin).toBe(600);
+  });
+  it("Saturday after-hours Additional Day only with extraMarked + custom hours", () => {
+    const c = calcDay(
+      night,
+      dept,
+      SAT,
+      rec("9:00 AM", "", "", "1:00 PM", { extraMarked: true, extraHours: 3.5 }),
+      s,
+    );
+    expect(c.extraDay).toBe(true);
+    expect(c.extraDayMin).toBe(210);
   });
   it("after-hours double shift: 20 h on Sunday = full additional day", () => {
     const c = calcDay(night, nightDept, SUN, rec("5:00 PM", "11:00 PM", "11:45 PM", "1:00 PM", { doubleShift: true }), s);

@@ -3,7 +3,7 @@ import { CalendarClock, FileText, ListChecks, Timer } from "lucide-react";
 const FEATURES = [
   [CalendarClock, "Smart Attendance", "Daily check-ins, extra day marks and team logs."],
   [FileText, "CEO & Performance Reports", "Monthly reports with auto-calculated scores."],
-  [Timer, "Overtime & Extra Days", "Automatic overtime and additional day totals."],
+  [Timer, "Overtime & Extra Days", "OT and HR-marked Additional Days (never auto from Sunday)."],
   [ListChecks, "Tasks & Team", "Assign tasks and follow their status live."],
 ] as const;
 

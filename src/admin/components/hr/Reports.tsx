@@ -262,7 +262,7 @@ export function Reports() {
 
           <Card title="Monthly attendance" sub="Days, hours, late, over break, miss punches, leaves, notes" make={() => monthlyAttendance(data, month)} name={`monthly-attendance-${month}`} />
           <Card title="Monthly performance" sub="Rating counts, violation days, notes" make={() => monthlyPerformance(data, month)} name={`monthly-performance-${month}`} />
-          <Card title="Overtime & additional days" sub="Overtime hours and extra Saturdays/Sundays" make={() => monthlyOvertime(data, month)} name={`monthly-overtime-${month}`} />
+          <Card title="Overtime & additional days" sub="OT and HR-marked Additional Days only (never auto from Sunday)" make={() => monthlyOvertime(data, month)} name={`monthly-overtime-${month}`} />
         </div>
       </section>
     </div>

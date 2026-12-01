@@ -102,15 +102,14 @@ export function shiftVariance(
 
   const wd = weekday(opts.date);
   const isSat = wd === 6;
-  const isSun = wd === 0;
-  const afterHours = !!opts.employee?.afterHours;
-  const naturalExtraDay = (isSun && !afterHours) || (isSat && afterHours);
   const half = r.status === "half";
+  // Explicit Additional Day / double shift — skip schedule late/early like half-day.
+  const explicitExtra = !!r.extraMarked || !!r.doubleShift;
 
-  // Match calc.ts: no late on Sat/half; Sat weekday-end Early Out is a false positive.
+  // Match calc.ts: no late on Sat/half; Sunday is a normal working day unless HR marks Additional Day.
   const hrVerified = isManualOverride(r) && !!r.hrVerified;
 
-  if (isSat || half || naturalExtraDay) {
+  if (isSat || half || explicitExtra) {
     return {
       configured: true,
       skipped: true,
