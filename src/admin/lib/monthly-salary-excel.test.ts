@@ -32,12 +32,80 @@ describe("month day counts", () => {
 });
 
 describe("monthly salary model + validation", () => {
-  it("builds unpaid/absent column and does not invent basic", () => {
+  it("builds unpaid/absent column and marks missing basic (not invented zero)", () => {
     const data = fixtureCleanOctober();
     const model = buildMonthlySalaryModel(data, "2026-10");
     expect(model.namedRecords).toBeGreaterThan(0);
     expect(model.rows.every((r) => typeof r.unpaidAbsentDays === "number")).toBe(true);
-    expect(model.rows.every((r) => r.basicSalaryPkr === 0)).toBe(true);
+    expect(model.rows.every((r) => r.basicSalaryMissing)).toBe(true);
+    expect(model.rows.every((r) => r.basicSalarySource === "missing")).toBe(true);
+  });
+
+  it("wires Salary Pay for selected month and prior-month fallback without inventing", () => {
+    const data = fixtureCleanOctober();
+    const empId = data.employees[0]!.id;
+    const withPay = buildMonthlySalaryModel(data, "2026-10", {
+      payments: [
+        {
+          id: "p1",
+          employeeId: empId,
+          month: "2026-10",
+          amountDuePkr: 120000,
+          amountPaidPkr: 0,
+          status: "unpaid",
+          bankingAccountId: null,
+          paidOn: null,
+          note: "",
+          updatedAt: 1,
+        },
+      ],
+    });
+    const row = withPay.rows.find((r) => r.employeeId === empId)!;
+    expect(row.basicSalaryMissing).toBe(false);
+    expect(row.basicSalaryPkr).toBe(120000);
+    expect(row.basicSalarySource).toBe("payment");
+
+    const priorOnly = buildMonthlySalaryModel(data, "2026-10", {
+      payments: [
+        {
+          id: "p0",
+          employeeId: empId,
+          month: "2026-09",
+          amountDuePkr: 99000,
+          amountPaidPkr: 0,
+          status: "unpaid",
+          bankingAccountId: null,
+          paidOn: null,
+          note: "",
+          updatedAt: 1,
+        },
+      ],
+    });
+    const priorRow = priorOnly.rows.find((r) => r.employeeId === empId)!;
+    expect(priorRow.basicSalaryPkr).toBe(99000);
+    expect(priorRow.basicSalarySource).toBe("prior_payment");
+    expect(priorRow.basicSalarySourceMonth).toBe("2026-09");
+
+    const realZero = buildMonthlySalaryModel(data, "2026-10", {
+      payments: [
+        {
+          id: "pz",
+          employeeId: empId,
+          month: "2026-10",
+          amountDuePkr: 0,
+          amountPaidPkr: 0,
+          status: "unpaid",
+          bankingAccountId: null,
+          paidOn: null,
+          note: "real zero due",
+          updatedAt: 1,
+        },
+      ],
+    });
+    const zeroRow = realZero.rows.find((r) => r.employeeId === empId)!;
+    expect(zeroRow.basicSalaryMissing).toBe(false);
+    expect(zeroRow.basicSalaryPkr).toBe(0);
+    expect(zeroRow.basicSalarySource).toBe("payment");
   });
 
   it("flags double-deduction risk when unpaid notes + advance", () => {
@@ -52,14 +120,32 @@ describe("monthly salary model + validation", () => {
     expect(issues.some((i) => i.code === "double_deduction_risk")).toBe(true);
   });
 
-  it("records HR OT adjustment with audit event", () => {
+  it("records HR OT adjustment with audit event and supports reset", () => {
     useMonthlySalaryReviewStore.getState().resetSalaryReview();
     const r = useMonthlySalaryReviewStore
       .getState()
-      .setAdjustment("2026-11", "e1", { otHours: 12 }, "HR", "editable OT");
+      .setAdjustment("2026-11", "e1", { otHours: 12, basicSalaryPkr: 80000 }, "HR", "editable OT");
     expect(r.ok).toBe(true);
     const events = useMonthlySalaryReviewStore.getState().adjustmentEvents;
     expect(events.some((e) => e.field === "otHours" && e.to === "12")).toBe(true);
+    const cleared = useMonthlySalaryReviewStore
+      .getState()
+      .clearEmployeeAdjustments("2026-11", "e1", "HR", "Reset to calculated");
+    expect(cleared.ok).toBe(true);
+    expect(useMonthlySalaryReviewStore.getState().adjustments["2026-11|e1"]).toBeUndefined();
+  });
+
+  it("refuses to overwrite profile basic with omitted zero", () => {
+    useMonthlySalaryReviewStore.getState().resetSalaryReview();
+    const ok = useMonthlySalaryReviewStore
+      .getState()
+      .upsertProfile("e1", { basicSalaryPkr: 150000, payrollCode: "EDI-001" });
+    expect(ok.ok).toBe(true);
+    const codeOnly = useMonthlySalaryReviewStore
+      .getState()
+      .upsertProfile("e1", { payrollCode: "EDI-009" });
+    expect(codeOnly.ok).toBe(true);
+    expect(useMonthlySalaryReviewStore.getState().payrollProfiles.e1?.basicSalaryPkr).toBe(150000);
   });
 });
 

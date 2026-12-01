@@ -11,6 +11,12 @@ import type { EmployeeDirectoryMeta, SalaryPaymentRecord } from "./employee-fina
 import { HISTORICAL_ADDITIONAL_DAY_RATE_PKR, type PayrollPolicy } from "./payroll-policy";
 import type { PayrollProfile, SalaryAdjustment, LeaveCarryRow } from "./monthly-salary-types";
 import { salaryAdjKey } from "./monthly-salary-types";
+import {
+  adjustmentHasOverrides,
+  computeSalaryTotals,
+  resolveBasicSalary,
+  type BasicSalarySource,
+} from "./monthly-salary-resolve";
 
 export const BONUS_STATUS_OPTIONS = ["Pay Later", "Hold", "Deduct", "No Bonus", "Pending"] as const;
 export type BonusStatus = (typeof BONUS_STATUS_OPTIONS)[number];
@@ -25,12 +31,22 @@ export type MonthlySalaryRow = {
   displayId: string;
   name: string;
   department: string;
+  /**
+   * Display/Excel amount. 0 may mean real zero OR missing — check `basicSalaryMissing`.
+   * Excel writes blank when missing so formulas do not treat unknown as zero pay.
+   */
   basicSalaryPkr: number;
+  basicSalaryMissing: boolean;
+  basicSalarySource: BasicSalarySource;
+  basicSalarySourceMonth?: string;
   workedDays: number;
   paidLeaveDays: number;
   /** Unpaid leave + absent days — review column; does not double-count into Advance. */
   unpaidAbsentDays: number;
+  /** Deductible half days (Excel Half Days). */
   halfDays: number;
+  /** Paid half days (informational; do not reduce payable). */
+  paidHalfDays: number;
   extraDays: number;
   otHours: number;
   advanceDeductionPkr: number;
@@ -38,9 +54,19 @@ export type MonthlySalaryRow = {
   bonusStatus: BonusStatus;
   probation: ProbationFlag;
   notes: string;
+  adjustmentReason: string;
   additionalDayClass: AdditionalDayClass;
   leaveOpening?: number;
+  leaveAccrued?: number;
+  leaveUsed?: number;
   leaveClosing?: number;
+  leaveHrAdjusted?: boolean;
+  payableDays: number;
+  dailyRatePkr: number;
+  extraDayPayPkr: number;
+  otPayPkr: number;
+  salaryWithoutBonusPkr: number;
+  salaryWithBonusPkr: number;
   /** True when any HR override is applied. */
   hasAdjustment: boolean;
 };
@@ -278,8 +304,8 @@ export function buildMonthlySalaryModel(
   });
 
   const withRecords = report.employees.filter((e) => e.days.length > 0);
+  const normalShiftHours = defaultNormalShiftHours(data);
   const rows: MonthlySalaryRow[] = withRecords.map((emp, i) => {
-    const payment = payments.find((p) => p.employeeId === emp.employee.id && p.month === month);
     const bonus = bonuses.find((b) => b.employeeId === emp.employee.id && b.month === month);
     const m = meta[emp.employee.id];
     const profile = profiles[emp.employee.id];
@@ -288,58 +314,82 @@ export function buildMonthlySalaryModel(
     const deptLabel = asText(m?.designation).trim() || emp.deptName;
     const liveUnpaid = unpaidAbsentDays(emp);
     const liveBonus = bonus?.amountPkr ?? 0;
-    const liveBasic = payment?.amountDuePkr ?? profile?.basicSalaryPkr ?? 0;
+    const liveHalf = emp.halfCount;
     const liveClass = classifyAdditionalDays(emp);
-    const hasAdjustment = !!(
-      adj &&
-      [
-        adj.workedDays,
-        adj.paidLeaveDays,
-        adj.unpaidAbsentDays,
-        adj.halfDays,
-        adj.extraDays,
-        adj.otHours,
-        adj.advanceDeductionPkr,
-        adj.bonusPkr,
-        adj.bonusStatus,
-        adj.probation,
-        adj.notes,
-        adj.additionalDayClass,
-      ].some((v) => v != null && v !== "")
-    );
+    const resolved = resolveBasicSalary({
+      employeeId: emp.employee.id,
+      month,
+      payments,
+      ...(profile ? { profile } : {}),
+      ...(adj?.basicSalaryPkr !== undefined ? { adjustmentBasic: adj.basicSalaryPkr } : {}),
+    });
+    const hasAdjustment = adjustmentHasOverrides(adj);
 
     const bonusPkr = numOr(liveBonus, adj?.bonusPkr);
+    const workedDays = numOr(workedDaysForSalary(emp), adj?.workedDays);
+    const paidLeaveDays = numOr(emp.paidLeave + paidOffDays(emp), adj?.paidLeaveDays);
+    const unpaidAbsent = numOr(liveUnpaid, adj?.unpaidAbsentDays);
+    const halfDays = numOr(liveHalf, adj?.halfDays);
+    const paidHalfDays = numOr(0, adj?.paidHalfDays);
+    const extraDays = numOr(emp.extraDays, adj?.extraDays);
+    const otHours = numOr(Math.round((emp.otMin / 60) * 100) / 100, adj?.otHours);
+    const advanceDeductionPkr = numOr(advances[emp.employee.id] ?? 0, adj?.advanceDeductionPkr);
+    const bonusStatus = (adj?.bonusStatus as BonusStatus | null) || bonusStatusFor(bonusPkr);
+    const basicForCalc = resolved.amountPkr ?? 0;
+    const totals = computeSalaryTotals({
+      basicSalaryPkr: basicForCalc,
+      rateDays,
+      workedDays,
+      paidLeaveDays,
+      halfDays,
+      extraDays,
+      otHours,
+      extraDayRatePkr,
+      normalShiftHours,
+      advanceDeductionPkr,
+      bonusPkr,
+      bonusStatus,
+    });
+
     const row: MonthlySalaryRow = {
       employeeId: emp.employee.id,
       displayId: displayIdFor(emp, i + 1, extras.displayIdByEmployeeId, profile),
       name: emp.employee.name,
       department: deptLabel,
-      basicSalaryPkr: numOr(liveBasic, null), // basic from profile/payment; sheet-editable via profile
-      workedDays: numOr(workedDaysForSalary(emp), adj?.workedDays),
-      paidLeaveDays: numOr(emp.paidLeave + paidOffDays(emp), adj?.paidLeaveDays),
-      unpaidAbsentDays: numOr(liveUnpaid, adj?.unpaidAbsentDays),
-      halfDays: numOr(emp.halfCount, adj?.halfDays),
-      extraDays: numOr(emp.extraDays, adj?.extraDays),
-      otHours: numOr(Math.round((emp.otMin / 60) * 100) / 100, adj?.otHours),
-      advanceDeductionPkr: numOr(advances[emp.employee.id] ?? 0, adj?.advanceDeductionPkr),
+      basicSalaryPkr: basicForCalc,
+      basicSalaryMissing: resolved.source === "missing",
+      basicSalarySource: resolved.source,
+      ...(resolved.sourceMonth ? { basicSalarySourceMonth: resolved.sourceMonth } : {}),
+      workedDays,
+      paidLeaveDays,
+      unpaidAbsentDays: unpaidAbsent,
+      halfDays,
+      paidHalfDays,
+      extraDays,
+      otHours,
+      advanceDeductionPkr,
       bonusPkr,
-      bonusStatus: (adj?.bonusStatus as BonusStatus | null) || bonusStatusFor(bonusPkr),
+      bonusStatus,
       probation:
         (adj?.probation as ProbationFlag | null) || probationFlag(emp, month, m, profile),
       notes: adj?.notes != null && asText(adj.notes) !== "" ? asText(adj.notes) : buildNotes(emp, liveUnpaid),
+      adjustmentReason: asText(adj?.adjustmentReason ?? adj?.reason ?? ""),
       additionalDayClass:
         (adj?.additionalDayClass as AdditionalDayClass | null) || liveClass,
+      payableDays: totals.payableDays,
+      dailyRatePkr: totals.dailyRatePkr,
+      extraDayPayPkr: totals.extraDayPayPkr,
+      otPayPkr: totals.otPayPkr,
+      salaryWithoutBonusPkr: resolved.source === "missing" ? 0 : totals.salaryWithoutBonusPkr,
+      salaryWithBonusPkr: resolved.source === "missing" ? 0 : totals.salaryWithBonusPkr,
       hasAdjustment,
     };
-    // Prefer profile basic when payment due missing
-    if (!payment && profile && profile.basicSalaryPkr > 0) {
-      row.basicSalaryPkr = profile.basicSalaryPkr;
-    } else if (payment) {
-      row.basicSalaryPkr = payment.amountDuePkr;
-    }
     if (carry) {
       row.leaveOpening = carry.opening;
+      row.leaveAccrued = carry.accrued;
+      row.leaveUsed = carry.usedPaid;
       row.leaveClosing = carry.closing;
+      row.leaveHrAdjusted = !!carry.hrAdjusted;
     }
     return row;
   });
@@ -352,7 +402,7 @@ export function buildMonthlySalaryModel(
     sundayCount: counts.sundays,
     regularDayCount: counts.regularDays,
     extraDayRatePkr,
-    normalShiftHours: defaultNormalShiftHours(data),
+    normalShiftHours,
     rosterCount: report.overview.rosterCount,
     namedRecords: rows.length,
     latestPdfStamp,
