@@ -98,10 +98,20 @@ describe("OT approval — Bonus ≠ OT ≠ Additional Days", () => {
 
   it("collects separate OT and additional-day candidates", () => {
     const wed = "2026-11-04"; // Wednesday
-    const sun = "2026-11-08"; // Sunday → natural additional day for normal staff
+    const sun = "2026-11-08"; // Sunday — Additional Day only when HR marks it
     const records: Record<string, Record<string, DayRec>> = {
       [wed]: { e1: rec({ otMarked: true, out: 1020 }) },
-      [sun]: { e1: { ...emptyRec(), status: "present", in: 300, bin: 540, bout: 585, out: 900 } },
+      [sun]: {
+        e1: {
+          ...emptyRec(),
+          status: "present",
+          in: 300,
+          bin: 540,
+          bout: 585,
+          out: 900,
+          extraMarked: true,
+        },
+      },
     };
     const cands = collectOtCandidates({
       employees: [emp],
@@ -113,6 +123,17 @@ describe("OT approval — Bonus ≠ OT ≠ Additional Days", () => {
     expect(cands.some((c) => c.kind === "overtime")).toBe(true);
     expect(cands.some((c) => c.kind === "additional_day")).toBe(true);
     expect(cands.every((c) => c.kind !== ("bonus" as never))).toBe(true);
+    // Sunday without extraMarked must not appear as additional_day
+    const bareSun = collectOtCandidates({
+      employees: [emp],
+      depts: [dept],
+      records: {
+        [sun]: { e1: { ...emptyRec(), status: "present", in: 300, out: 900, noBreak: true } },
+      },
+      settings,
+      month: "2026-11",
+    });
+    expect(bareSun.some((c) => c.kind === "additional_day")).toBe(false);
   });
 
   it("approves OT without affecting additional-day totals", () => {

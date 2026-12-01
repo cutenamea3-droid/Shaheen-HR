@@ -187,12 +187,25 @@ describe("shiftVariance — leave / Sunday extra day", () => {
     expect(v.lateMin).toBe(0);
   });
 
-  it("Sunday natural extra day for normal staff skips variance", () => {
+  it("Sunday without Additional Day mark is a normal day (variance applies)", () => {
     const v = shiftVariance(dayDept, rec({ in: parseTime("6:00 AM"), out: parseTime("4:00 PM") }), {
       grace,
       date: SUN,
       employee: emp,
     });
+    expect(v.skipped).toBe(false);
+  });
+
+  it("Sunday with HR Additional Day mark skips variance", () => {
+    const v = shiftVariance(
+      dayDept,
+      rec({ in: parseTime("6:00 AM"), out: parseTime("4:00 PM"), extraMarked: true }),
+      {
+        grace,
+        date: SUN,
+        employee: emp,
+      },
+    );
     expect(v.skipped).toBe(true);
   });
 });

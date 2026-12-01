@@ -198,23 +198,26 @@ describe("14 scenarios — overnight + Manual HR Override", () => {
     expect(overridden.overrideReason).toBeTruthy();
   });
 
-  it("11. After-hours Sunday = duty (not natural extra); normal Sunday = additional day", () => {
+  it("11. Sunday is normal working day unless HR marks Additional Day", () => {
     const dayR = punches("6:00 AM", "4:00 PM");
     const nightR = punches("5:00 PM", "5:00 AM");
-    expect(calcDay(emp, dayDept, SUN, dayR, s).extraDay).toBe(true);
-    expect(calcDay(emp, dayDept, SUN, dayR, s).naturalExtraDay).toBe(true);
+    expect(calcDay(emp, dayDept, SUN, dayR, s).extraDay).toBe(false);
+    expect(calcDay(emp, dayDept, SUN, dayR, s).naturalExtraDay).toBe(false);
+    expect(calcDay(emp, dayDept, SUN, { ...dayR, extraMarked: true }, s).extraDay).toBe(true);
     const night = calcDay(ghulam, afterHoursDept, SUN, nightR, s);
     expect(night.naturalExtraDay).toBe(false);
     expect(night.extraDay).toBe(false);
     expect(night.worked).toBe(720);
   });
 
-  it("12. After-hours Saturday = additional day; custom extraHours", () => {
+  it("12. After-hours Saturday Additional Day only with extraMarked + custom hours", () => {
     const r = punches("9:00 AM", "1:00 PM", { extraHours: 3.5 });
-    const c = calcDay(ghulam, afterHoursDept, SAT, r, s);
+    expect(calcDay(ghulam, afterHoursDept, SAT, r, s).extraDay).toBe(false);
+    const marked = punches("9:00 AM", "1:00 PM", { extraMarked: true, extraHours: 3.5 });
+    const c = calcDay(ghulam, afterHoursDept, SAT, marked, s);
     expect(c.extraDay).toBe(true);
     expect(c.extraDayMin).toBe(210);
-    expect(c.naturalExtraDay).toBe(true);
+    expect(c.naturalExtraDay).toBe(false);
   });
 
   it("13. Double shift (20h / 16h) → additional day hours; OT not double-counted", () => {

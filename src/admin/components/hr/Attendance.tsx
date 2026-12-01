@@ -1090,25 +1090,27 @@ export function Attendance() {
                             label="No break taken"
                           />
                         )}
-                        {settings.overpay && !c.naturalExtraDay && (
+                        {settings.overpay && (
                           <Toggle
                             checked={!!r.extraMarked}
-                            onChange={(v) => set({ extraMarked: v })}
+                            onChange={(v) =>
+                              set({
+                                extraMarked: v,
+                                doubleShift: v ? false : r.doubleShift,
+                              })
+                            }
                             label="Additional day"
                           />
                         )}
-                        {settings.overpay &&
-                          e.afterHours &&
-                          !c.naturalExtraDay &&
-                          !r.extraMarked && (
-                            <Toggle
-                              checked={!!r.doubleShift}
-                              onChange={(v) =>
-                                set({ doubleShift: v, otMarked: v ? false : r.otMarked })
-                              }
-                              label="Double shift (stayed for extra shift)"
-                            />
-                          )}
+                        {settings.overpay && e.afterHours && !r.extraMarked && (
+                          <Toggle
+                            checked={!!r.doubleShift}
+                            onChange={(v) =>
+                              set({ doubleShift: v, otMarked: v ? false : r.otMarked })
+                            }
+                            label="Double shift (stayed for extra shift)"
+                          />
+                        )}
                         {settings.overpay && !c.extraDay && (
                           <Toggle
                             checked={r.otMarked}

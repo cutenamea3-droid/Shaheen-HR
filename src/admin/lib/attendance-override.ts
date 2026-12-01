@@ -116,7 +116,16 @@ export function mergePunchesRespectingOverride(
     return next;
   }
   if (!isOverrideProtected(base)) {
-    return { ...base, ...incoming };
+    const next: DayRec = { ...base, ...incoming };
+    // Custom OT is an independent HR claim — ZK/fill must not silently clear it.
+    const priorCustom =
+      !!base.otMarked && base.otMode === "custom" && Number(base.otHours) > 0;
+    if (priorCustom && incoming.otMarked !== true) {
+      next.otMarked = true;
+      next.otMode = "custom";
+      next.otHours = Number(base.otHours);
+    }
+    return next;
   }
   const next: DayRec = { ...base };
   for (const [k, v] of Object.entries(incoming)) {
