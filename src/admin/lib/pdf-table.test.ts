@@ -3,6 +3,7 @@ import { jsPDF } from "jspdf";
 import {
   ADMIN_PDF_CELL_SAFETY_PT,
   measureWrappedText,
+  paginateAtomicRows,
   raiseMinCellHeight,
   withAdminPdfTableDefaults,
 } from "./pdf-table";
@@ -34,13 +35,13 @@ describe("pdf-table wrap helpers", () => {
     expect(h10.lines.join("\n")).toContain("Line 10");
   });
 
-  it("forces linebreak + everyPage headers in shared defaults", () => {
+  it("forces linebreak + everyPage headers + atomic rowPageBreak in shared defaults", () => {
     const opts = withAdminPdfTableDefaults({
       styles: { overflow: "ellipsize", fontSize: 8 },
     });
     expect(opts.styles?.overflow).toBe("linebreak");
     expect(opts.showHead).toBe("everyPage");
-    expect(opts.rowPageBreak).toBe("auto");
+    expect(opts.rowPageBreak).toBe("avoid");
   });
 
   it("raiseMinCellHeight never shrinks an existing floor", () => {
@@ -51,5 +52,44 @@ describe("pdf-table wrap helpers", () => {
     expect(hook.cell.styles.minCellHeight).toBe(40);
     raiseMinCellHeight(hook, 55);
     expect(hook.cell.styles.minCellHeight).toBe(55);
+  });
+});
+
+describe("paginateAtomicRows", () => {
+  it("keeps the last row on page 1 when it fits", () => {
+    const chunks = paginateAtomicRows({
+      rowHeights: [40, 40, 40, 40],
+      firstPageCapacity: 200,
+      nextPageCapacity: 400,
+      headHeight: 26,
+    });
+    expect(chunks).toEqual([{ start: 0, end: 4 }]);
+  });
+
+  it("moves a whole trailing row to the next page instead of splitting it", () => {
+    const chunks = paginateAtomicRows({
+      rowHeights: [40, 40, 40, 40, 40],
+      firstPageCapacity: 200,
+      nextPageCapacity: 400,
+      headHeight: 26,
+    });
+    expect(chunks).toEqual([
+      { start: 0, end: 4 },
+      { start: 4, end: 5 },
+    ]);
+  });
+
+  it("never splits a single tall row across page chunks", () => {
+    const chunks = paginateAtomicRows({
+      rowHeights: [30, 500, 30],
+      firstPageCapacity: 200,
+      nextPageCapacity: 450,
+      headHeight: 20,
+    });
+    expect(chunks).toEqual([
+      { start: 0, end: 1 },
+      { start: 1, end: 2 },
+      { start: 2, end: 3 },
+    ]);
   });
 });

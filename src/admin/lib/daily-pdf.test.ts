@@ -113,9 +113,117 @@ describe("daily sharp PDF render", () => {
     expect(doc.getNumberOfPages()).toBeGreaterThanOrEqual(1);
   });
 
+  function pageTextParts(doc: ReturnType<typeof buildDailyPdfDoc>["doc"]): string[][] {
+    const raw = Buffer.from(doc.output("arraybuffer")).toString("latin1");
+    const streams = [...raw.matchAll(/stream\r?\n([\s\S]*?)\r?\nendstream/g)].map((m) => m[1] ?? "");
+    return streams
+      .filter((s) => s.includes("Tj"))
+      .map((s) =>
+        [...s.matchAll(/\((?:\\.|[^\\)])*\)\s*Tj/g)].map((m) => {
+          const tok = m[0];
+          return tok.slice(1, tok.lastIndexOf(")")).replace(/\\([()\\])/g, "$1");
+        }),
+      );
+  }
+
+  function cloneFixture() {
+    return JSON.parse(JSON.stringify(fixtureSharpNov25())) as ReturnType<typeof fixtureSharpNov25>;
+  }
+
+  it("fits a normal Sharp roster on one attendance page when rows are short", () => {
+    setLogoCacheForTests(logoFromPublic());
+    const data = cloneFixture();
+    const { doc, model } = buildDailyPdfDoc(data, {
+      company: "Shaheen Transport LLC",
+      date: SHARP_NOV25_DATE,
+      kind: "attendance",
+      logo: logoFromPublic(),
+    });
+    expect(model.rows).toHaveLength(12);
+    expect(doc.getNumberOfPages()).toBe(1);
+  });
+
+  it("keeps Toqeer Ahmad + Booking atomic and avoids orphan header-only pages", () => {
+    setLogoCacheForTests(logoFromPublic());
+    const data = cloneFixture();
+    // Nov 30 case: Booking employee at end of roster; must never orphan "Booking" alone.
+    data.employees.push({
+      id: "e15",
+      name: "Toqeer Ahmad",
+      deptId: "d_book",
+      afterHours: false,
+      joinMonth: "2026-10",
+      openingLeave: 0,
+    });
+    const day = data.records[SHARP_NOV25_DATE]!;
+    day.e15 = { ...day.e3!, note: "Normal day" };
+    const lines = (n: number) =>
+      Array.from({ length: n }, (_, i) => `Line ${i + 1}: HR follow-up about late arrival and over break.`).join("\n");
+    day.e1 = { ...day.e1!, note: lines(6) };
+    day.e4 = { ...day.e4!, note: lines(5) };
+    day.e11 = { ...day.e11!, note: lines(8) };
+    day.e14 = { ...day.e14!, note: lines(4) };
+
+    for (const kind of ["attendance", "combined"] as const) {
+      const { doc, model } = buildDailyPdfDoc(data, {
+        company: "Shaheen Transport LLC",
+        date: SHARP_NOV25_DATE,
+        kind,
+        logo: logoFromPublic(),
+      });
+      const toqeer = model.rows.find((r) => r.employee.name === "Toqeer Ahmad");
+      expect(toqeer?.dept?.name).toBe("Booking");
+      expect(model.rows.filter((r) => r.employee.name === "Toqeer Ahmad")).toHaveLength(1);
+
+      const pageTexts = pageTextParts(doc);
+      const toqeerPages = pageTexts.filter((parts) => parts.some((t) => t.includes("Toqeer")));
+      expect(toqeerPages).toHaveLength(1);
+      expect(toqeerPages[0]!.some((t) => t === "Booking")).toBe(true);
+
+      for (const parts of pageTexts) {
+        const hasBooking = parts.some((t) => t === "Booking");
+        const hasEmployeeName = parts.some((t) =>
+          /Toqeer|Ali asad|Abdullah|Ahsan|Mehtab|Yousaf|Zohaib|Tahir|Afraz|Ali Raza|Ghulam|Shahzad|^Ahmad$/.test(t),
+        );
+        if (hasBooking && !hasEmployeeName) {
+          throw new Error(`orphaned Booking fragment on a page without employee names (${kind})`);
+        }
+      }
+      expect(doc.getNumberOfPages()).toBe(pageTexts.length);
+    }
+  });
+
+  it("keeps multi-page tall notes atomic per employee (no mid-row line orphans)", () => {
+    setLogoCacheForTests(logoFromPublic());
+    const data = cloneFixture();
+    const day = data.records[SHARP_NOV25_DATE]!;
+    const lines = (n: number) =>
+      Array.from({ length: n }, (_, i) => `Line ${i + 1}: HR follow-up about late arrival and over break.`).join("\n");
+    day.e11 = { ...day.e11!, note: lines(10) };
+    day.e14 = { ...day.e14!, note: lines(12) };
+
+    const { doc } = buildDailyPdfDoc(data, {
+      company: "Shaheen Transport LLC",
+      date: SHARP_NOV25_DATE,
+      kind: "attendance",
+      logo: logoFromPublic(),
+    });
+    const pageTexts = pageTextParts(doc);
+    for (const parts of pageTexts) {
+      const hasLineContinuation = parts.some((t) => /^Line \d+:/.test(t));
+      const hasEmployeeName = parts.some((t) =>
+        /Ali asad|Abdullah|Ahsan|Zohaib|Tahir|Afraz|Ali Raza|Ghulam|Shahzad|Mehtab|Yousaf|^Ahmad$|Toqeer/.test(t),
+      );
+      if (hasLineContinuation && !hasEmployeeName) {
+        throw new Error("orphaned HR note lines without employee row on page");
+      }
+    }
+    expect(doc.getNumberOfPages()).toBeGreaterThanOrEqual(1);
+  });
+
   it("expands for 1/2/5/10+ line notes and keeps combined rating colors", () => {
     setLogoCacheForTests(logoFromPublic());
-    const data = fixtureSharpNov25();
+    const data = cloneFixture();
     const day = data.records[SHARP_NOV25_DATE]!;
     const lines = (n: number) =>
       Array.from({ length: n }, (_, i) => `Line ${i + 1}: HR follow-up about late arrival and over break.`).join("\n");
