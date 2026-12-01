@@ -6,6 +6,12 @@
 import { jsPDF } from "jspdf";
 import autoTable from "jspdf-autotable";
 import { loadLogoDataUrl, setLogoCacheForTests } from "./monthly-pdf";
+import {
+  cellTextTopY,
+  clearCellTextAfterMeasure,
+  measureWrappedText,
+  withAdminPdfTableDefaults,
+} from "./pdf-table";
 import type { Data } from "./reports";
 import {
   buildDailyReportModel,
@@ -193,12 +199,12 @@ function punchContent(p: DailyPunchCell): string {
 
 function punchStyles(p: DailyPunchCell) {
   if (p.flagged) {
-    return { textColor: DAILY_THEME.red, fontStyle: "bold" as const, halign: "center" as const, valign: "middle" as const };
+    return { textColor: DAILY_THEME.red, fontStyle: "bold" as const, halign: "center" as const, valign: "top" as const };
   }
   if (p.muted) {
-    return { textColor: DAILY_THEME.muted, fontStyle: "normal" as const, halign: "center" as const, valign: "middle" as const };
+    return { textColor: DAILY_THEME.muted, fontStyle: "normal" as const, halign: "center" as const, valign: "top" as const };
   }
-  return { textColor: DAILY_THEME.ink, fontStyle: "normal" as const, halign: "center" as const, valign: "middle" as const };
+  return { textColor: DAILY_THEME.ink, fontStyle: "normal" as const, halign: "center" as const, valign: "top" as const };
 }
 
 function ratingTone(label: string): "good" | "average" | "poor" | "none" {
@@ -228,6 +234,7 @@ function remarksPlain(segs: RemarkSeg[]): string {
   return segs.map((s) => s.text).join(" · ");
 }
 
+/** Returns bottom Y after the last drawn line (for stacking HR notes under remarks). */
 function drawRemarkSegs(
   doc: jsPDF,
   segs: RemarkSeg[],
@@ -235,12 +242,12 @@ function drawRemarkSegs(
   y: number,
   maxW: number,
   fontSize = 9.1,
-) {
+): number {
   if (!segs.length) {
     doc.setTextColor(...DAILY_THEME.muted);
     doc.setFont("helvetica", "normal").setFontSize(fontSize);
     doc.text(DASH, x, y);
-    return;
+    return y;
   }
   const gap = " · ";
   let cx = x;
@@ -267,11 +274,6 @@ function drawRemarkSegs(
       }
       const full = doc.splitTextToSize(seg.text, maxW) as string[];
       full.forEach((line, li) => {
-        if (li === 0 && i > 0 && cx === x) {
-          doc.setFont("helvetica", "normal").setFontSize(fontSize);
-          doc.setTextColor(...DAILY_THEME.muted);
-          // no leading gap on new line
-        }
         if (seg.tone === "flag") {
           doc.setTextColor(...DAILY_THEME.red);
           doc.setFont("helvetica", "bold").setFontSize(fontSize);
@@ -295,6 +297,20 @@ function drawRemarkSegs(
       });
     }
   }
+  return cy;
+}
+
+/** Estimate wrapped height for remark segments (measure-then-expand). */
+function measureRemarksHeight(doc: jsPDF, segs: RemarkSeg[], maxW: number, fontSize: number, padY: number) {
+  const plain = remarksPlain(segs);
+  return measureWrappedText(doc, plain === DASH ? " " : plain, {
+    fontSize,
+    maxWidth: maxW,
+    padY,
+    fontStyle: "normal",
+    // Matches drawRemarkSegs lineH = fontSize + 1.5
+    lineHeightFactor: (fontSize + 1.5) / fontSize,
+  }).height;
 }
 
 function drawEmpDept(doc: jsPDF, row: DailyRow, x: number, y: number) {
@@ -309,9 +325,9 @@ function drawEmpDept(doc: jsPDF, row: DailyRow, x: number, y: number) {
 function attendanceBody(rows: DailyRow[]): Cell[][] {
   return rows.map((r) => {
     const rem: Cell = {
-      // Placeholder drives row height; cleared in didParseCell before paint.
+      // Placeholder text is measured for wrap height; cleared in willDrawCell before paint.
       content: remarksPlain(r.remarks),
-      styles: { fontSize: 9.1, textColor: DAILY_THEME.ink, valign: "middle" },
+      styles: { fontSize: 9.1, textColor: DAILY_THEME.ink, valign: "top", overflow: "linebreak" },
       _meta: { kind: "remarks", remarks: r.remarks },
     };
     const note: Cell = {
@@ -319,29 +335,30 @@ function attendanceBody(rows: DailyRow[]): Cell[][] {
       styles: {
         fontSize: 9.1,
         textColor: r.hrNote ? DAILY_THEME.ink : DAILY_THEME.muted,
-        valign: "middle",
+        valign: "top",
+        overflow: "linebreak",
       },
       _meta: { kind: "hrNote", hrNote: r.hrNote },
     };
     const emp: Cell = {
       content: `${r.employee.name}\n${r.dept?.name ?? DASH}`,
-      styles: { fontSize: 9.5, textColor: DAILY_THEME.ink, valign: "middle" },
+      styles: { fontSize: 9.5, textColor: DAILY_THEME.ink, valign: "top" },
       _meta: { kind: "empDept" },
     };
     const shift: Cell = {
       content: `${r.shiftStart}\n${r.shiftEnd}`,
-      styles: { fontSize: 9.2, textColor: DAILY_THEME.ink, halign: "center", valign: "middle" },
+      styles: { fontSize: 9.2, textColor: DAILY_THEME.ink, halign: "center", valign: "top" },
       _meta: { kind: "shift" },
     };
     const mkPunch = (p: DailyPunchCell): Cell => ({
       content: punchContent(p),
-      styles: { ...punchStyles(p), fontSize: 9.4 },
+      styles: { ...punchStyles(p), fontSize: 9.4, valign: "top" },
       _meta: { kind: "punch", punch: p },
     });
     return [
       {
         content: String(r.rowId),
-        styles: { halign: "center", valign: "middle", textColor: DAILY_THEME.ink, fontSize: 9.5 },
+        styles: { halign: "center", valign: "top", textColor: DAILY_THEME.ink, fontSize: 9.5 },
       },
       emp,
       shift,
@@ -353,7 +370,7 @@ function attendanceBody(rows: DailyRow[]): Cell[][] {
         content: r.breakText,
         styles: {
           halign: "center",
-          valign: "middle",
+          valign: "top",
           fontSize: 9.4,
           fontStyle: r.breakFlagged ? "bold" : "normal",
           textColor: r.breakFlagged ? DAILY_THEME.red : r.breakText === DASH ? DAILY_THEME.muted : DAILY_THEME.ink,
@@ -363,7 +380,7 @@ function attendanceBody(rows: DailyRow[]): Cell[][] {
         content: r.hoursText,
         styles: {
           halign: "center",
-          valign: "middle",
+          valign: "top",
           fontSize: 9.4,
           textColor: r.hoursText === DASH || r.hoursText === "Pending" ? DAILY_THEME.muted : DAILY_THEME.ink,
         },
@@ -372,7 +389,7 @@ function attendanceBody(rows: DailyRow[]): Cell[][] {
         content: r.otText,
         styles: {
           halign: "center",
-          valign: "middle",
+          valign: "top",
           fontSize: 9.4,
           textColor: r.otText === DASH ? DAILY_THEME.muted : DAILY_THEME.ink,
         },
@@ -394,15 +411,15 @@ function performanceBody(rows: DailyRow[]): Cell[][] {
     return [
       {
         content: String(r.rowId),
-        styles: { halign: "center", valign: "middle", textColor: DAILY_THEME.ink, fontSize: 10.5 },
+        styles: { halign: "center", valign: "top", textColor: DAILY_THEME.ink, fontSize: 10.5 },
       },
       {
         content: r.employee.name,
-        styles: { fontStyle: "bold", fontSize: 10.5, textColor: DAILY_THEME.ink, valign: "middle" },
+        styles: { fontStyle: "bold", fontSize: 10.5, textColor: DAILY_THEME.ink, valign: "top", overflow: "linebreak" },
       },
       {
         content: r.dept?.name ?? DASH,
-        styles: { fontSize: 10.2, textColor: DAILY_THEME.ink, valign: "middle" },
+        styles: { fontSize: 10.2, textColor: DAILY_THEME.ink, valign: "top", overflow: "linebreak" },
       },
       {
         content: r.rating ? r.ratingLabel : DASH,
@@ -412,7 +429,7 @@ function performanceBody(rows: DailyRow[]): Cell[][] {
           fontStyle: "bold",
           fontSize: 9.8,
           halign: "center",
-          valign: "middle",
+          valign: "top",
         },
         _meta: { kind: "rating", rating: r.ratingLabel, ratingTone: tone },
       },
@@ -420,7 +437,7 @@ function performanceBody(rows: DailyRow[]): Cell[][] {
         content: late,
         styles: {
           halign: "center",
-          valign: "middle",
+          valign: "top",
           fontSize: 10.5,
           fontStyle: r.lateMin != null ? "bold" : "normal",
           textColor: r.lateMin != null ? DAILY_THEME.red : DAILY_THEME.ink,
@@ -430,7 +447,7 @@ function performanceBody(rows: DailyRow[]): Cell[][] {
         content: ob,
         styles: {
           halign: "center",
-          valign: "middle",
+          valign: "top",
           fontSize: 10.5,
           fontStyle: r.overBreakMin != null ? "bold" : "normal",
           textColor: r.overBreakMin != null ? DAILY_THEME.red : DAILY_THEME.ink,
@@ -440,7 +457,7 @@ function performanceBody(rows: DailyRow[]): Cell[][] {
         content: miss,
         styles: {
           halign: "center",
-          valign: "middle",
+          valign: "top",
           fontSize: 10.5,
           fontStyle: r.missPunchCount ? "bold" : "normal",
           textColor: r.missPunchCount ? DAILY_THEME.red : DAILY_THEME.ink,
@@ -452,7 +469,8 @@ function performanceBody(rows: DailyRow[]): Cell[][] {
           fontSize: 10.2,
           fontStyle: noteFlagged ? "bold" : "normal",
           textColor: noteFlagged ? DAILY_THEME.red : DAILY_THEME.ink,
-          valign: "middle",
+          valign: "top",
+          overflow: "linebreak",
         },
       },
     ];
@@ -465,28 +483,29 @@ function combinedBody(rows: DailyRow[]): Cell[][] {
     const issue = r.issueSummary;
     const emp: Cell = {
       content: `${r.employee.name}\n${r.dept?.name ?? DASH}`,
-      styles: { fontSize: 9.5, textColor: DAILY_THEME.ink, valign: "middle" },
+      styles: { fontSize: 9.5, textColor: DAILY_THEME.ink, valign: "top" },
       _meta: { kind: "empDept" },
     };
     const shift: Cell = {
       content: `${r.shiftStart}\n${r.shiftEnd}`,
-      styles: { fontSize: 9.1, textColor: DAILY_THEME.ink, halign: "center", valign: "middle" },
+      styles: { fontSize: 9.1, textColor: DAILY_THEME.ink, halign: "center", valign: "top" },
       _meta: { kind: "shift" },
     };
     const mkPunch = (p: DailyPunchCell): Cell => ({
       content: punchContent(p),
-      styles: { ...punchStyles(p), fontSize: 9.2 },
+      styles: { ...punchStyles(p), fontSize: 9.2, valign: "top" },
       _meta: { kind: "punch", punch: p },
     });
     const notes: Cell = {
+      // Full placeholder so autotable linebreak expands the row before custom paint.
       content: [remarksPlain(r.remarks), r.hrNote ? `HR note: ${r.hrNote}` : ""].filter(Boolean).join("\n") || DASH,
-          styles: { fontSize: 8.5, textColor: DAILY_THEME.ink, valign: "middle", minCellHeight: issue || r.hrNote ? 30 : 24 },
+      styles: { fontSize: 8.5, textColor: DAILY_THEME.ink, valign: "top", overflow: "linebreak" },
       _meta: { kind: "combinedNotes", combinedRemarks: r.remarks, combinedHr: r.hrNote },
     };
     return [
       {
         content: String(r.rowId),
-        styles: { halign: "center", valign: "middle", textColor: DAILY_THEME.ink, fontSize: 9.5 },
+        styles: { halign: "center", valign: "top", textColor: DAILY_THEME.ink, fontSize: 9.5 },
       },
       emp,
       shift,
@@ -498,7 +517,7 @@ function combinedBody(rows: DailyRow[]): Cell[][] {
         content: r.breakText,
         styles: {
           halign: "center",
-          valign: "middle",
+          valign: "top",
           fontSize: 9.2,
           fontStyle: r.breakFlagged ? "bold" : "normal",
           textColor: r.breakFlagged ? DAILY_THEME.red : r.breakText === DASH ? DAILY_THEME.muted : DAILY_THEME.ink,
@@ -508,7 +527,7 @@ function combinedBody(rows: DailyRow[]): Cell[][] {
         content: r.hoursText,
         styles: {
           halign: "center",
-          valign: "middle",
+          valign: "top",
           fontSize: 9.2,
           textColor: r.hoursText === DASH || r.hoursText === "Pending" ? DAILY_THEME.muted : DAILY_THEME.ink,
         },
@@ -517,7 +536,7 @@ function combinedBody(rows: DailyRow[]): Cell[][] {
         content: r.otText,
         styles: {
           halign: "center",
-          valign: "middle",
+          valign: "top",
           fontSize: 9.2,
           textColor: r.otText === DASH ? DAILY_THEME.muted : DAILY_THEME.ink,
         },
@@ -530,8 +549,8 @@ function combinedBody(rows: DailyRow[]): Cell[][] {
           fontStyle: "bold",
           fontSize: 8.8,
           halign: "center",
-          valign: "middle",
-          minCellHeight: issue ? 30 : 24,
+          valign: "top",
+          overflow: "linebreak",
         },
         _meta: { kind: "ratingIssue", rating: r.rating ? r.ratingLabel : DASH, ratingTone: tone, issue },
       },
@@ -614,124 +633,188 @@ function renderTable(
     columnStyles[i] = { cellWidth: w };
   });
   const compact = kind === "combined";
+  const pad = compact
+    ? { top: 2.2, bottom: 2.2, left: 2.2, right: 2.2 }
+    : { top: 3.5, bottom: 3.5, left: 3, right: 3 };
 
-  autoTable(doc, {
-    startY: MARGIN.top,
-    head,
-    body,
-    theme: "grid",
-    margin: { left: MARGIN.left, right: MARGIN.right, top: MARGIN.top, bottom: compact ? 42 : MARGIN.bottom },
-    styles: {
-      font: "helvetica",
-      fontSize: compact ? 8.6 : 9.2,
-      cellPadding: compact
-        ? { top: 2.2, bottom: 2.2, left: 2.2, right: 2.2 }
-        : { top: 3.5, bottom: 3.5, left: 3, right: 3 },
-      overflow: "linebreak",
-      valign: "middle",
-      lineColor: DAILY_THEME.border,
-      lineWidth: 0.55,
-      textColor: DAILY_THEME.ink,
-      minCellHeight: compact ? 24 : 28,
-    },
-    headStyles: {
-      fillColor: DAILY_THEME.green,
-      textColor: DAILY_THEME.white,
-      fontStyle: "bold",
-      fontSize: compact ? 8.4 : 9.0,
-      halign: "center",
-      valign: "middle",
-      cellPadding: { top: compact ? 3 : 4, bottom: compact ? 3 : 4, left: 2, right: 2 },
-      minCellHeight: compact ? 22 : 26,
-      lineColor: DAILY_THEME.green,
-      lineWidth: 0.4,
-    },
-    alternateRowStyles: { fillColor: DAILY_THEME.zebra },
-    columnStyles,
-    didDrawPage: (hook) => {
-      const page = hook.pageNumber;
-      drawHeader(doc, {
-        company: chrome.company,
-        title: model.title,
-        dateLabel: model.dateLabel,
-        logo: chrome.logo,
-      });
-      if (page === 1) {
-        drawKpis(doc, model.kpis);
-        drawSectionCaption(doc, model.detailCaption);
-      }
-    },
-    didParseCell: (hook) => {
-      if (hook.section !== "body") return;
-      const cell = body[hook.row.index]?.[hook.column.index];
-      if (cell && typeof cell === "object" && cell.styles) {
-        Object.assign(hook.cell.styles, cell.styles);
-      }
-      const meta = cell && typeof cell === "object" ? cell._meta : undefined;
-      // Keep measured height from placeholder content, but suppress default paint for custom cells.
-      if (meta?.kind === "remarks" || meta?.kind === "combinedNotes" || meta?.kind === "ratingIssue") {
-        hook.cell.text = [];
-      }
-    },
-    didDrawCell: (hook) => {
-      if (hook.section !== "body") return;
-      const cell = body[hook.row.index]?.[hook.column.index];
-      if (!cell || typeof cell !== "object" || !cell._meta) return;
-      const meta = cell._meta;
-      const row = rowsRef[hook.row.index];
-      if (!row) return;
-
-      if (meta.kind === "remarks" && meta.remarks) {
-        doc.setFillColor(...(hook.row.index % 2 === 1 ? DAILY_THEME.zebra : DAILY_THEME.white));
-        doc.rect(hook.cell.x + 0.4, hook.cell.y + 0.4, hook.cell.width - 0.8, hook.cell.height - 0.8, "F");
-        drawRemarkSegs(doc, meta.remarks, hook.cell.x + 3, hook.cell.y + hook.cell.height / 2 + 2, hook.cell.width - 6, 9.0);
-        return;
-      }
-
-      if (meta.kind === "combinedNotes") {
-        doc.setFillColor(...(hook.row.index % 2 === 1 ? DAILY_THEME.zebra : DAILY_THEME.white));
-        doc.rect(hook.cell.x + 0.4, hook.cell.y + 0.4, hook.cell.width - 0.8, hook.cell.height - 0.8, "F");
-        const segs = meta.combinedRemarks ?? [];
-        const hasHr = !!(meta.combinedHr && meta.combinedHr.trim());
-        const startY = hasHr ? hook.cell.y + 10 : hook.cell.y + hook.cell.height / 2 + 2;
-        drawRemarkSegs(doc, segs, hook.cell.x + 3, startY, hook.cell.width - 6, 8.8);
-        if (hasHr) {
-          const baseY = startY + (segs.length ? 12 : 0);
-          doc.setFont("helvetica", "bold").setFontSize(8.8);
-          doc.setTextColor(...DAILY_THEME.green);
-          const prefix = "HR note: ";
-          doc.text(prefix, hook.cell.x + 3, baseY);
-          const pw = doc.getTextWidth(prefix);
-          doc.setFont("helvetica", "normal").setFontSize(8.8);
-          doc.setTextColor(...DAILY_THEME.ink);
-          const rest = doc.splitTextToSize(meta.combinedHr!, hook.cell.width - 6 - pw) as string[];
-          doc.text(rest, hook.cell.x + 3 + pw, baseY);
-        } else if (!segs.length) {
-          doc.setTextColor(...DAILY_THEME.muted);
-          doc.setFont("helvetica", "normal").setFontSize(8.8);
-          doc.text(DASH, hook.cell.x + 3, hook.cell.y + hook.cell.height / 2 + 2);
+  autoTable(
+    doc,
+    withAdminPdfTableDefaults({
+      startY: MARGIN.top,
+      head,
+      body,
+      theme: "grid",
+      margin: { left: MARGIN.left, right: MARGIN.right, top: MARGIN.top, bottom: compact ? 42 : MARGIN.bottom },
+      styles: {
+        font: "helvetica",
+        fontSize: compact ? 8.6 : 9.2,
+        cellPadding: pad,
+        overflow: "linebreak",
+        valign: "top",
+        lineColor: DAILY_THEME.border,
+        lineWidth: 0.55,
+        textColor: DAILY_THEME.ink,
+        minCellHeight: compact ? 24 : 28,
+      },
+      headStyles: {
+        fillColor: DAILY_THEME.green,
+        textColor: DAILY_THEME.white,
+        fontStyle: "bold",
+        fontSize: compact ? 8.4 : 9.0,
+        halign: "center",
+        valign: "middle",
+        cellPadding: { top: compact ? 3 : 4, bottom: compact ? 3 : 4, left: 2, right: 2 },
+        minCellHeight: compact ? 22 : 26,
+        lineColor: DAILY_THEME.green,
+        lineWidth: 0.4,
+      },
+      alternateRowStyles: { fillColor: DAILY_THEME.zebra },
+      columnStyles,
+      // Page 1 keeps KPI band; later pages still repeat the table header (showHead everyPage).
+      didDrawPage: (hook) => {
+        const page = hook.pageNumber;
+        drawHeader(doc, {
+          company: chrome.company,
+          title: model.title,
+          dateLabel: model.dateLabel,
+          logo: chrome.logo,
+        });
+        if (page === 1) {
+          drawKpis(doc, model.kpis);
+          drawSectionCaption(doc, model.detailCaption);
         }
-        return;
-      }
-
-      if (meta.kind === "ratingIssue") {
-        const tone = meta.ratingTone ?? "none";
-        doc.setFillColor(...ratingFill(tone));
-        doc.rect(hook.cell.x + 0.3, hook.cell.y + 0.3, hook.cell.width - 0.6, hook.cell.height - 0.6, "F");
-        doc.setFont("helvetica", "bold").setFontSize(9.2);
-        doc.setTextColor(...ratingTextColor(tone));
-        const hasIssue = !!(meta.issue && meta.issue.trim());
-        const labelY = hasIssue ? hook.cell.y + 11 : hook.cell.y + hook.cell.height / 2 + 3;
-        doc.text(meta.rating || DASH, hook.cell.x + hook.cell.width / 2, labelY, { align: "center" });
-        if (hasIssue) {
-          doc.setFont("helvetica", "normal").setFontSize(8.4);
-          doc.setTextColor(...DAILY_THEME.red);
-          const issueLines = doc.splitTextToSize(meta.issue!, hook.cell.width - 6) as string[];
-          doc.text(issueLines, hook.cell.x + hook.cell.width / 2, hook.cell.y + 22, { align: "center" });
+      },
+      didParseCell: (hook) => {
+        if (hook.section !== "body") return;
+        const cell = body[hook.row.index]?.[hook.column.index];
+        if (cell && typeof cell === "object" && cell.styles) {
+          Object.assign(hook.cell.styles, cell.styles);
         }
-      }
-    },
-  });
+        // Do NOT clear text here — wrap height is measured from placeholder content after this hook.
+        // Column width is not final yet; use configured widths for measure-then-expand.
+        const meta = cell && typeof cell === "object" ? cell._meta : undefined;
+        if (!meta) return;
+        const colW = widths[hook.column.index] ?? hook.cell.width ?? 80;
+        const padX = (pad.left ?? 0) + (pad.right ?? 0);
+        const padY = (pad.top ?? 0) + (pad.bottom ?? 0);
+        const textW = Math.max(8, colW - padX);
+        if (meta.kind === "remarks" && meta.remarks) {
+          const h = measureRemarksHeight(doc, meta.remarks, textW, 9.0, padY);
+          hook.cell.styles.minCellHeight = Math.max(hook.cell.styles.minCellHeight ?? 0, h);
+        } else if (meta.kind === "combinedNotes") {
+          // Match custom paint: remarks block, then +11pt, then "HR note: " + wrapped body.
+          const remH = measureRemarksHeight(doc, meta.combinedRemarks ?? [], textW, 8.8, 0);
+          const hasHr = !!(meta.combinedHr && meta.combinedHr.trim());
+          let hrH = 0;
+          if (hasHr) {
+            doc.setFont("helvetica", "bold").setFontSize(8.8);
+            const prefixW = doc.getTextWidth("HR note: ");
+            hrH = measureWrappedText(doc, meta.combinedHr!, {
+              fontSize: 8.8,
+              maxWidth: Math.max(8, textW - prefixW),
+              padY: 0,
+              // drawRemarkSegs / multi-line text uses ~fontSize+1.5 spacing
+              lineHeightFactor: (8.8 + 1.5) / 8.8,
+            }).height;
+          }
+          const gap = (meta.combinedRemarks?.length ? remH : 0) && hasHr ? 11 : 0;
+          const safety = 6; // keep last descenders inside the cell border
+          hook.cell.styles.minCellHeight = Math.max(
+            hook.cell.styles.minCellHeight ?? 0,
+            remH + hrH + gap + padY + safety,
+          );
+        } else if (meta.kind === "ratingIssue") {
+          const label = meta.rating || DASH;
+          const issue = meta.issue?.trim() ?? "";
+          const labelH = measureWrappedText(doc, label, {
+            fontSize: 9.2,
+            maxWidth: textW,
+            fontStyle: "bold",
+            padY: 0,
+          }).height;
+          const issueH = issue
+            ? measureWrappedText(doc, issue, { fontSize: 8.4, maxWidth: textW, padY: 0 }).height
+            : 0;
+          hook.cell.styles.minCellHeight = Math.max(
+            hook.cell.styles.minCellHeight ?? 0,
+            labelH + issueH + padY + (issue ? 2 : 0),
+          );
+        }
+      },
+      willDrawCell: (hook) => {
+        if (hook.section !== "body") return;
+        const cell = body[hook.row.index]?.[hook.column.index];
+        const meta = cell && typeof cell === "object" ? cell._meta : undefined;
+        if (meta?.kind === "remarks" || meta?.kind === "combinedNotes" || meta?.kind === "ratingIssue") {
+          // Clear AFTER measure so default paint is suppressed but row height stays expanded.
+          clearCellTextAfterMeasure(hook);
+        }
+      },
+      didDrawCell: (hook) => {
+        if (hook.section !== "body") return;
+        const cell = body[hook.row.index]?.[hook.column.index];
+        if (!cell || typeof cell !== "object" || !cell._meta) return;
+        const meta = cell._meta;
+        const row = rowsRef[hook.row.index];
+        if (!row) return;
+        const textW = Math.max(8, hook.cell.width - 6);
+        const topY = cellTextTopY(hook, 9.0);
+
+        if (meta.kind === "remarks" && meta.remarks) {
+          doc.setFillColor(...(hook.row.index % 2 === 1 ? DAILY_THEME.zebra : DAILY_THEME.white));
+          doc.rect(hook.cell.x + 0.4, hook.cell.y + 0.4, hook.cell.width - 0.8, hook.cell.height - 0.8, "F");
+          drawRemarkSegs(doc, meta.remarks, hook.cell.x + 3, topY, textW, 9.0);
+          return;
+        }
+
+        if (meta.kind === "combinedNotes") {
+          doc.setFillColor(...(hook.row.index % 2 === 1 ? DAILY_THEME.zebra : DAILY_THEME.white));
+          doc.rect(hook.cell.x + 0.4, hook.cell.y + 0.4, hook.cell.width - 0.8, hook.cell.height - 0.8, "F");
+          const segs = meta.combinedRemarks ?? [];
+          const hasHr = !!(meta.combinedHr && meta.combinedHr.trim());
+          const startY = cellTextTopY(hook, 8.8);
+          let bottom = startY;
+          if (segs.length) {
+            bottom = drawRemarkSegs(doc, segs, hook.cell.x + 3, startY, textW, 8.8);
+          } else if (!hasHr) {
+            doc.setTextColor(...DAILY_THEME.muted);
+            doc.setFont("helvetica", "normal").setFontSize(8.8);
+            doc.text(DASH, hook.cell.x + 3, startY);
+          }
+          if (hasHr) {
+            const baseY = segs.length ? bottom + 11 : startY;
+            doc.setFont("helvetica", "bold").setFontSize(8.8);
+            doc.setTextColor(...DAILY_THEME.green);
+            const prefix = "HR note: ";
+            doc.text(prefix, hook.cell.x + 3, baseY);
+            const pw = doc.getTextWidth(prefix);
+            doc.setFont("helvetica", "normal").setFontSize(8.8);
+            doc.setTextColor(...DAILY_THEME.ink);
+            const rest = doc.splitTextToSize(meta.combinedHr!, Math.max(8, textW - pw)) as string[];
+            doc.text(rest, hook.cell.x + 3 + pw, baseY);
+          }
+          return;
+        }
+
+        if (meta.kind === "ratingIssue") {
+          const tone = meta.ratingTone ?? "none";
+          doc.setFillColor(...ratingFill(tone));
+          doc.rect(hook.cell.x + 0.3, hook.cell.y + 0.3, hook.cell.width - 0.6, hook.cell.height - 0.6, "F");
+          doc.setFont("helvetica", "bold").setFontSize(9.2);
+          doc.setTextColor(...ratingTextColor(tone));
+          const hasIssue = !!(meta.issue && meta.issue.trim());
+          const labelY = cellTextTopY(hook, 9.2);
+          doc.text(meta.rating || DASH, hook.cell.x + hook.cell.width / 2, labelY, { align: "center" });
+          if (hasIssue) {
+            doc.setFont("helvetica", "normal").setFontSize(8.4);
+            doc.setTextColor(...DAILY_THEME.red);
+            const issueLines = doc.splitTextToSize(meta.issue!, textW) as string[];
+            doc.text(issueLines, hook.cell.x + hook.cell.width / 2, labelY + 11, { align: "center" });
+          }
+        }
+      },
+    }),
+  );
 }
 
 export function buildDailyPdfDoc(

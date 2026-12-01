@@ -1,6 +1,7 @@
 import { jsPDF } from "jspdf";
 import autoTable from "jspdf-autotable";
 import { calcDay, fmtHours, fmtTime, monthDays, prettyDate, shortDate, type DayCalc } from "./calc";
+import { withAdminPdfTableDefaults } from "./pdf-table";
 import {
   ratingTone,
   reportStatusInlineStyle,
@@ -322,25 +323,38 @@ export async function downloadPdf(tables: Table[], company: string, filename: st
     const head = Array.isArray(t.head) ? t.head : [];
     const rows = Array.isArray(t.rows) ? t.rows : [];
     doc.setFont("helvetica", "bold").setFontSize(12).text(t.title, 30, y + 14);
-    autoTable(doc, {
-      startY: y + 22,
-      head: [head],
-      body: rows.map((r) => (Array.isArray(r) ? r : []).map((c) => c.t)),
-      theme: "grid",
-      margin: { left: 30, right: 30 },
-      styles: { fontSize: 8.5, cellPadding: 4, overflow: "linebreak", valign: "top", lineColor: [90, 90, 90], lineWidth: 0.5, textColor: [20, 20, 20] },
-      headStyles: { fillColor: [235, 238, 240], textColor: [20, 20, 20], fontStyle: "bold", lineWidth: 0.6 },
-      columnStyles: t.noWrapFirst ? { 0: { cellWidth: "wrap" }, 1: { cellWidth: "wrap" } } : { 0: { cellWidth: 22, halign: "center" } },
-      didParseCell: (h) => {
-        if (h.section !== "body") return;
-        const tone = rows[h.row.index]?.[h.column.index]?.c;
-        const styles = reportStatusPdfStyles(tone);
-        if (styles) {
-          h.cell.styles.textColor = styles.textColor;
-          h.cell.styles.fontStyle = styles.fontStyle;
-        }
-      },
-    });
+    autoTable(
+      doc,
+      withAdminPdfTableDefaults({
+        startY: y + 22,
+        head: [head],
+        body: rows.map((r) => (Array.isArray(r) ? r : []).map((c) => c.t)),
+        theme: "grid",
+        margin: { left: 30, right: 30 },
+        styles: {
+          fontSize: 8.5,
+          cellPadding: 4,
+          overflow: "linebreak",
+          valign: "top",
+          lineColor: [90, 90, 90],
+          lineWidth: 0.5,
+          textColor: [20, 20, 20],
+        },
+        headStyles: { fillColor: [235, 238, 240], textColor: [20, 20, 20], fontStyle: "bold", lineWidth: 0.6 },
+        columnStyles: t.noWrapFirst
+          ? { 0: { cellWidth: "wrap" }, 1: { cellWidth: "wrap" } }
+          : { 0: { cellWidth: 22, halign: "center" } },
+        didParseCell: (h) => {
+          if (h.section !== "body") return;
+          const tone = rows[h.row.index]?.[h.column.index]?.c;
+          const styles = reportStatusPdfStyles(tone);
+          if (styles) {
+            h.cell.styles.textColor = styles.textColor;
+            h.cell.styles.fontStyle = styles.fontStyle;
+          }
+        },
+      }),
+    );
     if (!rows.length) {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const fy = (doc as any).lastAutoTable.finalY;

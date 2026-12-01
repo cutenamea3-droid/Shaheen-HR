@@ -5,6 +5,7 @@
 import { jsPDF } from "jspdf";
 import autoTable from "jspdf-autotable";
 import { fmtHours } from "./calc";
+import { withAdminPdfTableDefaults } from "./pdf-table";
 import { REPORT_STATUS, reportStatusPdfStyles, toneFromStatusLabel } from "./report-status";
 import type { Data } from "./reports";
 import {
@@ -195,7 +196,7 @@ function table(
   body: CellInput[][],
   opts?: { widths?: Record<string, Partial<{ cellWidth: number | "auto" | "wrap"; halign: "left" | "center" | "right" }>> },
 ) {
-  const options: Parameters<typeof autoTable>[1] = {
+  const options = withAdminPdfTableDefaults({
     startY,
     head: [head],
     body: body.length ? body : [head.map((_, i) => (i === 0 ? "No entries." : ""))],
@@ -219,8 +220,6 @@ function table(
       lineColor: PDF_THEME.forest,
     },
     alternateRowStyles: { fillColor: PDF_THEME.zebra },
-    showHead: "everyPage",
-    rowPageBreak: "auto",
     didParseCell: (hook) => {
       if (hook.section !== "body") return;
       const cell = hook.cell.raw;
@@ -228,7 +227,7 @@ function table(
         Object.assign(hook.cell.styles, (cell as { styles?: object }).styles ?? {});
       }
     },
-  };
+  });
   if (opts?.widths) options.columnStyles = opts.widths;
   autoTable(doc, options);
   return lastY(doc) + 14;
