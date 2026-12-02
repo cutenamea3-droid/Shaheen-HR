@@ -271,4 +271,25 @@ describe("DmvEnrollmentControls interactions", () => {
       "true",
     );
   });
+
+  test("Reset clears DEL and Enrolled together", () => {
+    const setSpy = vi.spyOn(store, "setDmvEnrollment").mockImplementation(() => {});
+    const row: Row = {
+      id: "r3",
+      driverId: "d3",
+      cells: Array(10).fill(""),
+      delCompleted: true,
+      enrolled: false,
+    };
+    render(<DmvEnrollmentControls row={row} compact />);
+    const reset = screen.getByRole("button", { name: "Reset DEL and Enrolled" });
+    fireEvent.click(reset);
+    expect(setSpy).toHaveBeenCalledWith("r3", { delCompleted: false, enrolled: false });
+  });
+
+  test("Reset hidden when both DEL and Enrolled are off", () => {
+    const row: Row = { id: "r4", driverId: "d4", cells: Array(10).fill("") };
+    render(<DmvEnrollmentControls row={row} compact />);
+    expect(screen.queryByRole("button", { name: "Reset DEL and Enrolled" })).toBeNull();
+  });
 });

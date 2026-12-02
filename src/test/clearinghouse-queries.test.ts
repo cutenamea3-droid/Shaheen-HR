@@ -201,6 +201,41 @@ describe("C — Annual Full selector persists + consent representation", () => {
   });
 });
 
+describe("Reset — clear Annual Limited/Full to unset", () => {
+  test("null clears type, marks Needs Review, preserves plans", () => {
+    let data = clone(buildSeed());
+    const row = queriesRow(data, {
+      id: "reset1",
+      annualQueryType: "limited",
+      cells: [
+        "Reset Guy",
+        "Valid",
+        "2027-08-01",
+        "Valid",
+        " Old",
+        "",
+        "KEEP PLAN RESET",
+        "PRE KEEP",
+        "Active",
+        "",
+      ],
+    });
+    data = putQueriesRow(data, row);
+    data = applyAnnualQueryType(data, "reset1", null, 3100);
+    const after = data.sections.queries.rows.find((r) => r.id === "reset1")!;
+    expect(annualQueryTypeOf(after)).toBeNull();
+    expect(after.cells[6]).toBe("KEEP PLAN RESET");
+    expect(after.cells[7]).toBe("PRE KEEP");
+    const ann = queryHistoryOf(after).find(
+      (q) => q.slot === "annual" && q.lifecycle === "current",
+    );
+    expect(ann?.queryType).toBeNull();
+    expect(ann?.needsReview).toBe(true);
+    expect(ann?.consent).toBe("unknown");
+    expect(ann?.reviewReason || "").toMatch(/cleared/i);
+  });
+});
+
 describe("D — Returning: new Pre-Employment primary; old Annual preserved; same driver", () => {
   test("return period archives prior; no profile delete/merge", () => {
     let data = clone(buildSeed());
