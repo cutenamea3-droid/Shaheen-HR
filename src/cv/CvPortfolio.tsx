@@ -211,18 +211,18 @@ export function CvPortfolio({ dashboardHref }: CvPortfolioProps = {}) {
 
       <div className="cv-nav-chrome cv-no-print">
         <div className="cv-shell">
-          {dashboardHref ? (
-            <a
-              href={dashboardHref}
-              className="cv-back-dash cv-glass-chip"
-              title="Back to Dashboard"
-              aria-label="Back to Dashboard"
-            >
-              <ArrowLeft className="cv-ico" aria-hidden strokeWidth={2.25} />
-              <span>Back to Dashboard</span>
-            </a>
-          ) : null}
           <nav aria-label="Portfolio sections" className="cv-nav cv-glass">
+            {dashboardHref ? (
+              <a
+                href={dashboardHref}
+                className="cv-back-dash"
+                title="Back to Dashboard"
+                aria-label="Back to Dashboard"
+              >
+                <ArrowLeft className="cv-ico" aria-hidden strokeWidth={2.25} />
+                <span>Dashboard</span>
+              </a>
+            ) : null}
             <a
               href="#home"
               className="cv-nav-brand"
