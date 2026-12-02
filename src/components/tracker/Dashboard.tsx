@@ -42,6 +42,7 @@ import {
   resetComplianceDefaultFilterStorage,
   saveDashboardPrefs,
 } from "@/lib/uiprefs";
+import { useWorkMode } from "@/lib/workmode";
 import { Chip } from "./cells";
 import { DailySummary } from "./DailySummary";
 import { DensityToggle } from "./DensityToggle";
@@ -73,6 +74,7 @@ type ActiveF = "active" | "inactive" | "all";
 
 export function Dashboard() {
   const data = useData();
+  const work = useWorkMode();
   const prefs = loadDashboardPrefs();
   // Employment: universal Active on enter — never restore af from storage.
   const [af, setAfState] = useState<ActiveF>(() => COMPLIANCE_DEFAULT_EMPLOYMENT);
@@ -173,19 +175,19 @@ export function Dashboard() {
 
       <DailySummary onApplied={setAppliedFocus} />
 
-      <div className="tracker-toolbar">
-        <div className="relative min-w-72 flex-1">
+      <div className={cn("tracker-toolbar", work && "tracker-toolbar-work")}>
+        <div className={cn("relative flex-1", work ? "min-w-40 max-w-md" : "min-w-72")}>
           <Search className="pointer-events-none absolute top-1/2 left-3.5 size-5 -translate-y-1/2 text-muted-foreground" />
           <input
             value={asText(q)}
             onChange={(e) => setQ(e.target.value)}
             placeholder="Search a driver across every alert…"
-            className="tracker-search h-12"
+            className={cn("tracker-search", !work && "h-12")}
             aria-label="Search alerts by driver"
           />
         </div>
-        <FilterRack>
-          <FilterGroup label="Employment">
+        <FilterRack compact={work}>
+          <FilterGroup label="Employment" hideLabel={work}>
             <div className="tracker-filter-group" role="group" aria-label="Active filter">
               {(["active", "inactive", "all"] as ActiveF[]).map((f) => (
                 <button
@@ -203,9 +205,11 @@ export function Dashboard() {
               ))}
             </div>
           </FilterGroup>
-          <FilterGroup label="Density">
-            <DensityToggle />
-          </FilterGroup>
+          {!work && (
+            <FilterGroup label="Density">
+              <DensityToggle />
+            </FilterGroup>
+          )}
         </FilterRack>
         <button
           type="button"

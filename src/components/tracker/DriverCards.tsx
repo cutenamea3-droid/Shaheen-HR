@@ -53,6 +53,7 @@ import {
   saveDriverCardsPrefs,
 } from "@/lib/uiprefs";
 import { useViewMode } from "@/lib/viewmode";
+import { useWorkMode } from "@/lib/workmode";
 import { ActiveToggle, DateCell, EditableText, StatusToggle } from "./cells";
 import { CompletionDetails } from "./CompletionDetails";
 import { DensityToggle } from "./DensityToggle";
@@ -148,6 +149,7 @@ export function DriverCards({
     }
   };
   const view = useViewMode();
+  const work = useWorkMode();
   const density = useDensity();
   const [openId, setOpenId] = useState<string | null>(null);
 
@@ -253,8 +255,13 @@ export function DriverCards({
         density === "compact" ? "gap-2" : "gap-4",
       )}
     >
-      <div className="tracker-no-print tracker-toolbar">
-        <div className="relative max-w-md min-w-56 flex-1">
+      <div
+        className={cn(
+          "tracker-no-print tracker-toolbar",
+          work && "tracker-toolbar-work",
+        )}
+      >
+        <div className={cn("relative flex-1", work ? "min-w-40 max-w-xs" : "max-w-md min-w-56")}>
           <Search className="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-muted-foreground" />
           <input
             value={asText(q)}
@@ -264,12 +271,12 @@ export function DriverCards({
             aria-label="Search drivers"
           />
         </div>
-        <FilterRack>
-          <FilterGroup label="Scope">
+        <FilterRack compact={work}>
+          <FilterGroup label="Scope" hideLabel={work}>
             <ListScopeFilter value={listScope} onChange={setListScope} counts={scopeCounts} />
           </FilterGroup>
           {listScope !== "new" && (
-            <FilterGroup label="Employment">
+            <FilterGroup label="Employment" hideLabel={work}>
               <div
                 className="tracker-filter-group"
                 role="group"
@@ -292,7 +299,7 @@ export function DriverCards({
               </div>
             </FilterGroup>
           )}
-          <FilterGroup label="Reminders">
+          <FilterGroup label="Reminders" hideLabel={work}>
             <div className="tracker-filter-group" role="group" aria-label="Temporary notes filter">
               <button
                 type="button"
@@ -313,9 +320,11 @@ export function DriverCards({
               </button>
             </div>
           </FilterGroup>
-          <FilterGroup label="Density">
-            <DensityToggle />
-          </FilterGroup>
+          {!work && (
+            <FilterGroup label="Density">
+              <DensityToggle />
+            </FilterGroup>
+          )}
         </FilterRack>
         <ExpirationFilter value={exp} onChange={setExp} />
       </div>

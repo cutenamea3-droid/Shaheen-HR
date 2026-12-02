@@ -1326,9 +1326,46 @@ body:has(.admin-theme) { background-color: var(--brand-soft-white, #F7F8FA); }
   text-transform: uppercase;
   color: var(--muted-foreground);
 }
+
+/* Work Mode: dense single-strip filters (no labels / less chrome) */
+@utility tracker-filter-rack-compact {
+  align-items: center;
+  gap: 0.3rem 0.45rem;
+}
+@utility tracker-filter-rack-group-bare {
+  gap: 0;
+}
+.tracker-filter-rack-compact .tracker-filter-group {
+  padding: 0.08rem;
+  border-radius: 0.5rem;
+  box-shadow: none;
+  gap: 0.08rem;
+}
+.tracker-filter-rack-compact .tracker-filter-btn {
+  padding: 0.18rem 0.45rem;
+  font-size: 0.7rem;
+  border-radius: 0.35rem;
+  border-width: 1px;
+  line-height: 1.15;
+}
+.tracker-toolbar-work {
+  gap: 0.4rem;
+}
+.tracker-toolbar-work .tracker-search {
+  height: 2rem;
+  font-size: 0.8125rem;
+  padding-left: 2.25rem;
+  border-radius: 0.5rem;
+  box-shadow: none;
+}
+
 html[data-density="compact"] .tracker-filter-btn {
   padding: 0.28rem 0.65rem;
   font-size: 0.8125rem;
+}
+html[data-density="compact"] .tracker-filter-rack-compact .tracker-filter-btn {
+  padding: 0.15rem 0.4rem;
+  font-size: 0.675rem;
 }
 html[data-density="compact"] .tracker-search {
   height: 2.25rem;
