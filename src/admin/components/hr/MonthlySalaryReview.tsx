@@ -897,13 +897,13 @@ export function MonthlySalaryReview() {
             onClick={onCancelAdjust}
           />
           <aside
-            className="fixed inset-y-0 right-0 z-50 flex w-full max-w-2xl flex-col border-l border-border bg-background shadow-xl"
+            className="fixed inset-y-0 right-0 z-[70] flex w-full max-w-2xl flex-col border-l border-border bg-background shadow-xl"
             role="dialog"
             aria-modal="true"
             aria-labelledby="salary-adjust-title"
             data-testid="monthly-salary-adjust-panel"
           >
-            <div className="border-b border-border px-5 py-4">
+            <div className="border-b border-border px-5 py-4 pt-5">
               <h3 id="salary-adjust-title" className="font-display text-lg font-extrabold tracking-tight">
                 Salary sheet · {editingRow.name}
               </h3>
