@@ -1,6 +1,8 @@
 /**
  * Monthly Salary Review — live attendance draft, HR adjustments + audit,
  * leave carry-forward, validation, snapshot, Excel download (template + Unpaid/Absent).
+ * Full-edit UX: Review grid keeps its look; Adjust opens a report/sheet-style panel
+ * with all Adjust options plus hire/bank context from existing finance stores.
  */
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useApp } from "@/admin/lib/store";
@@ -24,6 +26,11 @@ import { useBonusStore } from "@/admin/lib/bonus-store";
 import { useEmployeeFinanceLive } from "@/admin/lib/employee-finance-live";
 import { useEmployeeFinanceMock } from "@/admin/lib/employee-finance-mock";
 import { shouldShowFinanceMockUi } from "@/admin/lib/employee-finance-mode";
+import {
+  BANK_PROFILE_LABEL,
+  type BankProfileCompleteness,
+} from "@/admin/lib/employee-finance-types";
+import { institutionDisplayLabel } from "@/admin/lib/pk-payment-institutions";
 import { asPayrollPolicy, usePayrollPolicyStore } from "@/admin/lib/payroll-policy";
 import { useHrAuditHistory } from "@/admin/lib/hr-audit-history";
 import { computeSalaryTotals } from "@/admin/lib/monthly-salary-resolve";
@@ -60,9 +67,18 @@ type AdjustDraft = {
   leaveAccrued: string;
   leaveUsed: string;
   leaveEntitlementMonth: string;
+  /** Finance directory hire date (YYYY-MM-DD). */
+  joiningDate: string;
+  /** Team leave-accrual join month (YYYY-MM). */
+  joinMonth: string;
+  designation: string;
 };
 
-function draftFromRow(row: MonthlySalaryRow, salaryMonth: string): AdjustDraft {
+function draftFromRow(
+  row: MonthlySalaryRow,
+  salaryMonth: string,
+  extras: { joiningDate: string; joinMonth: string; designation: string },
+): AdjustDraft {
   return {
     basicSalaryPkr: row.basicSalaryMissing ? "" : String(row.basicSalaryPkr),
     workedDays: String(row.workedDays),
@@ -84,6 +100,9 @@ function draftFromRow(row: MonthlySalaryRow, salaryMonth: string): AdjustDraft {
     leaveAccrued: row.leaveAccrued != null ? String(row.leaveAccrued) : "",
     leaveUsed: row.leaveUsed != null ? String(row.leaveUsed) : "",
     leaveEntitlementMonth: salaryMonth,
+    joiningDate: extras.joiningDate,
+    joinMonth: extras.joinMonth,
+    designation: extras.designation,
   };
 }
 
@@ -135,8 +154,32 @@ function Field({
   );
 }
 
+function SheetSection({
+  title,
+  subtitle,
+  children,
+}: {
+  title: string;
+  subtitle?: string;
+  children: ReactNode;
+}) {
+  return (
+    <section
+      className="space-y-3 rounded-md border border-border bg-muted/20 p-3"
+      data-testid="monthly-salary-sheet-section"
+    >
+      <div>
+        <h4 className="text-sm font-bold tracking-tight">{title}</h4>
+        {subtitle ? <p className="text-xs text-muted-foreground">{subtitle}</p> : null}
+      </div>
+      {children}
+    </section>
+  );
+}
+
 export function MonthlySalaryReview() {
   const s = useApp();
+  const updateEmployee = useApp((st) => st.updateEmployee);
   const employees = Array.isArray(s.employees) ? s.employees : [];
   const depts = Array.isArray(s.depts) ? s.depts : [];
   const records =
@@ -149,6 +192,8 @@ export function MonthlySalaryReview() {
   const mockPayments = useEmployeeFinanceMock((st) => st.payments);
   const liveMeta = useEmployeeFinanceLive((st) => st.meta);
   const mockMeta = useEmployeeFinanceMock((st) => st.meta);
+  const liveBanking = useEmployeeFinanceLive((st) => st.banking);
+  const mockBanking = useEmployeeFinanceMock((st) => st.banking);
   const bonuses = useBonusStore((st) => (Array.isArray(st.bonuses) ? st.bonuses : []));
   const policy = asPayrollPolicy(usePayrollPolicyStore((st) => st.policy));
 
@@ -171,16 +216,42 @@ export function MonthlySalaryReview() {
   const [msg, setMsg] = useState("");
   const [editId, setEditId] = useState<string | null>(null);
   const [draft, setDraft] = useState<AdjustDraft | null>(null);
+  const [focusField, setFocusField] = useState<string | null>(null);
+
+  const meta = showFinanceMock ? mockMeta : liveMeta;
+  const financeApi = showFinanceMock
+    ? useEmployeeFinanceMock.getState()
+    : useEmployeeFinanceLive.getState();
+
+  const employeeExtras = (employeeId: string) => {
+    const emp = employees.find((e) => e.id === employeeId);
+    const m = meta && typeof meta === "object" && !Array.isArray(meta) ? meta[employeeId] : undefined;
+    return {
+      joiningDate: m?.joiningDate ? asText(m.joiningDate).slice(0, 10) : "",
+      joinMonth: emp?.joinMonth ? asText(emp.joinMonth).slice(0, 7) : "",
+      designation: m?.designation ? asText(m.designation) : "",
+    };
+  };
+
+  const currentBank = (employeeId: string) => {
+    // Re-read from store so mock/live banking updates re-render via liveBanking/mockBanking deps.
+    void liveBanking;
+    void mockBanking;
+    return financeApi.currentBanking(employeeId);
+  };
+
+  const bankStatus = (employeeId: string): BankProfileCompleteness =>
+    currentBank(employeeId) ? "complete" : "missing";
 
   const model = useMemo(() => {
     const paymentsRaw = showFinanceMock ? mockPayments : livePayments;
     const payments = Array.isArray(paymentsRaw) ? paymentsRaw : [];
     const metaRaw = showFinanceMock ? mockMeta : liveMeta;
-    const meta = metaRaw && typeof metaRaw === "object" && !Array.isArray(metaRaw) ? metaRaw : {};
+    const metaSafe = metaRaw && typeof metaRaw === "object" && !Array.isArray(metaRaw) ? metaRaw : {};
     return buildMonthlySalaryModel(data, month, {
       payments,
       bonuses,
-      meta,
+      meta: metaSafe,
       policy,
       payrollProfiles: profiles,
       adjustments,
@@ -224,6 +295,7 @@ export function MonthlySalaryReview() {
     () => (editId ? model.rows.find((r) => r.employeeId === editId) ?? null : null),
     [editId, model.rows],
   );
+  const editingBank = editId ? currentBank(editId) : undefined;
 
   useEffect(() => {
     if (!editId) {
@@ -236,16 +308,24 @@ export function MonthlySalaryReview() {
       setDraft(null);
       return;
     }
-    setDraft((prev) => {
-      if (prev && prev.leaveEntitlementMonth !== month && prev.leaveEntitlementMonth) {
-        // Keep entitlement month selection when salary month changes only if user picked it.
-      }
-      // Refresh calculated leave fields for the selected entitlement month when opening.
-      return draftFromRow(row, month);
-    });
+    setDraft(draftFromRow(row, month, employeeExtras(editId)));
     // Intentionally only when opening a different employee or month changes while open.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [editId, month]);
+
+  useEffect(() => {
+    if (!editId || !focusField) return;
+    const el = document.querySelector<HTMLElement>(
+      `[data-testid="monthly-salary-adjust-panel"] [data-focus-field="${focusField}"]`,
+    );
+    if (el) {
+      el.focus();
+      if ("select" in el && typeof (el as HTMLInputElement).select === "function") {
+        (el as HTMLInputElement).select();
+      }
+    }
+    setFocusField(null);
+  }, [editId, focusField, draft]);
 
   const livePreview = useMemo(() => {
     if (!draft || !editingRow) return null;
@@ -342,15 +422,17 @@ export function MonthlySalaryReview() {
     }
   };
 
-  const openAdjust = (row: MonthlySalaryRow) => {
+  const openAdjust = (row: MonthlySalaryRow, field?: string) => {
     setEditId(row.employeeId);
-    setDraft(draftFromRow(row, month));
+    setDraft(draftFromRow(row, month, employeeExtras(row.employeeId)));
+    setFocusField(field ?? null);
     setMsg("");
   };
 
   const onCancelAdjust = () => {
     setEditId(null);
     setDraft(null);
+    setFocusField(null);
   };
 
   const onResetCalculated = () => {
@@ -359,18 +441,27 @@ export function MonthlySalaryReview() {
     const paymentsRaw = showFinanceMock ? mockPayments : livePayments;
     const payments = Array.isArray(paymentsRaw) ? paymentsRaw : [];
     const metaRaw = showFinanceMock ? mockMeta : liveMeta;
-    const meta = metaRaw && typeof metaRaw === "object" && !Array.isArray(metaRaw) ? metaRaw : {};
+    const metaSafe = metaRaw && typeof metaRaw === "object" && !Array.isArray(metaRaw) ? metaRaw : {};
     const fresh = buildMonthlySalaryModel(data, month, {
       payments,
       bonuses,
-      meta,
+      meta: metaSafe,
       policy,
       payrollProfiles: useMonthlySalaryReviewStore.getState().payrollProfiles,
       adjustments: useMonthlySalaryReviewStore.getState().adjustments,
       leaveCarry: useMonthlySalaryReviewStore.getState().leaveCarry,
     });
     const row = fresh.rows.find((r) => r.employeeId === editId);
-    if (row) setDraft(draftFromRow(row, draft?.leaveEntitlementMonth || month));
+    if (row) {
+      setDraft(
+        draftFromRow(row, draft?.leaveEntitlementMonth || month, {
+          ...employeeExtras(editId),
+          joiningDate: draft?.joiningDate ?? employeeExtras(editId).joiningDate,
+          joinMonth: draft?.joinMonth ?? employeeExtras(editId).joinMonth,
+          designation: draft?.designation ?? employeeExtras(editId).designation,
+        }),
+      );
+    }
     setMsg("Reset to calculated values (overrides cleared).");
   };
 
@@ -493,6 +584,36 @@ export function MonthlySalaryReview() {
       }
     }
 
+    // Hire / designation via existing finance meta (not a parallel salary module).
+    const joining = draft.joiningDate.trim();
+    if (joining) {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(joining)) {
+        setMsg("Joining / hire date must be YYYY-MM-DD.");
+        return;
+      }
+      const jr = financeApi.setJoiningDate(editId, joining);
+      if (!jr.ok) {
+        setMsg(jr.error || "Hire date save failed");
+        return;
+      }
+    }
+    const designation = draft.designation.trim();
+    const prevDesignation = employeeExtras(editId).designation;
+    if (designation !== prevDesignation) {
+      const dr = financeApi.setDesignation(editId, designation);
+      if (!dr.ok) {
+        setMsg(dr.error || "Designation save failed");
+        return;
+      }
+    }
+
+    // Team leave-accrual join month (attendance employee record).
+    const jm = draft.joinMonth.trim().slice(0, 7);
+    const emp = employees.find((e) => e.id === editId);
+    if (jm && /^\d{4}-\d{2}$/.test(jm) && emp && emp.joinMonth !== jm) {
+      updateEmployee(editId, { joinMonth: jm });
+    }
+
     setEditId(null);
     setDraft(null);
     setMsg(`Adjustments saved for ${editingRow.name} (audit logged).`);
@@ -525,12 +646,31 @@ export function MonthlySalaryReview() {
     setMsg("");
   };
 
+  const editableCell = (
+    row: MonthlySalaryRow,
+    field: string,
+    content: ReactNode,
+    className = "border border-border/40 px-2 py-1",
+  ) => (
+    <td className={className}>
+      <button
+        type="button"
+        className="block w-full cursor-pointer rounded-sm text-left hover:bg-primary/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+        onClick={() => openAdjust(row, field)}
+        aria-label={`Edit ${field} for ${row.name}`}
+        title="Open salary sheet to edit"
+      >
+        {content}
+      </button>
+    </td>
+  );
+
   return (
     <div className="relative space-y-6" data-testid="monthly-salary-review">
       <section className="admin-emp-card space-y-3">
         <SectionTitle
           title="Monthly Salary Review"
-          sub="Live attendance draft with HR adjustments, leave carry-forward, validation, and Excel matching the Shaheen template (+ Unpaid/Absent column). Closing ≠ Paid."
+          sub="Live attendance draft with HR adjustments, leave carry-forward, validation, and Excel matching the Shaheen template (+ Unpaid/Absent column). Closing ≠ Paid. Click a cell or Adjust to open the full salary sheet."
           right={
             <input
               type="month"
@@ -612,59 +752,115 @@ export function MonthlySalaryReview() {
                   : r.hasAdjustment
                     ? "bg-primary/5"
                     : "";
+              const bank = bankStatus(r.employeeId);
               return (
-                <tr key={r.employeeId} className={`border-b border-border/60 ${rowTone}`}>
-                  <td className="border border-border/40 px-2 py-1 font-mono text-xs">{r.displayId}</td>
-                  <td className="border border-border/40 px-2 py-1 font-semibold leading-tight">
-                    {r.name}
-                    {r.hasAdjustment ? (
-                      <span className="ml-1 text-xs font-normal text-primary">adj</span>
-                    ) : null}
-                  </td>
-                  <td className="border border-border/40 px-2 py-1 leading-tight">
-                    {r.basicSalaryMissing ? (
-                      <span className="font-semibold text-amber-800">Missing</span>
-                    ) : (
-                      formatPkr(r.basicSalaryPkr)
-                    )}
-                    <div className="text-[10px] text-muted-foreground">{sourceLabel(r)}</div>
-                  </td>
-                  <td className="border border-border/40 px-2 py-1">{r.workedDays}</td>
-                  <td className="border border-border/40 px-2 py-1">{r.paidLeaveDays}</td>
-                  <td className="border border-border/40 px-2 py-1">{r.unpaidAbsentDays}</td>
-                  <td className="border border-border/40 px-2 py-1">
-                    {r.halfDays}
-                    {r.paidHalfDays > 0 ? (
-                      <span className="block text-[10px] text-muted-foreground">
-                        paid {r.paidHalfDays}
+                <tr
+                  key={r.employeeId}
+                  className={`border-b border-border/60 ${rowTone}`}
+                  data-testid={`monthly-salary-row-${r.employeeId}`}
+                >
+                  {editableCell(
+                    r,
+                    "payrollCode",
+                    <span className="font-mono text-xs">{r.displayId}</span>,
+                  )}
+                  {editableCell(
+                    r,
+                    "joiningDate",
+                    <span className="font-semibold leading-tight">
+                      {r.name}
+                      {r.hasAdjustment ? (
+                        <span className="ml-1 text-xs font-normal text-primary">adj</span>
+                      ) : null}
+                      <span
+                        className={`ml-1 text-[10px] font-normal ${
+                          bank === "complete" ? "text-muted-foreground" : "text-amber-800"
+                        }`}
+                      >
+                        · Bank {BANK_PROFILE_LABEL[bank]}
                       </span>
-                    ) : null}
-                  </td>
+                    </span>,
+                    "border border-border/40 px-2 py-1 font-semibold leading-tight",
+                  )}
+                  {editableCell(
+                    r,
+                    "basicSalaryPkr",
+                    <>
+                      {r.basicSalaryMissing ? (
+                        <span className="font-semibold text-amber-800">Missing</span>
+                      ) : (
+                        formatPkr(r.basicSalaryPkr)
+                      )}
+                      <div className="text-[10px] text-muted-foreground">{sourceLabel(r)}</div>
+                    </>,
+                    "border border-border/40 px-2 py-1 leading-tight",
+                  )}
+                  {editableCell(r, "workedDays", r.workedDays)}
+                  {editableCell(r, "paidLeaveDays", r.paidLeaveDays)}
+                  {editableCell(r, "unpaidAbsentDays", r.unpaidAbsentDays)}
+                  {editableCell(
+                    r,
+                    "unpaidHalfDays",
+                    <>
+                      {r.halfDays}
+                      {r.paidHalfDays > 0 ? (
+                        <span className="block text-[10px] text-muted-foreground">
+                          paid {r.paidHalfDays}
+                        </span>
+                      ) : null}
+                    </>,
+                  )}
+                  {editableCell(
+                    r,
+                    "extraDays",
+                    <>
+                      {r.extraDays}
+                      <span className="block text-[10px] text-muted-foreground">
+                        {r.additionalDayClass}
+                      </span>
+                    </>,
+                  )}
+                  {editableCell(r, "otHours", r.otHours)}
+                  {editableCell(
+                    r,
+                    "bonusPkr",
+                    <span className="font-semibold">
+                      {r.basicSalaryMissing ? "—" : formatPkr(r.salaryWithoutBonusPkr)}
+                    </span>,
+                    "border border-border/40 px-2 py-1 font-semibold",
+                  )}
+                  {editableCell(
+                    r,
+                    "bonusStatus",
+                    <span className="font-semibold">
+                      {r.basicSalaryMissing ? "—" : formatPkr(r.salaryWithBonusPkr)}
+                    </span>,
+                    "border border-border/40 px-2 py-1 font-semibold",
+                  )}
+                  {editableCell(
+                    r,
+                    "leaveOpening",
+                    <span className="text-xs leading-tight">
+                      {r.leaveOpening != null ? (
+                        <>
+                          {r.leaveOpening} → {r.leaveUsed ?? 0} → {r.leaveClosing}
+                          {r.leaveHrAdjusted ? (
+                            <span className="ml-1 text-primary">HR</span>
+                          ) : null}
+                        </>
+                      ) : (
+                        "—"
+                      )}
+                    </span>,
+                    "border border-border/40 px-2 py-1 text-xs leading-tight",
+                  )}
                   <td className="border border-border/40 px-2 py-1">
-                    {r.extraDays}
-                    <span className="block text-[10px] text-muted-foreground">{r.additionalDayClass}</span>
-                  </td>
-                  <td className="border border-border/40 px-2 py-1">{r.otHours}</td>
-                  <td className="border border-border/40 px-2 py-1 font-semibold">
-                    {r.basicSalaryMissing ? "—" : formatPkr(r.salaryWithoutBonusPkr)}
-                  </td>
-                  <td className="border border-border/40 px-2 py-1 font-semibold">
-                    {r.basicSalaryMissing ? "—" : formatPkr(r.salaryWithBonusPkr)}
-                  </td>
-                  <td className="border border-border/40 px-2 py-1 text-xs leading-tight">
-                    {r.leaveOpening != null ? (
-                      <>
-                        {r.leaveOpening} → {r.leaveUsed ?? 0} → {r.leaveClosing}
-                        {r.leaveHrAdjusted ? (
-                          <span className="ml-1 text-primary">HR</span>
-                        ) : null}
-                      </>
-                    ) : (
-                      "—"
-                    )}
-                  </td>
-                  <td className="border border-border/40 px-2 py-1">
-                    <button type="button" className="btn-ghost" onClick={() => openAdjust(r)}>
+                    <button
+                      type="button"
+                      className="btn-ghost"
+                      data-testid={`monthly-salary-adjust-${r.employeeId}`}
+                      onClick={() => openAdjust(r)}
+                    >
                       Adjust
                     </button>
                   </td>
@@ -701,219 +897,301 @@ export function MonthlySalaryReview() {
             onClick={onCancelAdjust}
           />
           <aside
-            className="fixed inset-y-0 right-0 z-50 flex w-full max-w-xl flex-col border-l border-border bg-background shadow-xl"
+            className="fixed inset-y-0 right-0 z-[70] flex w-full max-w-2xl flex-col border-l border-border bg-background shadow-xl"
             role="dialog"
             aria-modal="true"
             aria-labelledby="salary-adjust-title"
             data-testid="monthly-salary-adjust-panel"
           >
-            <div className="border-b border-border px-5 py-4">
+            <div className="border-b border-border px-5 py-4 pt-5">
               <h3 id="salary-adjust-title" className="font-display text-lg font-extrabold tracking-tight">
-                Adjust · {editingRow.name}
+                Salary sheet · {editingRow.name}
               </h3>
               <p className="text-sm text-muted-foreground">
-                {editingRow.displayId} · {month} · source {sourceLabel(editingRow)}
+                {editingRow.displayId} · {month} · source {sourceLabel(editingRow)} · Bank{" "}
+                {BANK_PROFILE_LABEL[bankStatus(editId)]}
               </p>
             </div>
             <div className="flex-1 space-y-4 overflow-y-auto px-5 py-4">
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <Field
-                  label="Basic salary (PKR)"
-                  calculated={
-                    editingRow.basicSalaryMissing
-                      ? "Missing"
-                      : formatPkr(editingRow.basicSalaryPkr)
-                  }
-                >
-                  <input
-                    className="field"
-                    inputMode="numeric"
-                    value={draft.basicSalaryPkr}
-                    onChange={(e) => setDraft({ ...draft, basicSalaryPkr: e.target.value })}
-                    aria-label="Basic salary"
-                    placeholder="Leave blank if missing"
-                  />
-                </Field>
-                <Field label="Payroll / EDI code">
-                  <input
-                    className="field"
-                    value={draft.payrollCode}
-                    onChange={(e) => setDraft({ ...draft, payrollCode: e.target.value })}
-                    aria-label="Payroll code"
-                  />
-                </Field>
-                <Field label="Worked days" calculated={String(editingRow.workedDays)}>
-                  <input
-                    className="field"
-                    inputMode="decimal"
-                    value={draft.workedDays}
-                    onChange={(e) => setDraft({ ...draft, workedDays: e.target.value })}
-                    aria-label="Worked days"
-                  />
-                </Field>
-                <Field label="Paid leave" calculated={String(editingRow.paidLeaveDays)}>
-                  <input
-                    className="field"
-                    inputMode="decimal"
-                    value={draft.paidLeaveDays}
-                    onChange={(e) => setDraft({ ...draft, paidLeaveDays: e.target.value })}
-                    aria-label="Paid leave"
-                  />
-                </Field>
-                <Field
-                  label="Unpaid leave / Absent days"
-                  calculated={String(editingRow.unpaidAbsentDays)}
-                >
-                  <input
-                    className="field"
-                    inputMode="decimal"
-                    value={draft.unpaidAbsentDays}
-                    onChange={(e) => setDraft({ ...draft, unpaidAbsentDays: e.target.value })}
-                    aria-label="Unpaid leave or absent days"
-                  />
-                </Field>
-                <Field label="Paid half-days" calculated={String(editingRow.paidHalfDays)}>
-                  <input
-                    className="field"
-                    inputMode="decimal"
-                    value={draft.paidHalfDays}
-                    onChange={(e) => setDraft({ ...draft, paidHalfDays: e.target.value })}
-                    aria-label="Paid half days"
-                  />
-                </Field>
-                <Field
-                  label="Unpaid half-days (deductible)"
-                  calculated={String(editingRow.halfDays)}
-                >
-                  <input
-                    className="field"
-                    inputMode="decimal"
-                    value={draft.unpaidHalfDays}
-                    onChange={(e) => setDraft({ ...draft, unpaidHalfDays: e.target.value })}
-                    aria-label="Unpaid half days"
-                  />
-                </Field>
-                <Field label="Additional working days" calculated={String(editingRow.extraDays)}>
-                  <input
-                    className="field"
-                    inputMode="decimal"
-                    value={draft.extraDays}
-                    onChange={(e) => setDraft({ ...draft, extraDays: e.target.value })}
-                    aria-label="Additional working days"
-                  />
-                </Field>
-                <Field label="Additional-day compensation type">
-                  <select
-                    className="field"
-                    value={draft.additionalDayClass}
-                    onChange={(e) =>
-                      setDraft({
-                        ...draft,
-                        additionalDayClass: e.target.value as AdditionalDayClass,
-                      })
-                    }
-                    aria-label="Additional day compensation type"
-                  >
-                    {ADDL_CLASS_OPTIONS.map((o) => (
-                      <option key={o} value={o}>
-                        {o}
-                      </option>
-                    ))}
-                  </select>
-                </Field>
-                <Field label="Approved overtime hours" calculated={String(editingRow.otHours)}>
-                  <input
-                    className="field"
-                    inputMode="decimal"
-                    value={draft.otHours}
-                    onChange={(e) => setDraft({ ...draft, otHours: e.target.value })}
-                    aria-label="Approved overtime hours"
-                  />
-                </Field>
-                <Field
-                  label="Advances and deductions (PKR)"
-                  calculated={formatPkr(editingRow.advanceDeductionPkr)}
-                >
-                  <input
-                    className="field"
-                    inputMode="numeric"
-                    value={draft.advanceDeductionPkr}
-                    onChange={(e) => setDraft({ ...draft, advanceDeductionPkr: e.target.value })}
-                    aria-label="Advances and deductions"
-                  />
-                </Field>
-                <Field label="Bonus amount (PKR)" calculated={formatPkr(editingRow.bonusPkr)}>
-                  <input
-                    className="field"
-                    inputMode="numeric"
-                    value={draft.bonusPkr}
-                    onChange={(e) => setDraft({ ...draft, bonusPkr: e.target.value })}
-                    aria-label="Bonus amount"
-                  />
-                </Field>
-                <Field label="Bonus status">
-                  <select
-                    className="field"
-                    value={draft.bonusStatus}
-                    onChange={(e) =>
-                      setDraft({ ...draft, bonusStatus: e.target.value as BonusStatus })
-                    }
-                    aria-label="Bonus status"
-                  >
-                    {BONUS_STATUS_OPTIONS.map((o) => (
-                      <option key={o} value={o}>
-                        {o}
-                      </option>
-                    ))}
-                  </select>
-                </Field>
-                <Field label="Probation status">
-                  <select
-                    className="field"
-                    value={draft.probation}
-                    onChange={(e) =>
-                      setDraft({ ...draft, probation: e.target.value as ProbationFlag })
-                    }
-                    aria-label="Probation status"
-                  >
-                    {PROBATION_OPTIONS.map((o) => (
-                      <option key={o} value={o}>
-                        {o}
-                      </option>
-                    ))}
-                  </select>
-                </Field>
-              </div>
+              <SheetSection
+                title="Employee · hire · bank"
+                subtitle="Hire date and designation use Directory finance meta; join month drives leave accrual. Bank stays in the existing finance store (masked)."
+              >
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <Field label="Payroll / EDI code">
+                    <input
+                      className="field"
+                      data-focus-field="payrollCode"
+                      value={draft.payrollCode}
+                      onChange={(e) => setDraft({ ...draft, payrollCode: e.target.value })}
+                      aria-label="Payroll code"
+                    />
+                  </Field>
+                  <Field label="Designation">
+                    <input
+                      className="field"
+                      data-focus-field="designation"
+                      value={draft.designation}
+                      onChange={(e) => setDraft({ ...draft, designation: e.target.value })}
+                      aria-label="Designation"
+                      placeholder="Optional"
+                    />
+                  </Field>
+                  <Field label="Joining / hire date">
+                    <input
+                      type="date"
+                      className="field"
+                      data-focus-field="joiningDate"
+                      value={draft.joiningDate}
+                      onChange={(e) => setDraft({ ...draft, joiningDate: e.target.value })}
+                      aria-label="Joining hire date"
+                    />
+                  </Field>
+                  <Field label="Leave accrual join month">
+                    <input
+                      type="month"
+                      className="field"
+                      data-focus-field="joinMonth"
+                      value={draft.joinMonth}
+                      onChange={(e) => setDraft({ ...draft, joinMonth: e.target.value })}
+                      aria-label="Leave accrual join month"
+                    />
+                  </Field>
+                </div>
+                <div className="rounded-md border border-border/60 bg-background px-3 py-2 text-sm">
+                  <div className="font-semibold">
+                    Bank: {BANK_PROFILE_LABEL[bankStatus(editId)]}
+                  </div>
+                  {editingBank ? (
+                    <div className="mt-1 space-y-0.5 text-muted-foreground">
+                      <div>
+                        {institutionDisplayLabel(editingBank.institutionId, editingBank.otherLabel)}
+                      </div>
+                      <div>{editingBank.accountTitle}</div>
+                      <div className="font-mono text-xs">••••{editingBank.accountLast4}</div>
+                    </div>
+                  ) : (
+                    <p className="mt-1 text-xs text-amber-800">
+                      No current pay account on file. Complete bank details in People → Directory
+                      (same finance store — no parallel module).
+                    </p>
+                  )}
+                </div>
+              </SheetSection>
 
-              <div className="rounded-md border border-border bg-muted/30 p-3 text-sm">
-                <div className="mb-2 font-semibold">Live recalculation</div>
-                {livePreview ? (
-                  <ul className="grid grid-cols-2 gap-x-3 gap-y-1">
-                    <li>Payable days: {livePreview.payableDays}</li>
-                    <li>Daily rate: {formatPkr(livePreview.dailyRatePkr)}</li>
-                    <li>Additional-day pay: {formatPkr(livePreview.extraDayPayPkr)}</li>
-                    <li>OT pay: {formatPkr(livePreview.otPayPkr)}</li>
-                    <li className="font-semibold">
-                      Without bonus: {formatPkr(livePreview.salaryWithoutBonusPkr)}
-                    </li>
-                    <li className="font-semibold">
-                      With bonus: {formatPkr(livePreview.salaryWithBonusPkr)}
-                    </li>
-                  </ul>
-                ) : (
-                  <p className="text-muted-foreground">Enter valid numbers to recalculate.</p>
-                )}
-                <p className="mt-2 text-xs text-muted-foreground">
-                  Unpaid/absent is recorded separately and is not subtracted again in advances.
-                </p>
-              </div>
+              <SheetSection title="Attendance & days" subtitle="Overrides feed the Excel Unpaid/Absent and payable columns.">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <Field label="Worked days" calculated={String(editingRow.workedDays)}>
+                    <input
+                      className="field"
+                      inputMode="decimal"
+                      data-focus-field="workedDays"
+                      value={draft.workedDays}
+                      onChange={(e) => setDraft({ ...draft, workedDays: e.target.value })}
+                      aria-label="Worked days"
+                    />
+                  </Field>
+                  <Field label="Paid leave" calculated={String(editingRow.paidLeaveDays)}>
+                    <input
+                      className="field"
+                      inputMode="decimal"
+                      data-focus-field="paidLeaveDays"
+                      value={draft.paidLeaveDays}
+                      onChange={(e) => setDraft({ ...draft, paidLeaveDays: e.target.value })}
+                      aria-label="Paid leave"
+                    />
+                  </Field>
+                  <Field
+                    label="Unpaid leave / Absent days"
+                    calculated={String(editingRow.unpaidAbsentDays)}
+                  >
+                    <input
+                      className="field"
+                      inputMode="decimal"
+                      data-focus-field="unpaidAbsentDays"
+                      value={draft.unpaidAbsentDays}
+                      onChange={(e) => setDraft({ ...draft, unpaidAbsentDays: e.target.value })}
+                      aria-label="Unpaid leave or absent days"
+                    />
+                  </Field>
+                  <Field label="Paid half-days" calculated={String(editingRow.paidHalfDays)}>
+                    <input
+                      className="field"
+                      inputMode="decimal"
+                      data-focus-field="paidHalfDays"
+                      value={draft.paidHalfDays}
+                      onChange={(e) => setDraft({ ...draft, paidHalfDays: e.target.value })}
+                      aria-label="Paid half days"
+                    />
+                  </Field>
+                  <Field
+                    label="Unpaid half-days (deductible)"
+                    calculated={String(editingRow.halfDays)}
+                  >
+                    <input
+                      className="field"
+                      inputMode="decimal"
+                      data-focus-field="unpaidHalfDays"
+                      value={draft.unpaidHalfDays}
+                      onChange={(e) => setDraft({ ...draft, unpaidHalfDays: e.target.value })}
+                      aria-label="Unpaid half days"
+                    />
+                  </Field>
+                  <Field label="Additional working days" calculated={String(editingRow.extraDays)}>
+                    <input
+                      className="field"
+                      inputMode="decimal"
+                      data-focus-field="extraDays"
+                      value={draft.extraDays}
+                      onChange={(e) => setDraft({ ...draft, extraDays: e.target.value })}
+                      aria-label="Additional working days"
+                    />
+                  </Field>
+                  <Field label="Additional-day compensation type">
+                    <select
+                      className="field"
+                      data-focus-field="additionalDayClass"
+                      value={draft.additionalDayClass}
+                      onChange={(e) =>
+                        setDraft({
+                          ...draft,
+                          additionalDayClass: e.target.value as AdditionalDayClass,
+                        })
+                      }
+                      aria-label="Additional day compensation type"
+                    >
+                      {ADDL_CLASS_OPTIONS.map((o) => (
+                        <option key={o} value={o}>
+                          {o}
+                        </option>
+                      ))}
+                    </select>
+                  </Field>
+                  <Field label="Approved overtime hours" calculated={String(editingRow.otHours)}>
+                    <input
+                      className="field"
+                      inputMode="decimal"
+                      data-focus-field="otHours"
+                      value={draft.otHours}
+                      onChange={(e) => setDraft({ ...draft, otHours: e.target.value })}
+                      aria-label="Approved overtime hours"
+                    />
+                  </Field>
+                </div>
+              </SheetSection>
 
-              <div className="space-y-3 rounded-md border border-border p-3">
-                <div className="font-semibold text-sm">Leave balances</div>
+              <SheetSection title="Pay components" subtitle="Basic, advances, bonus, probation — live totals update below.">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <Field
+                    label="Basic salary (PKR)"
+                    calculated={
+                      editingRow.basicSalaryMissing
+                        ? "Missing"
+                        : formatPkr(editingRow.basicSalaryPkr)
+                    }
+                  >
+                    <input
+                      className="field"
+                      inputMode="numeric"
+                      data-focus-field="basicSalaryPkr"
+                      value={draft.basicSalaryPkr}
+                      onChange={(e) => setDraft({ ...draft, basicSalaryPkr: e.target.value })}
+                      aria-label="Basic salary"
+                      placeholder="Leave blank if missing"
+                    />
+                  </Field>
+                  <Field
+                    label="Advances and deductions (PKR)"
+                    calculated={formatPkr(editingRow.advanceDeductionPkr)}
+                  >
+                    <input
+                      className="field"
+                      inputMode="numeric"
+                      data-focus-field="advanceDeductionPkr"
+                      value={draft.advanceDeductionPkr}
+                      onChange={(e) => setDraft({ ...draft, advanceDeductionPkr: e.target.value })}
+                      aria-label="Advances and deductions"
+                    />
+                  </Field>
+                  <Field label="Bonus amount (PKR)" calculated={formatPkr(editingRow.bonusPkr)}>
+                    <input
+                      className="field"
+                      inputMode="numeric"
+                      data-focus-field="bonusPkr"
+                      value={draft.bonusPkr}
+                      onChange={(e) => setDraft({ ...draft, bonusPkr: e.target.value })}
+                      aria-label="Bonus amount"
+                    />
+                  </Field>
+                  <Field label="Bonus status">
+                    <select
+                      className="field"
+                      data-focus-field="bonusStatus"
+                      value={draft.bonusStatus}
+                      onChange={(e) =>
+                        setDraft({ ...draft, bonusStatus: e.target.value as BonusStatus })
+                      }
+                      aria-label="Bonus status"
+                    >
+                      {BONUS_STATUS_OPTIONS.map((o) => (
+                        <option key={o} value={o}>
+                          {o}
+                        </option>
+                      ))}
+                    </select>
+                  </Field>
+                  <Field label="Probation status">
+                    <select
+                      className="field"
+                      data-focus-field="probation"
+                      value={draft.probation}
+                      onChange={(e) =>
+                        setDraft({ ...draft, probation: e.target.value as ProbationFlag })
+                      }
+                      aria-label="Probation status"
+                    >
+                      {PROBATION_OPTIONS.map((o) => (
+                        <option key={o} value={o}>
+                          {o}
+                        </option>
+                      ))}
+                    </select>
+                  </Field>
+                </div>
+
+                <div className="rounded-md border border-border bg-background p-3 text-sm">
+                  <div className="mb-2 font-semibold">Live recalculation</div>
+                  {livePreview ? (
+                    <ul className="grid grid-cols-2 gap-x-3 gap-y-1">
+                      <li>Payable days: {livePreview.payableDays}</li>
+                      <li>Daily rate: {formatPkr(livePreview.dailyRatePkr)}</li>
+                      <li>Additional-day pay: {formatPkr(livePreview.extraDayPayPkr)}</li>
+                      <li>OT pay: {formatPkr(livePreview.otPayPkr)}</li>
+                      <li className="font-semibold">
+                        Without bonus: {formatPkr(livePreview.salaryWithoutBonusPkr)}
+                      </li>
+                      <li className="font-semibold">
+                        With bonus: {formatPkr(livePreview.salaryWithBonusPkr)}
+                      </li>
+                    </ul>
+                  ) : (
+                    <p className="text-muted-foreground">Enter valid numbers to recalculate.</p>
+                  )}
+                  <p className="mt-2 text-xs text-muted-foreground">
+                    Unpaid/absent is recorded separately and is not subtracted again in advances.
+                  </p>
+                </div>
+              </SheetSection>
+
+              <SheetSection
+                title="Leave balances"
+                subtitle="Never fabricate missing history — refresh leave carry-forward for the entitlement month first."
+              >
                 <Field label="Leave entitlement month">
                   <input
                     type="month"
                     className="field"
+                    data-focus-field="leaveEntitlementMonth"
                     value={draft.leaveEntitlementMonth}
                     onChange={(e) => loadLeaveForEntitlementMonth(e.target.value)}
                     aria-label="Leave entitlement month"
@@ -929,6 +1207,7 @@ export function MonthlySalaryReview() {
                     <input
                       className="field"
                       inputMode="decimal"
+                      data-focus-field="leaveOpening"
                       value={draft.leaveOpening}
                       onChange={(e) => setDraft({ ...draft, leaveOpening: e.target.value })}
                       aria-label="Leave opening"
@@ -944,6 +1223,7 @@ export function MonthlySalaryReview() {
                     <input
                       className="field"
                       inputMode="decimal"
+                      data-focus-field="leaveAccrued"
                       value={draft.leaveAccrued}
                       onChange={(e) => setDraft({ ...draft, leaveAccrued: e.target.value })}
                       aria-label="Leave accrued"
@@ -956,6 +1236,7 @@ export function MonthlySalaryReview() {
                     <input
                       className="field"
                       inputMode="decimal"
+                      data-focus-field="leaveUsed"
                       value={draft.leaveUsed}
                       onChange={(e) => setDraft({ ...draft, leaveUsed: e.target.value })}
                       aria-label="Leave used"
@@ -970,24 +1251,28 @@ export function MonthlySalaryReview() {
                     />
                   </Field>
                 </div>
-              </div>
+              </SheetSection>
 
-              <Field label="HR notes">
-                <textarea
-                  className="field min-h-[88px]"
-                  value={draft.notes}
-                  onChange={(e) => setDraft({ ...draft, notes: e.target.value })}
-                  aria-label="HR notes"
-                />
-              </Field>
-              <Field label="Adjustment reasons">
-                <input
-                  className="field"
-                  value={draft.adjustmentReason}
-                  onChange={(e) => setDraft({ ...draft, adjustmentReason: e.target.value })}
-                  aria-label="Adjustment reasons"
-                />
-              </Field>
+              <SheetSection title="Notes & reasons">
+                <Field label="HR notes">
+                  <textarea
+                    className="field min-h-[88px]"
+                    data-focus-field="notes"
+                    value={draft.notes}
+                    onChange={(e) => setDraft({ ...draft, notes: e.target.value })}
+                    aria-label="HR notes"
+                  />
+                </Field>
+                <Field label="Adjustment reasons">
+                  <input
+                    className="field"
+                    data-focus-field="adjustmentReason"
+                    value={draft.adjustmentReason}
+                    onChange={(e) => setDraft({ ...draft, adjustmentReason: e.target.value })}
+                    aria-label="Adjustment reasons"
+                  />
+                </Field>
+              </SheetSection>
             </div>
             <div className="flex flex-wrap gap-2 border-t border-border px-5 py-4">
               <button type="button" className="btn-primary" onClick={onSaveAdjustments}>
