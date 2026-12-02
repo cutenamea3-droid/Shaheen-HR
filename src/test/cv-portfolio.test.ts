@@ -21,8 +21,9 @@ describe("Final CV split: Framer portfolio + A4 PDF", () => {
     expect(tsx).not.toMatch(/cv-now/);
     const resumeSrc = readFileSync(resolve(process.cwd(), "src/cv/resume-pdf.ts"), "utf8");
     expect(resumeSrc).not.toMatch(/addImage|\/cv\/portrait/);
-    // Mobile-safe hero clamp (desktop still tops out at 5.5em)
-    expect(css).toMatch(/clamp\(2\.55em,\s*11vw,\s*5\.5em\)/);
+    // Prior desktop hero scale; mobile override keeps narrow widths safe
+    expect(css).toMatch(/clamp\(3\.6em,\s*7\.2vw,\s*5\.5em\)/);
+    expect(css).toMatch(/clamp\(2\.55em,\s*11vw,\s*3\.6em\)/);
     expect(css).toMatch(/min\(1360px|min\(1400px|min\(1440px/);
     expect(css).toMatch(/font-size:\s*23px/);
     expect(tsx).toMatch(/cv-exp-row/);
