@@ -18,6 +18,15 @@ export type DailyPunchCell = {
   muted: boolean;
 };
 
+/** Layout-only attendance badge under the employee name (no calc changes). */
+export type DailyAttendanceStatusTone = "present" | "leave" | "absent" | "muted";
+
+export type DailyAttendanceStatus = {
+  /** Present / Absent / Leave (or paid-off labels). */
+  label: string;
+  tone: DailyAttendanceStatusTone;
+};
+
 export type DailyRow = {
   /** 1-based original roster index (gaps retained when peers lack a day record). */
   rowId: number;
@@ -26,6 +35,8 @@ export type DailyRow = {
   rec: DayRec;
   c: DayCalc;
   p: Perf | undefined;
+  /** Selected-day attendance status for identity column (layout only). */
+  attendanceStatus: DailyAttendanceStatus;
   shiftStart: string;
   shiftEnd: string;
   punches: Record<PunchKey, DailyPunchCell>;
@@ -145,6 +156,19 @@ function remarkSegs(c: DayCalc): RemarkSeg[] {
   return flags.map((f) => ({ text: f, tone: toneForFlag(f) }));
 }
 
+/**
+ * Map DayRec.status → Present / Absent / Leave (plus paid-off labels).
+ * Display only — does not change calcDay / payroll.
+ */
+export function attendanceStatusForRec(rec: DayRec): DailyAttendanceStatus {
+  if (rec.status === "absent") return { label: "Absent", tone: "absent" };
+  if (rec.status === "leave") return { label: "Leave", tone: "leave" };
+  if (rec.status === "company_off") return { label: "Company Paid Off", tone: "muted" };
+  if (rec.status === "comp_off") return { label: "Compensatory Off", tone: "muted" };
+  // present | half — who came
+  return { label: "Present", tone: "present" };
+}
+
 function punchCell(rec: DayRec, c: DayCalc, k: PunchKey): DailyPunchCell {
   if (rec.status === "leave") return { text: "Leave", flagged: false, muted: true };
   if (rec.status === "company_off") return { text: "Company Paid Off", flagged: false, muted: true };
@@ -216,6 +240,7 @@ function buildRows(data: Data, date: string): DailyRow[] {
       rec,
       c,
       p,
+      attendanceStatus: attendanceStatusForRec(rec),
       shiftStart: dept ? fmtTime(dept.start) : DASH,
       shiftEnd: dept ? fmtTime(dept.end) : DASH,
       punches: {

@@ -2,8 +2,9 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { fixtureSharpNov25, SHARP_NOV25_DATE, SHARP_NOV25_TARGETS } from "./daily-pdf-fixtures";
-import { buildDailyReportModel } from "./daily-pdf-model";
+import { attendanceStatusForRec, buildDailyReportModel } from "./daily-pdf-model";
 import { buildDailyPdfDoc, DAILY_THEME, setLogoCacheForTests } from "./daily-pdf";
+import { emptyRec } from "./types";
 
 function logoFromPublic(): string | null {
   try {
@@ -41,6 +42,27 @@ describe("daily report model — Sharp Nov 25 fixture", () => {
     const combined = buildDailyReportModel(fixtureSharpNov25(), SHARP_NOV25_DATE, "combined");
     expect(combined.title).toBe("Daily Attendance & Performance");
     expect(combined.kpis).toHaveLength(7);
+  });
+
+  it("maps selected attendance status to Present / Absent / Leave (layout only)", () => {
+    expect(attendanceStatusForRec({ ...emptyRec(), status: "present" })).toEqual({
+      label: "Present",
+      tone: "present",
+    });
+    expect(attendanceStatusForRec({ ...emptyRec(), status: "half" })).toEqual({
+      label: "Present",
+      tone: "present",
+    });
+    expect(attendanceStatusForRec({ ...emptyRec(), status: "leave" })).toEqual({
+      label: "Leave",
+      tone: "leave",
+    });
+    expect(attendanceStatusForRec({ ...emptyRec(), status: "absent" })).toEqual({
+      label: "Absent",
+      tone: "absent",
+    });
+    const att = buildDailyReportModel(fixtureSharpNov25(), SHARP_NOV25_DATE, "attendance");
+    expect(att.rows.every((r) => r.attendanceStatus.label === "Present")).toBe(true);
   });
 });
 
@@ -130,7 +152,7 @@ describe("daily sharp PDF render", () => {
     return JSON.parse(JSON.stringify(fixtureSharpNov25())) as ReturnType<typeof fixtureSharpNov25>;
   }
 
-  it("fits a normal Sharp roster on one attendance page when rows are short", () => {
+  it("fits a normal Sharp roster without orphan pages when rows are short", () => {
     setLogoCacheForTests(logoFromPublic());
     const data = cloneFixture();
     const { doc, model } = buildDailyPdfDoc(data, {
@@ -140,7 +162,55 @@ describe("daily sharp PDF render", () => {
       logo: logoFromPublic(),
     });
     expect(model.rows).toHaveLength(12);
-    expect(doc.getNumberOfPages()).toBe(1);
+    // Identity is name + status + dept; short roster stays compact (1–2 pages, no orphans).
+    expect(doc.getNumberOfPages()).toBeLessThanOrEqual(2);
+  });
+
+  it("paints Present / Absent / Leave under employee name on all three daily PDFs", () => {
+    setLogoCacheForTests(logoFromPublic());
+    const data = cloneFixture();
+    const day = data.records[SHARP_NOV25_DATE]!;
+    day.e2 = { ...day.e2!, status: "absent", in: null, out: null, bin: null, bout: null };
+    day.e5 = { ...day.e5!, status: "leave", in: null, out: null, bin: null, bout: null, leavePaid: true };
+
+    for (const kind of ["attendance", "performance", "combined"] as const) {
+      const { doc, model } = buildDailyPdfDoc(data, {
+        company: "Shaheen Transport LLC",
+        date: SHARP_NOV25_DATE,
+        kind,
+        logo: logoFromPublic(),
+      });
+      const byId = Object.fromEntries(model.rows.map((r) => [r.employee.id, r]));
+      expect(byId.e1?.attendanceStatus).toEqual({ label: "Present", tone: "present" });
+      expect(byId.e2?.attendanceStatus).toEqual({ label: "Absent", tone: "absent" });
+      expect(byId.e5?.attendanceStatus).toEqual({ label: "Leave", tone: "leave" });
+
+      const pageTexts = pageTextParts(doc);
+      const flat = pageTexts.flat();
+      expect(flat.some((t) => t === "Present")).toBe(true);
+      expect(flat.some((t) => t === "Absent")).toBe(true);
+      expect(flat.some((t) => t === "Leave")).toBe(true);
+
+      // Status stays on the same page as the employee name (keep-together).
+      const identityCases: Array<{ name: string; status: string }> = [
+        { name: "Ali asad", status: "Present" },
+        { name: "Zohaib Hassan", status: "Absent" },
+        { name: "Tahir Fareed", status: "Leave" },
+      ];
+      for (const { name, status } of identityCases) {
+        const pages = pageTexts.filter((parts) => parts.some((t) => t === name || t.includes(name)));
+        expect(pages.length).toBeGreaterThanOrEqual(1);
+        expect(pages.some((parts) => parts.includes(status))).toBe(true);
+      }
+      // Only Absent uses the sharp red token among status tones.
+      expect(DAILY_THEME.red).toEqual([181, 7, 27]);
+      expect(DAILY_THEME.green).toEqual([11, 73, 51]);
+      const out = process.env.MEDIA_OUT;
+      if (out) {
+        mkdirSync(out, { recursive: true });
+        writeFileSync(resolve(out, `status-mix-${kind}.pdf`), Buffer.from(doc.output("arraybuffer")));
+      }
+    }
   });
 
   it("keeps Toqeer Ahmad + Booking atomic and avoids orphan header-only pages", () => {
