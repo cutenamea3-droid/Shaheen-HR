@@ -97,6 +97,33 @@ describe("directory soft-delete + sync safety", () => {
     expect(cleared.inactive).toBeUndefined();
   });
 
+  it("normalizeEmployee coerces optional email/phone for Directory side card", () => {
+    const e = normalizeEmployee({
+      id: "emp-live-2",
+      name: "Bilal",
+      deptId: "d1",
+      afterHours: false,
+      joinMonth: "2024-06",
+      openingLeave: 1,
+      email: "  Bilal@Example.COM ",
+      phone: " 0300-1234567 ",
+    });
+    expect(e.email).toBe("bilal@example.com");
+    expect(e.phone).toBe("0300-1234567");
+    const blank = normalizeEmployee({
+      id: "emp-live-3",
+      name: "No Contact",
+      deptId: "d1",
+      afterHours: false,
+      joinMonth: "2024-06",
+      openingLeave: 0,
+      email: "   ",
+      phone: "",
+    });
+    expect(blank.email).toBeUndefined();
+    expect(blank.phone).toBeUndefined();
+  });
+
   it("never applies empty cloud over meaningful local employees/records", () => {
     const local = {
       depts: [{ id: "d1", name: "Ops", start: 540, end: 1140 }],

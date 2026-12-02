@@ -232,6 +232,32 @@ export function Team() {
                   )}
                 </div>
               </div>
+              <div className="grid gap-3 md:grid-cols-2">
+                <label>
+                  <span className="lbl">Email</span>
+                  <input
+                    type="email"
+                    className="field"
+                    data-testid={`admin-emp-email-${e.id}`}
+                    value={asText(e.email)}
+                    placeholder="optional — also on Directory side card"
+                    onChange={(ev) => updateEmployee(e.id, { email: ev.target.value })}
+                    onInput={(ev) => updateEmployee(e.id, { email: (ev.target as HTMLInputElement).value })}
+                  />
+                </label>
+                <label>
+                  <span className="lbl">Phone</span>
+                  <input
+                    type="tel"
+                    className="field"
+                    data-testid={`admin-emp-phone-${e.id}`}
+                    value={asText(e.phone)}
+                    placeholder="optional — also on Directory side card"
+                    onChange={(ev) => updateEmployee(e.id, { phone: ev.target.value })}
+                    onInput={(ev) => updateEmployee(e.id, { phone: (ev.target as HTMLInputElement).value })}
+                  />
+                </label>
+              </div>
               <div className="flex flex-wrap gap-3 text-xs text-muted-foreground">
                 <span>
                   Current shift:{" "}
