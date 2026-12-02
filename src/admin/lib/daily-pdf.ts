@@ -68,6 +68,7 @@ type Cell = string | { content: string; styles?: Record<string, unknown>; _meta?
 type CellMeta = {
   kind?:
     | "empDept"
+    | "empName"
     | "shift"
     | "punch"
     | "remarks"
@@ -85,6 +86,9 @@ type CellMeta = {
   combinedRemarks?: RemarkSeg[];
   combinedHr?: string;
 };
+
+/** Baseline step between name → status → dept in the identity column. */
+const EMP_LINE_GAP = 10;
 
 function companyName(raw: string) {
   return (raw || "SHAHEEN TRANSPORT LLC").toUpperCase();
@@ -349,13 +353,41 @@ function measureHrNoteHeight(doc: jsPDF, note: string, maxW: number, fontSize: n
   }).height;
 }
 
-function drawEmpDept(doc: jsPDF, row: DailyRow, x: number, y: number) {
+function statusColor(tone: DailyRow["attendanceStatus"]["tone"]): [number, number, number] {
+  // Sharp palette; only Absent is red (Present green, Leave/paid-off muted).
+  if (tone === "absent") return DAILY_THEME.red;
+  if (tone === "present") return DAILY_THEME.green;
+  return DAILY_THEME.muted;
+}
+
+/** Name + Present/Absent/Leave (+ dept when includeDept). */
+function drawEmpIdentity(
+  doc: jsPDF,
+  row: DailyRow,
+  x: number,
+  y: number,
+  opts: { includeDept: boolean; nameSize: number },
+) {
+  const status = row.attendanceStatus;
   doc.setTextColor(...DAILY_THEME.ink);
-  doc.setFont("helvetica", "bold").setFontSize(9.5);
+  doc.setFont("helvetica", "bold").setFontSize(opts.nameSize);
   doc.text(row.employee.name, x, y);
-  doc.setTextColor(...DAILY_THEME.muted);
-  doc.setFont("helvetica", "normal").setFontSize(9.3);
-  doc.text(row.dept?.name ?? DASH, x, y + 11);
+
+  doc.setTextColor(...statusColor(status.tone));
+  doc.setFont("helvetica", "bold").setFontSize(Math.max(8.2, opts.nameSize - 0.7));
+  doc.text(status.label, x, y + EMP_LINE_GAP);
+
+  if (opts.includeDept) {
+    doc.setTextColor(...DAILY_THEME.muted);
+    doc.setFont("helvetica", "normal").setFontSize(Math.max(8.4, opts.nameSize - 0.2));
+    doc.text(row.dept?.name ?? DASH, x, y + EMP_LINE_GAP * 2);
+  }
+}
+
+function empIdentityHeight(includeDept: boolean, padY: number) {
+  // name + status (+ dept) baselines with EMP_LINE_GAP — matches paint.
+  const lines = includeDept ? 3 : 2;
+  return (lines - 1) * EMP_LINE_GAP + 9.5 + padY + ADMIN_PDF_CELL_SAFETY_PT;
 }
 
 function attendanceBody(rows: DailyRow[]): Cell[][] {
@@ -377,7 +409,8 @@ function attendanceBody(rows: DailyRow[]): Cell[][] {
       _meta: { kind: "hrNote", hrNote: r.hrNote },
     };
     const emp: Cell = {
-      content: `${r.employee.name}\n${r.dept?.name ?? DASH}`,
+      // Placeholder for wrap/height docs; cleared before paint (custom identity).
+      content: `${r.employee.name}\n${r.attendanceStatus.label}\n${r.dept?.name ?? DASH}`,
       styles: { fontSize: 9.5, textColor: DAILY_THEME.ink, valign: "top" },
       _meta: { kind: "empDept" },
     };
@@ -450,8 +483,9 @@ function performanceBody(rows: DailyRow[]): Cell[][] {
         styles: { halign: "center", valign: "top", textColor: DAILY_THEME.ink, fontSize: 10.5 },
       },
       {
-        content: r.employee.name,
+        content: `${r.employee.name}\n${r.attendanceStatus.label}`,
         styles: { fontStyle: "bold", fontSize: 10.5, textColor: DAILY_THEME.ink, valign: "top", overflow: "linebreak" },
+        _meta: { kind: "empName" },
       },
       {
         content: r.dept?.name ?? DASH,
@@ -518,7 +552,7 @@ function combinedBody(rows: DailyRow[]): Cell[][] {
     const tone = ratingTone(r.ratingLabel);
     const issue = r.issueSummary;
     const emp: Cell = {
-      content: `${r.employee.name}\n${r.dept?.name ?? DASH}`,
+      content: `${r.employee.name}\n${r.attendanceStatus.label}\n${r.dept?.name ?? DASH}`,
       styles: { fontSize: 9.5, textColor: DAILY_THEME.ink, valign: "top" },
       _meta: { kind: "empDept" },
     };
@@ -674,7 +708,8 @@ function renderTable(
     : { top: 3.5, bottom: 3.5, left: 3, right: 3 };
   const padX = (pad.left ?? 0) + (pad.right ?? 0);
   const padY = (pad.top ?? 0) + (pad.bottom ?? 0);
-  const floorH = compact ? 24 : 28;
+  // Floor covers name + status (+ dept on attendance/combined) identity stack.
+  const floorH = compact ? 34 : kind === "performance" ? 30 : 36;
 
   const bottomMargin = compact ? 42 : MARGIN.bottom;
   const headHeight = compact ? 22 : 26;
@@ -694,7 +729,11 @@ function renderTable(
       const meta = cell._meta;
       const colW = widths[colIdx] ?? 80;
       const textW = Math.max(8, colW - padX);
-      if (meta.kind === "remarks" && meta.remarks) {
+      if (meta.kind === "empDept") {
+        maxH = Math.max(maxH, empIdentityHeight(true, padY));
+      } else if (meta.kind === "empName") {
+        maxH = Math.max(maxH, empIdentityHeight(false, padY));
+      } else if (meta.kind === "remarks" && meta.remarks) {
         maxH = Math.max(maxH, measureRemarksHeight(doc, meta.remarks, textW, 9.0, padY) + ADMIN_PDF_CELL_SAFETY_PT);
       } else if (meta.kind === "hrNote") {
         maxH = Math.max(maxH, measureHrNoteHeight(doc, meta.hrNote || "", textW, 9.1, padY));
@@ -810,7 +849,8 @@ function renderTable(
           meta?.kind === "hrNote" ||
           meta?.kind === "combinedNotes" ||
           meta?.kind === "ratingIssue" ||
-          meta?.kind === "empDept"
+          meta?.kind === "empDept" ||
+          meta?.kind === "empName"
         ) {
           hook.cell.text = [" "];
         }
@@ -829,9 +869,10 @@ function renderTable(
           meta?.kind === "hrNote" ||
           meta?.kind === "combinedNotes" ||
           meta?.kind === "ratingIssue" ||
-          meta?.kind === "empDept"
+          meta?.kind === "empDept" ||
+          meta?.kind === "empName"
         ) {
-          // Clear AFTER measure so default linebreak cannot orphan dept on the next page.
+          // Clear AFTER measure so default linebreak cannot orphan status/dept on the next page.
           clearCellTextAfterMeasure(hook);
         }
       },
@@ -847,7 +888,11 @@ function renderTable(
         const textX = hook.cell.x + (pad.left ?? 3);
 
         if (meta.kind === "empDept") {
-          drawEmpDept(doc, row, textX, cellTextTopY(hook, 9.5));
+          drawEmpIdentity(doc, row, textX, cellTextTopY(hook, 9.5), { includeDept: true, nameSize: 9.5 });
+          return;
+        }
+        if (meta.kind === "empName") {
+          drawEmpIdentity(doc, row, textX, cellTextTopY(hook, 10.5), { includeDept: false, nameSize: 10.5 });
           return;
         }
 
