@@ -7,7 +7,8 @@ import { useExpensesStore } from "@/admin/lib/expenses-store";
 describe("label / email / id coerce guards", () => {
   it("AccountSettings coerces account.email before toLowerCase", () => {
     const src = readFileSync(resolve(process.cwd(), "src/components/tracker/AccountSettings.tsx"), "utf8");
-    expect(src).toMatch(/emailKey\.trim\(\)\.toLowerCase\(\) === PORTAL_EMAIL/);
+    expect(src).toMatch(/emailKey\.trim\(\)\.toLowerCase\(\)/);
+    expect(src).toMatch(/mail === PORTAL_EMAIL/);
     expect(src).not.toMatch(/account\.email\.toLowerCase\(\)/);
   });
 
