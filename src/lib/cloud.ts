@@ -280,7 +280,26 @@ export async function logPortalActivity(input: {
   if (error) throw new Error(error.message);
 }
 
+/** Re-auth check for Change password — tries legacy owner form then plain. Does not create accounts. */
+export async function verifyPortalAuthPassword(email: string, password: string): Promise<boolean> {
+  const normalizedEmail = asErrText(email).trim().toLowerCase();
+  if (!normalizedEmail || !password) return false;
+  for (const authPassword of authPasswordCandidates(normalizedEmail, password)) {
+    const { data, error } = await supabase.auth.signInWithPassword({
+      email: normalizedEmail,
+      password: authPassword,
+    });
+    if (!error && data.user) return true;
+  }
+  return false;
+}
+
+/** Real signed-in auth password update (Supabase updateUser). No local-only mock. */
 export async function updatePortalPassword(password: string, isOwner: boolean): Promise<void> {
+  const { data: sessionData } = await supabase.auth.getSession();
+  if (!sessionData.session) {
+    throw new Error("Not signed in — sign in again, then change your password.");
+  }
   const { error } = await supabase.auth.updateUser({
     password: isOwner ? LEGACY_PASSWORD_PREFIX + password : password,
   });

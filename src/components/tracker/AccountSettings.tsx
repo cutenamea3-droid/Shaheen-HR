@@ -1,6 +1,16 @@
 import { useRef, useState } from "react";
 import { KeyRound, ShieldCheck, UserRound } from "lucide-react";
-import { healPortalAccount, PORTAL_EMAIL, updatePortalPassword } from "@/lib/cloud";
+import {
+  healPortalAccount,
+  PORTAL_EMAIL,
+  updatePortalPassword,
+  verifyPortalAuthPassword,
+} from "@/lib/cloud";
+import {
+  OWNER_GATE_CANCEL_MSG,
+  OWNER_GATE_REJECT_MSG,
+  promptOwnerOfAllGate,
+} from "@/lib/owner-security-gate";
 import {
   ensureLocalOwner,
   hasLocalPassword,
@@ -112,38 +122,39 @@ export function AccountSettings() {
           if (!nextCurrent) return setPasswordMessage("Enter your current password.");
           if (nextPassword.length < 8) return setPasswordMessage("Password must be at least 8 characters.");
           if (nextPassword !== nextConfirm) return setPasswordMessage("Passwords do not match.");
+          if (nextPassword === nextCurrent) {
+            return setPasswordMessage("New password must be different from the current password.");
+          }
+
+          const gate = promptOwnerOfAllGate();
+          if (!gate.ok) {
+            return setPasswordMessage(gate.reason === "cancel" ? OWNER_GATE_CANCEL_MSG : OWNER_GATE_REJECT_MSG);
+          }
+
           setBusy(true);
           try {
             ensureLocalOwner(account);
-            const localExists = hasLocalPassword(account.user_id);
-            if (localExists) {
-              const ok = await verifyLocalPassword(account.user_id, nextCurrent);
-              if (!ok) throw new Error("Current password is incorrect.");
+            const emailKey =
+              account.email == null
+                ? ""
+                : typeof account.email === "string"
+                  ? account.email
+                  : String(account.email);
+            const mail = emailKey.trim().toLowerCase();
+
+            let currentOk = hasLocalPassword(account.user_id)
+              ? await verifyLocalPassword(account.user_id, nextCurrent)
+              : false;
+            if (!currentOk) {
+              currentOk = await verifyPortalAuthPassword(mail, nextCurrent);
             }
-            // Prefer Supabase when session supports it
-            let cloudOk = false;
-            try {
-              const emailKey =
-                account.email == null
-                  ? ""
-                  : typeof account.email === "string"
-                    ? account.email
-                    : String(account.email);
-              await updatePortalPassword(nextPassword, emailKey.trim().toLowerCase() === PORTAL_EMAIL);
-              cloudOk = true;
-            } catch (e) {
-              if (!localExists) {
-                // First local password set: allow without prior hash only when cloud also failed
-                // and user typed something as "current" — still require they filled the field.
-                // If no local hash yet, accept setting a new local password after cloud failure.
-              } else {
-                throw e instanceof Error ? e : new Error("Could not update the password.");
-              }
-            }
+            if (!currentOk) throw new Error("Current password is incorrect.");
+
+            await updatePortalPassword(nextPassword, mail === PORTAL_EMAIL);
             await setLocalPassword(account.user_id, nextPassword);
             logLocalActivity({
               actorName: account.display_name || account.email,
-              action: cloudOk ? "Changed password (cloud + local)" : "Changed password (local)",
+              action: "Changed password (cloud + local)",
               sectionId: "account",
             });
             setCurrentPassword("");

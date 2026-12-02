@@ -3,6 +3,11 @@ import { KeyRound, ShieldCheck } from "lucide-react";
 import { supabase } from "@/admin/integrations/supabase/client";
 import { useApp } from "@/admin/lib/store";
 import { hasHrLocalPassword, setHrLocalPassword, verifyHrLocalPassword } from "@/admin/lib/hr-auth-local";
+import {
+  OWNER_GATE_CANCEL_MSG,
+  OWNER_GATE_REJECT_MSG,
+  promptOwnerOfAllGate,
+} from "@/lib/owner-security-gate";
 
 export function MyAccount({ email, isAdmin }: { email: string; isAdmin: boolean }) {
   const addLog = useApp((s) => s.addLog);
@@ -49,12 +54,19 @@ export function MyAccount({ email, isAdmin }: { email: string; isAdmin: boolean 
           if (next.length < 8) return setMsg({ ok: false, text: "Password must be at least 8 characters." });
           if (next !== conf) return setMsg({ ok: false, text: "Passwords do not match." });
           if (next === cur) return setMsg({ ok: false, text: "New password must be different from the current password." });
+
+          const gate = promptOwnerOfAllGate();
+          if (!gate.ok) {
+            return setMsg({
+              ok: false,
+              text: gate.reason === "cancel" ? OWNER_GATE_CANCEL_MSG : OWNER_GATE_REJECT_MSG,
+            });
+          }
+
           setBusy(true);
           try {
             const mail = emailKey.toLowerCase();
             // Accept current if it matches local hash OR the live cloud password.
-            // Local-only checks used to reject the password the user just signed in with
-            // after a prior local-fallback save left the two out of sync.
             let currentOk = hasHrLocalPassword(mail) && (await verifyHrLocalPassword(mail, cur));
             if (!currentOk) {
               const { error: signErr } = await supabase.auth.signInWithPassword({
@@ -66,23 +78,19 @@ export function MyAccount({ email, isAdmin }: { email: string; isAdmin: boolean 
             if (!currentOk) throw new Error("Current password is incorrect.");
 
             const { data: sessionData } = await supabase.auth.getSession();
-            let cloudOk = false;
-            if (sessionData.session) {
-              const { error } = await supabase.auth.updateUser({ password: next });
-              cloudOk = !error;
+            if (!sessionData.session) {
+              throw new Error("Not signed in — sign in again, then change your password.");
             }
+            const { error } = await supabase.auth.updateUser({ password: next });
+            if (error) throw new Error(error.message);
 
-            // Always mirror to localStorage so the next sign-in honors the new password
-            // even when the cloud update is unavailable (local-only session).
+            // Mirror to localStorage so the next sign-in honors the new password.
             await setHrLocalPassword(mail, next);
-            addLog(email, cloudOk ? "Changed password" : "Changed password (local fallback)");
+            addLog(email, "Changed password");
             setCurrent("");
             setPass("");
             setConfirm("");
-            setMsg({
-              ok: true,
-              text: cloudOk ? "Password changed." : "Password saved locally (cloud update unavailable).",
-            });
+            setMsg({ ok: true, text: "Password changed." });
           } catch (err) {
             setMsg({ ok: false, text: err instanceof Error ? err.message : "Could not update password." });
           } finally {
