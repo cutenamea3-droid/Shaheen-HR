@@ -73,17 +73,63 @@ export const CLEARINGHOUSE_QUERY_FILTERS: { id: ClearinghouseQueryFilter; label:
 
 const PLACEHOLDER_UNAVAILABLE = "No automatic suggestion available";
 
-/** Text placeholder in an expiration cell — not a calendar date. */
-export function isQueryDatePlaceholder(v: unknown): boolean {
+/** Annual expiry "New driver" / "New Driver!" — not a calendar date. */
+export function isNewDriverQueryPlaceholder(v: unknown): boolean {
   const s = v == null ? "" : typeof v === "string" ? v : String(v);
   const t = s.trim().toLowerCase();
-  if (!t) return false;
-  // Real ISO dates are never placeholders.
-  if (/^\d{4}-\d{2}-\d{2}/.test(t)) return false;
-  if (/^new\s*driver\b/.test(t)) return true;
-  // "Old" / " Old" / "OLD" — text placeholder, not lifecycle Historical.
-  if (t.includes("old")) return true;
-  return false;
+  if (!t || /^\d{4}-\d{2}-\d{2}/.test(t)) return false;
+  return /^new\s*driver\b/.test(t);
+}
+
+/**
+ * Pre-Employment expiry "Old" / " Old" — text placeholder, not lifecycle Historical.
+ * Distinct from "New driver" (which also matches a naive includes("old") check).
+ */
+export function isOldQueryPlaceholder(v: unknown): boolean {
+  const s = v == null ? "" : typeof v === "string" ? v : String(v);
+  const t = s.trim().toLowerCase();
+  if (!t || /^\d{4}-\d{2}-\d{2}/.test(t)) return false;
+  if (isNewDriverQueryPlaceholder(v)) return false;
+  return t.includes("old");
+}
+
+/** True placeholder in an expiration cell — not a calendar date. */
+export function isQueryDatePlaceholder(v: unknown): boolean {
+  return isNewDriverQueryPlaceholder(v) || isOldQueryPlaceholder(v);
+}
+
+/**
+ * Active Clearinghouse path for org designation (not regulatory proof).
+ * - New driver (Annual "New driver", or Pre-Emp still Missing): Pre-Employment first.
+ * - When Pre-Employment is Old placeholder or expired calendar date: Annual is active.
+ * Manual cell edits always win; this only derives presentation / designation.
+ */
+export function activeClearinghousePath(
+  row: Row | null | undefined,
+  todayMs = Date.now(),
+): "pre_employment" | "annual" {
+  if (!row) return "pre_employment";
+  const cells = cellsOf(row);
+  const preExp = cells[QUERIES_COLS.preEmpExpiry] ?? "";
+  if (isOldQueryPlaceholder(preExp)) return "annual";
+
+  const preIso = asIsoDate(preExp);
+  if (preIso) {
+    const d = Date.parse(preIso + "T00:00:00");
+    if (Number.isFinite(d)) {
+      const today = new Date(todayMs);
+      const start = new Date(today.getFullYear(), today.getMonth(), today.getDate()).getTime();
+      if (d < start) return "annual";
+    }
+  }
+
+  const annExp = cells[QUERIES_COLS.annualExpiry] ?? "";
+  if (isNewDriverQueryPlaceholder(annExp)) return "pre_employment";
+
+  const preStatus = peekStatus(cells[QUERIES_COLS.preEmpStatus] ?? "");
+  if (!preStatus || preStatus === "Missing") return "pre_employment";
+
+  return "pre_employment";
 }
 
 /** Alias used by alerts / plan-dates (backward compatible with isOldExpiry). */
@@ -324,6 +370,7 @@ export function deriveCurrentSlotRecords(row: Row): ClearinghouseQueryRecord[] {
   const preStatus = cells[QUERIES_COLS.preEmpStatus] ?? "";
   const preExp = cells[QUERIES_COLS.preEmpExpiry] ?? "";
   const prePlan = cells[QUERIES_COLS.preEmpPlan] ?? "";
+  const activePath = activeClearinghousePath(row);
   const preExisting = existing.find(
     (q) => q.slot === "pre_employment" && q.lifecycle === "current",
   );
@@ -334,7 +381,7 @@ export function deriveCurrentSlotRecords(row: Row): ClearinghouseQueryRecord[] {
     purpose: "pre_employment",
     queryType: "full",
     lifecycle: "current",
-    designation: preExisting?.designation ?? "primary",
+    designation: activePath === "pre_employment" ? "primary" : "secondary",
     status: preStatus,
     expiryDate: preExp,
     futurePlan: prePlan,
@@ -371,7 +418,7 @@ export function deriveCurrentSlotRecords(row: Row): ClearinghouseQueryRecord[] {
     purpose: "annual",
     queryType: annType,
     lifecycle: "current",
-    designation: annExisting?.designation ?? "primary",
+    designation: activePath === "annual" ? "primary" : "secondary",
     status: annStatus,
     expiryDate: annExp,
     futurePlan: annPlan,
@@ -753,17 +800,32 @@ export function matchesClearinghouseQueryFilter(
 /** Presentation chip for primary Pre-Employment Full / secondary Annual. */
 export function primarySecondarySummary(row: Row | null | undefined): string {
   if (!row) return "";
+  const path = activeClearinghousePath(row);
   const active = currentActiveQueries(row);
-  const pre = active.find((q) => q.purpose === "pre_employment" && q.designation === "primary");
+  const pre = active.find((q) => q.purpose === "pre_employment");
   const ann = active.find((q) => q.purpose === "annual");
   const parts: string[] = [];
-  if (pre) parts.push("PRIMARY PRE-EMPLOYMENT FULL");
+  if (pre) {
+    const role = path === "pre_employment" ? "PRIMARY" : "SECONDARY";
+    parts.push(`${role} PRE-EMPLOYMENT FULL`);
+  }
   if (ann) {
     const t = ann.queryType ? typeLabel(ann.queryType).toUpperCase() : "TYPE UNSET";
-    const role = ann.designation === "secondary" ? "SECONDARY" : "PRIMARY";
+    const role = path === "annual" ? "PRIMARY" : "SECONDARY";
     parts.push(`${role} ANNUAL ${t}`);
   }
   return parts.join(" + ");
+}
+
+/** Compact one-line active-path label for dense UI (no PRIMARY… chrome). */
+export function activePathLabel(row: Row | null | undefined): string {
+  if (!row) return "";
+  const path = activeClearinghousePath(row);
+  if (path === "annual") {
+    const t = annualQueryTypeOf(row);
+    return t ? `Annual · ${typeLabel(t)}` : "Annual · type unset";
+  }
+  return "Pre-Employment · Full";
 }
 
 export function queriesRowDriverName(row: Row | null | undefined): string {

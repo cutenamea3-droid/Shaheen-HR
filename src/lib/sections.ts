@@ -87,11 +87,11 @@ export const SECTIONS: SectionDef[] = [
       "tempnote",
     ],
     rules: [
-      "Pre-Employment = Full Query (primary for the current employment period). Annual = Limited or Full — choose with the toggle; unset Annual type → Needs Review.",
+      "New driver: Pre-Employment Full first, then Annual. When Pre-Employment is Old/expired, Annual is the active Clearinghouse path. Annual Limited/Full = compact toggles; unset → Needs Review.",
       "Newer Annual does not delete Pre-Employment — use Query History for Old/Historical records. Returning drivers get a new Pre-Employment Full primary; prior Annual is retained.",
       "\"New driver\" and \"Old\" in an expiration are placeholders — not calendar dates. No fake expiry alerts or automatic Future Plans from them (distinct from lifecycle Old/Historical).",
       "Annual & Pre-Employment real dates turn amber 14 calendar days before expiry — one authoritative Annual deadline per employment period.",
-      "Full/Limited toggles never claim FMCSA consent or run real Clearinghouse queries. Red = expired or Missing · Blue = Applied · Yellow = a note is written · Gray = historical/placeholder.",
+      "Limited/Full toggles never claim FMCSA consent or run real Clearinghouse queries. Manual edits always allowed. Red = expired or Missing · Blue = Applied · Yellow = a note is written · Gray = historical/placeholder.",
       "Temporary Note never highlights — use it for short reminders only.",
     ],
     statusOptions: STATUS_ALL,

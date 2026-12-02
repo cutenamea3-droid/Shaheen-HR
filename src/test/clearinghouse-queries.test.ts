@@ -9,11 +9,15 @@ import {
   suggestApplyPlan,
 } from "@/lib/alerts";
 import {
+  activeClearinghousePath,
+  activePathLabel,
   annualQueryTypeOf,
   applyAnnualQueryType,
   applyArchiveCurrentQueries,
   applyReturningDriverPeriod,
   authoritativeAnnualExpiry,
+  isNewDriverQueryPlaceholder,
+  isOldQueryPlaceholder,
   isQueryDatePlaceholder,
   matchesClearinghouseQueryFilter,
   primarySecondarySummary,
@@ -80,6 +84,10 @@ describe("placeholders", () => {
     expect(isQueryDatePlaceholder("New Driver!")).toBe(true);
     expect(isQueryDatePlaceholder(" Old")).toBe(true);
     expect(isQueryDatePlaceholder("Old")).toBe(true);
+    expect(isNewDriverQueryPlaceholder("New driver")).toBe(true);
+    expect(isNewDriverQueryPlaceholder(" Old")).toBe(false);
+    expect(isOldQueryPlaceholder(" Old")).toBe(true);
+    expect(isOldQueryPlaceholder("New driver")).toBe(false);
     expect(isOldExpiry("New driver")).toBe(true);
     expect(isOldExpiry("2027-05-07")).toBe(false);
     expect(isQueryDatePlaceholder("2027-05-07")).toBe(false);
@@ -263,6 +271,10 @@ describe("E — Old placeholder unchanged; no fake date/plan", () => {
     expect(row.cells[4]).toBe(" Old");
     expect(row.clearinghouseQueries ?? []).toHaveLength(0); // no auto-archive from "Old"
     expect(row.cells[6]).toBe("SAVED PLAN");
+    expect(activeClearinghousePath(row)).toBe("annual");
+    expect(primarySecondarySummary(row)).toMatch(/PRIMARY ANNUAL/i);
+    expect(primarySecondarySummary(row)).toMatch(/SECONDARY PRE-EMPLOYMENT/i);
+    expect(activePathLabel(row)).toMatch(/Annual/i);
   });
 });
 
@@ -412,5 +424,50 @@ describe("filters + defaults helpers", () => {
     expect(matchesClearinghouseQueryFilter(row, "annual_full")).toBe(false);
     expect(matchesClearinghouseQueryFilter(row, "missing_required")).toBe(true);
     expect(matchesClearinghouseQueryFilter(row, "pre_employment")).toBe(true);
+  });
+});
+
+
+describe("New / Old active Clearinghouse path", () => {
+  test("New driver Annual placeholder → Pre-Employment active", () => {
+    const row = queriesRow(clone(buildSeed()), {
+      cells: [
+        "Newbie",
+        "Missing",
+        "New driver",
+        "Missing",
+        "",
+        "",
+        "",
+        "",
+        "Active",
+        "",
+      ],
+    });
+    expect(activeClearinghousePath(row)).toBe("pre_employment");
+    const hist = queryHistoryOf(row);
+    expect(hist.find((q) => q.purpose === "pre_employment")?.designation).toBe("primary");
+    expect(hist.find((q) => q.purpose === "annual")?.designation).toBe("secondary");
+    expect(activePathLabel(row)).toMatch(/Pre-Employment/i);
+  });
+
+  test("Expired Pre-Employment ISO date → Annual active", () => {
+    const row = queriesRow(clone(buildSeed()), {
+      cells: [
+        "Expired Pre",
+        "Valid",
+        "2027-06-01",
+        "Valid",
+        "2020-01-01",
+        "",
+        "ANN PLAN",
+        "PRE PLAN",
+        "Active",
+        "",
+      ],
+      annualQueryType: "limited",
+    });
+    expect(activeClearinghousePath(row, Date.parse("2026-12-02T12:00:00Z"))).toBe("annual");
+    expect(primarySecondarySummary(row)).toMatch(/PRIMARY ANNUAL LIMITED/i);
   });
 });
