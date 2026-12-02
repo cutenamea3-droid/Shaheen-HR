@@ -9,6 +9,7 @@ import { downloadMonthlyPdf, loadLogoDataUrl, type MonthlyPdfMode } from "@/admi
 import { downloadDailyPdf } from "@/admin/lib/daily-pdf";
 import type { DailyReportKind } from "@/admin/lib/daily-pdf-model";
 import { downloadEmployeeReportPdf } from "@/admin/lib/employee-report-pdf";
+import { downloadTeamAttendancePdf } from "@/admin/lib/team-attendance-pdf";
 import { downloadMonthlySalaryExcel } from "@/admin/lib/monthly-salary-excel";
 import { buildMonthlySalaryModel } from "@/admin/lib/monthly-salary-model";
 import { useBonusStore } from "@/admin/lib/bonus-store";
@@ -243,6 +244,16 @@ export function Reports() {
     });
   };
 
+  const exportTeamAttendance = () => {
+    void downloadTeamAttendancePdf(data, { company, month });
+    recordAudit({
+      who,
+      kind: "pdf_team_attendance",
+      detail: `Monthly Team Attendance PDF exported for ${month}`,
+      month,
+    });
+  };
+
   const onClose = () => {
     const r = closeMonth(month, who);
     if (!r.ok) {
@@ -431,6 +442,25 @@ export function Reports() {
                 }
               >
                 Combined CSV
+              </button>
+            </div>
+          </div>
+
+          <div className="admin-emp-card flex flex-col justify-between gap-3 md:col-span-2" data-testid="team-attendance-report-card">
+            <div>
+              <h3 className="font-bold tracking-tight">Monthly Team Attendance</h3>
+              <p className="mt-0.5 text-sm leading-snug text-muted-foreground">
+                All employees as one team — Present days, Leave (reason + day), Absent (day). Separate from combined / individual PDFs.
+              </p>
+            </div>
+            <div className="admin-toolbar flex-wrap">
+              <button
+                type="button"
+                className="btn-primary"
+                data-testid="admin-team-attendance-pdf"
+                onClick={exportTeamAttendance}
+              >
+                Download PDF
               </button>
             </div>
           </div>

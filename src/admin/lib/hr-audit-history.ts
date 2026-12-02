@@ -13,6 +13,7 @@ export type HrAuditKind =
   | "pdf_audit"
   | "pdf_employee"
   | "pdf_workforce"
+  | "pdf_team_attendance"
   | "pdf_daily"
   | "excel_monthly_salary"
   | "perf_followup_add"
@@ -47,6 +48,7 @@ const KIND_SET = new Set<string>(Object.keys({
   pdf_audit: 1,
   pdf_employee: 1,
   pdf_workforce: 1,
+  pdf_team_attendance: 1,
   pdf_daily: 1,
   excel_monthly_salary: 1,
   perf_followup_add: 1,
@@ -92,6 +94,7 @@ export const AUDIT_KIND_LABEL: Record<HrAuditKind, string> = {
   pdf_audit: "Full HR Audit PDF",
   pdf_employee: "Individual Employee Report PDF",
   pdf_workforce: "Monthly Workforce Performance PDF",
+  pdf_team_attendance: "Monthly Team Attendance PDF",
   pdf_daily: "Daily CEO Report PDF",
   excel_monthly_salary: "Monthly Salary Excel",
   perf_followup_add: "Performance follow-up added",
