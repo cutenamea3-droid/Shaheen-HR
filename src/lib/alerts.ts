@@ -122,10 +122,15 @@ export function suggestApplyPlan(expiry: string, daysBefore = 14): string | null
 }
 
 function dateIssue(v: string, days: number, col: number, what: string): Issue | null {
+  // Placeholders ("New driver" / "Old") intentionally suppress amber/red — never invent dates.
+  // Blank Exp (UI "Add date") without those placeholders is Missing → danger, same as collectSmartAlerts.
   if (isOldExpiry(v)) return null;
   const d = parseISO(v);
   if (!d) {
-    if (normStatus(v) === "Missing") return { tone: "danger", label: `${what} missing`, col };
+    const raw = v == null ? "" : typeof v === "string" ? v : String(v);
+    if (!raw.trim() || normStatus(v) === "Missing") {
+      return { tone: "danger", label: `${what} missing`, col };
+    }
     return null;
   }
   const left = daysUntil(d);
@@ -252,8 +257,9 @@ function statusIssue(v: string, col: number, header: unknown, expiryRaw?: string
     }
     return { tone: "info", label: `${hdr.trim()}: Applied`, col };
   }
-  if (s === "Missing" || s === "Invalid" || s === "Expired")
-    return { tone: "danger", label: `${hdr.trim()}: ${s}`, col };
+  // Blank status cell (unset) is Missing — align with docs/info empty handling + smart-alert CDL path.
+  if (!s || s === "Missing" || s === "Invalid" || s === "Expired")
+    return { tone: "danger", label: `${hdr.trim()}: ${s || "Missing"}`, col };
   if (s === "Sign Missing") return { tone: "sign", label: `${hdr.trim()}: Sign missing`, col };
   return null;
 }
