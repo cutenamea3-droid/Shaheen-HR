@@ -60,14 +60,16 @@ export function ClearinghouseQueryControls({
           pressed={annualType === "limited"}
           tone="limited"
           disabled={view}
-          onClick={() => setAnnualQueryType(row.id, "limited")}
+          onClick={() =>
+            setAnnualQueryType(row.id, annualType === "limited" ? null : "limited")
+          }
         />
         <TypePill
           label="Full"
           pressed={annualType === "full"}
           tone="full"
           disabled={view}
-          onClick={() => setAnnualQueryType(row.id, "full")}
+          onClick={() => setAnnualQueryType(row.id, annualType === "full" ? null : "full")}
         />
         {annualType == null ? (
           <span
@@ -76,6 +78,16 @@ export function ClearinghouseQueryControls({
           >
             Needs Review
           </span>
+        ) : !view ? (
+          <button
+            type="button"
+            data-ch-type-reset
+            aria-label="Reset query type"
+            className="inline-flex h-6 items-center rounded-full border border-border bg-background px-2 text-[11px] font-bold leading-none text-muted-foreground transition hover:bg-muted/80 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/80"
+            onClick={() => setAnnualQueryType(row.id, null)}
+          >
+            Reset
+          </button>
         ) : null}
       </div>
 

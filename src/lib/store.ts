@@ -808,9 +808,10 @@ export function setDmvEnrollment(rowId: string, patch: DmvEnrollmentPatch) {
 
 /**
  * Annual Query Full / Limited toggle (Queries row jsonb).
- * Preserves all cells including Future Plans. Consent representation only — not FMCSA claim.
+ * Pass `null` to Reset/clear (Needs Review). Preserves cells / Future Plans.
+ * Consent representation only — not FMCSA claim; never runs Clearinghouse queries.
  */
-export function setAnnualQueryType(rowId: string, nextType: QueryType) {
+export function setAnnualQueryType(rowId: string, nextType: QueryType | null) {
   const before = rowsOf(state.sections.queries).find((r) => r.id === rowId);
   const prevCells = before ? [...cellsOf(before)] : null;
   update((d) => applyAnnualQueryType(d, rowId, nextType));

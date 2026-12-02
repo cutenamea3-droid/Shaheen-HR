@@ -515,13 +515,14 @@ export type ClearinghousePatch = {
 };
 
 /**
- * Set Annual Full / Limited on a Queries row. Preserves all cells (plans, dates, notes).
+ * Set or clear Annual Full / Limited on a Queries row.
+ * `null` clears to unset (Needs Review). Preserves all cells (plans, dates, notes).
  * No auto-convert Limited→Full. Historical type changes should use archive + audit path.
  */
 export function applyAnnualQueryType(
   data: AppData,
   rowId: string,
-  nextType: QueryType,
+  nextType: QueryType | null,
   at = Date.now(),
 ): AppData {
   const sec = data.sections.queries;
@@ -533,13 +534,14 @@ export function applyAnnualQueryType(
     const prev = annualQueryTypeOf(r);
     if (prev === nextType) return r;
     touched = true;
-    const { periodId, periods, created } = ensureActivePeriodId(r, at);
+    const { periodId, periods } = ensureActivePeriodId(r, at);
     const history = healClearinghouseQueries(r.clearinghouseQueries);
     const cells = cellsOf(r);
     // Upsert current annual slot metadata (do not rewrite cells).
     const withoutCurrentAnn = history.filter(
       (q) => !(q.slot === "annual" && q.lifecycle === "current"),
     );
+    const cleared = nextType == null;
     const entry: ClearinghouseQueryRecord = {
       id: history.find((q) => q.slot === "annual" && q.lifecycle === "current")?.id ?? newId("q"),
       driverId: r.driverId,
@@ -552,12 +554,18 @@ export function applyAnnualQueryType(
       expiryDate: cells[QUERIES_COLS.annualExpiry] ?? "",
       futurePlan: cells[QUERIES_COLS.annualPlan] ?? "",
       notes: cells[QUERIES_COLS.notes] ?? "",
-      consent: nextType === "full" ? "full_electronic" : "limited_general",
+      consent: cleared
+        ? "unknown"
+        : nextType === "full"
+          ? "full_electronic"
+          : "limited_general",
       slot: "annual",
       createdAt: at,
       lastUpdatedAt: at,
-      needsReview: false,
-      reviewReason: `Type set to ${typeLabel(nextType)} (consent representation only — not FMCSA claim)`,
+      needsReview: cleared,
+      reviewReason: cleared
+        ? "Annual query type cleared — choose Limited or Full"
+        : `Type set to ${typeLabel(nextType)} (consent representation only — not FMCSA claim)`,
     };
     const existingPeriods = healEmploymentPeriods(r.employmentPeriods);
     return {

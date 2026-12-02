@@ -71,4 +71,34 @@ describe("ClearinghouseQueryControls compact pills", () => {
     expect(screen.getByText(/Active:\s*Pre-Employment/i)).toBeTruthy();
     expect(screen.queryByText(/Needs Review/i)).toBeNull();
   });
+
+  test("Reset and re-click clear Limited/Full to unset", () => {
+    const spy = vi.spyOn(store, "setAnnualQueryType").mockImplementation(() => {});
+    const row: Row = {
+      id: "q3",
+      driverId: "d3",
+      annualQueryType: "full",
+      cells: [
+        "Driver",
+        "Valid",
+        "2027-05-07",
+        "Valid",
+        " Old",
+        "",
+        "plan",
+        "",
+        "Active",
+        "",
+      ],
+    };
+    render(<ClearinghouseQueryControls row={row} compact showHistory={false} />);
+
+    const reset = screen.getByRole("button", { name: "Reset query type" });
+    fireEvent.click(reset);
+    expect(spy).toHaveBeenCalledWith("q3", null);
+
+    spy.mockClear();
+    fireEvent.click(screen.getByRole("button", { name: "Full" }));
+    expect(spy).toHaveBeenCalledWith("q3", null);
+  });
 });
