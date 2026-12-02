@@ -23,5 +23,5 @@ export const Route = createFileRoute("/cv")({
 });
 
 function CvPage() {
-  return <CvPortfolio />;
+  return <CvPortfolio dashboardHref="/" />;
 }

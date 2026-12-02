@@ -31,7 +31,7 @@ export function CvA4Resume({
       aria-label="Download Resume"
     >
       <Download className="cv-ico" aria-hidden />
-      {label}
+      <span className="cv-btn-label">{label}</span>
     </button>
   );
 }

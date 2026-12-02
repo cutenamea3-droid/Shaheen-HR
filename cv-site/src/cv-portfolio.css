@@ -1,6 +1,6 @@
 /**
  * Premium Framer-quality portfolio — WEB ONLY.
- * Design: pure white · charcoal · violet | content 1180–1280 @ ~1440
+ * Design: glassy ivory · charcoal · violet | content 1180–1280 @ ~1440
  * No print-sheet chrome. No empty initials panel.
  */
 
@@ -16,6 +16,13 @@
   --cv-paper: #ffffff;
   --cv-serif: "Fraunces", Georgia, "Times New Roman", serif;
   --cv-sans: "Manrope", ui-sans-serif, system-ui, sans-serif;
+  --cv-glass-bg: color-mix(in srgb, #ffffff 64%, transparent);
+  --cv-glass-bg-soft: color-mix(in srgb, #ffffff 48%, transparent);
+  --cv-glass-border: color-mix(in srgb, #ffffff 72%, var(--cv-line));
+  --cv-glass-shadow:
+    0 18px 48px -28px rgba(26, 23, 20, 0.42),
+    0 1px 0 color-mix(in srgb, #fff 85%, transparent) inset,
+    0 0 0 1px color-mix(in srgb, #5b21b6 6%, transparent);
 
   --background: var(--cv-ivory);
   --foreground: var(--cv-charcoal);
@@ -24,13 +31,58 @@
   --muted-foreground: var(--cv-mute);
   --border: var(--cv-line);
 
+  position: relative;
+  isolation: isolate;
   min-height: 100vh;
   color: var(--cv-charcoal);
   font-family: var(--cv-sans);
   font-size: 23px; /* premium Framer body — arm's-length readable */
   line-height: 1.55;
-  background: #ffffff;
+  background:
+    radial-gradient(ellipse 70% 45% at 8% -8%, color-mix(in srgb, #5b21b6 11%, transparent), transparent 58%),
+    radial-gradient(ellipse 55% 40% at 96% 12%, color-mix(in srgb, #7c3aed 8%, transparent), transparent 52%),
+    radial-gradient(ellipse 50% 36% at 48% 100%, color-mix(in srgb, #4c1d95 7%, transparent), transparent 62%),
+    linear-gradient(180deg, #fbfaff 0%, #ffffff 42%, #f8f6ff 100%);
   -webkit-font-smoothing: antialiased;
+}
+
+/* Soft atmospheric orbs behind glass surfaces */
+.cv-theme .cv-atmosphere {
+  pointer-events: none;
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+}
+.cv-theme .cv-orb {
+  position: absolute;
+  border-radius: 50%;
+  filter: blur(48px);
+  opacity: 0.55;
+}
+.cv-theme .cv-orb-a {
+  width: min(28vw, 18rem);
+  height: min(28vw, 18rem);
+  top: 8%;
+  left: 12%;
+  opacity: 0.35;
+  background: color-mix(in srgb, #7c3aed 22%, transparent);
+}
+.cv-theme .cv-orb-b {
+  width: min(24vw, 16rem);
+  height: min(24vw, 16rem);
+  top: 22%;
+  right: 14%;
+  opacity: 0.3;
+  background: color-mix(in srgb, #a78bfa 18%, transparent);
+}
+.cv-theme .cv-orb-c {
+  width: min(32vw, 20rem);
+  height: min(32vw, 20rem);
+  bottom: 12%;
+  left: 38%;
+  opacity: 0.28;
+  background: color-mix(in srgb, #5b21b6 14%, transparent);
 }
 
 .cv-theme a { color: inherit; text-decoration: none; }
@@ -50,6 +102,47 @@
   .cv-theme .cv-shell { width: calc(100% - 1rem); }
 }
 
+/* —— Glass primitives —— */
+.cv-theme .cv-glass,
+.cv-theme .cv-glass-card,
+.cv-theme .cv-glass-panel,
+.cv-theme .cv-glass-soft,
+.cv-theme .cv-glass-chip {
+  backdrop-filter: blur(18px) saturate(1.35);
+  -webkit-backdrop-filter: blur(18px) saturate(1.35);
+}
+.cv-theme .cv-glass {
+  background: color-mix(in srgb, #ffffff 78%, transparent);
+  border: 1px solid var(--cv-glass-border);
+  box-shadow: var(--cv-glass-shadow);
+  backdrop-filter: blur(22px) saturate(1.4);
+  -webkit-backdrop-filter: blur(22px) saturate(1.4);
+}
+.cv-theme .cv-glass-card {
+  /* Full-bleed within shell — no horizontal inset vs prior CV gutters */
+  background: color-mix(in srgb, #ffffff 42%, transparent);
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+.cv-theme .cv-glass-panel {
+  background: var(--cv-glass-bg);
+  border: 1px solid var(--cv-glass-border);
+  box-shadow: var(--cv-glass-shadow);
+  border-radius: 1.35rem;
+}
+.cv-theme .cv-glass-soft {
+  background: var(--cv-glass-bg-soft);
+  border: 1px solid color-mix(in srgb, #ffffff 55%, var(--cv-line));
+  border-radius: 1.1rem;
+  box-shadow: 0 12px 32px -28px rgba(26, 23, 20, 0.35);
+}
+.cv-theme .cv-glass-chip {
+  background: color-mix(in srgb, #ffffff 58%, transparent);
+  border: 1px solid color-mix(in srgb, #ffffff 65%, var(--cv-line));
+  box-shadow: 0 8px 22px -18px rgba(26, 23, 20, 0.35);
+}
+
 /* Sticky glassy floating pill nav — above transformed page content */
 .cv-theme .cv-nav-chrome {
   position: sticky;
@@ -57,9 +150,50 @@
   z-index: 1000;
   isolation: isolate;
   padding: 0.85rem 0 0.65rem;
-  background: color-mix(in srgb, #ffffff 72%, transparent);
-  backdrop-filter: blur(14px) saturate(1.2);
-  -webkit-backdrop-filter: blur(14px) saturate(1.2);
+  background: color-mix(in srgb, #fbfaff 82%, transparent);
+  backdrop-filter: blur(22px) saturate(1.3);
+  -webkit-backdrop-filter: blur(22px) saturate(1.3);
+  box-shadow: 0 10px 28px -24px rgba(26, 23, 20, 0.35);
+}
+/* Quiet portal exit — lives inside glass pill; title keeps full label */
+.cv-theme .cv-back-dash {
+  position: relative;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.28rem;
+  flex-shrink: 0;
+  margin-right: 0.15rem;
+  padding: 0.38rem 0.7rem 0.38rem 0.55rem;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  font-size: 0.62em;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  color: var(--cv-mute);
+  transition: color 200ms ease, background 200ms ease, border-color 200ms ease, transform 200ms ease;
+}
+.cv-theme .cv-back-dash .cv-ico {
+  width: 1em;
+  height: 1em;
+  color: currentColor;
+}
+.cv-theme .cv-back-dash:hover {
+  color: var(--cv-violet-mid);
+  background: color-mix(in srgb, #ffffff 70%, transparent);
+  border-color: color-mix(in srgb, var(--cv-violet-mid) 14%, var(--cv-line));
+}
+@media (prefers-reduced-motion: no-preference) {
+  .cv-theme .cv-back-dash:hover { transform: translateX(-1px); }
+}
+@media (max-width: 720px) {
+  .cv-theme .cv-back-dash span { display: none; }
+  .cv-theme .cv-back-dash {
+    min-width: 2.15rem;
+    min-height: 2.15rem;
+    padding: 0.45rem;
+    justify-content: center;
+  }
 }
 /* Keep page content (incl. .cv-rise transforms) below sticky nav */
 .cv-theme > .cv-shell {
@@ -75,14 +209,27 @@
   gap: 0.75rem;
   padding: 0.5rem 0.6rem 0.5rem 1rem;
   border-radius: 999px;
-  background: color-mix(in srgb, #ffffff 78%, transparent);
-  border: 1px solid color-mix(in srgb, #ffffff 55%, var(--cv-line));
-  box-shadow:
-    0 18px 44px -28px rgba(26, 23, 20, 0.45),
-    0 1px 0 color-mix(in srgb, #fff 80%, transparent) inset;
-  backdrop-filter: blur(18px) saturate(1.25);
-  -webkit-backdrop-filter: blur(18px) saturate(1.25);
   overflow: hidden;
+  min-width: 0;
+}
+@media (max-width: 720px) {
+  .cv-theme .cv-nav {
+    gap: 0.4rem;
+    padding: 0.4rem 0.45rem 0.4rem 0.45rem;
+  }
+  .cv-theme .cv-nav-brand {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-size: 0.68em;
+    letter-spacing: 0.1em;
+  }
+  .cv-theme .cv-nav .cv-btn-primary {
+    padding: 0.55rem;
+    min-width: 2.35rem;
+    min-height: 2.35rem;
+  }
+  .cv-theme .cv-nav .cv-btn-label { display: none; }
 }
 .cv-theme .cv-nav .cv-btn {
   position: relative;
@@ -129,7 +276,8 @@
   position: absolute;
   inset: 0;
   border-radius: 999px;
-  background: var(--cv-violet-soft);
+  background: color-mix(in srgb, var(--cv-violet-soft) 80%, transparent);
+  border: 1px solid color-mix(in srgb, var(--cv-violet-mid) 14%, transparent);
   z-index: -1;
 }
 .cv-theme .cv-nav-label { position: relative; }
@@ -180,23 +328,28 @@
   font: inherit;
   font-weight: 700;
   font-size: 0.88em;
-  transition: transform 160ms ease, filter 160ms ease, background 160ms ease;
+  transition: transform 180ms ease, filter 180ms ease, background 180ms ease, box-shadow 180ms ease;
 }
 .cv-theme .cv-btn-primary {
   padding: 0.72rem 1.25rem;
-  background: var(--cv-violet-mid);
+  background: linear-gradient(160deg, var(--cv-violet-mid), var(--cv-violet));
   color: #fff;
-  box-shadow: 0 16px 34px -18px color-mix(in srgb, var(--cv-violet) 80%, transparent);
+  box-shadow:
+    0 16px 34px -18px color-mix(in srgb, var(--cv-violet) 80%, transparent),
+    0 1px 0 color-mix(in srgb, #fff 25%, transparent) inset;
 }
 .cv-theme .cv-nav .cv-btn-primary { margin-left: auto; }
-.cv-theme .cv-btn-primary:hover { transform: translateY(-1px); filter: brightness(1.05); }
+.cv-theme .cv-btn-primary:hover { transform: translateY(-2px); filter: brightness(1.05); }
 .cv-theme .cv-btn-ghost {
   padding: 0.68rem 1.15rem;
-  background: transparent;
+  background: color-mix(in srgb, #ffffff 55%, transparent);
   color: var(--cv-charcoal);
-  border: 1px solid var(--cv-line);
+  border: 1px solid color-mix(in srgb, #ffffff 60%, var(--cv-line));
 }
-.cv-theme .cv-btn-ghost:hover { background: color-mix(in srgb, var(--cv-charcoal) 4%, transparent); }
+.cv-theme .cv-btn-ghost:hover {
+  background: color-mix(in srgb, #ffffff 78%, transparent);
+  transform: translateY(-1px);
+}
 
 /* —— Hero: brand-first + portrait (no empty initials / Currently card) —— */
 .cv-theme .cv-hero {
@@ -226,10 +379,17 @@
   margin: 1rem 0 0;
   font-family: var(--cv-serif);
   font-weight: 550;
-  font-size: clamp(3.6em, 7.2vw, 5.5em); /* ~64–88px */
+  font-size: clamp(3.6em, 7.2vw, 5.5em); /* prior CV desktop scale ~64–88px */
   line-height: 0.95;
   letter-spacing: -0.035em;
   color: var(--cv-charcoal);
+  max-width: 100%;
+}
+@media (max-width: 720px) {
+  .cv-theme .cv-hero h1 {
+    font-size: clamp(2.55em, 11vw, 3.6em);
+    overflow-wrap: anywhere;
+  }
 }
 .cv-theme .cv-hero h1 .accent { color: var(--cv-violet-mid); }
 .cv-theme .cv-hero h1 .italic {
@@ -255,11 +415,11 @@
 .cv-theme .cv-pill {
   padding: 0.4rem 0.9rem;
   border-radius: 999px;
-  border: 1px solid color-mix(in srgb, var(--cv-violet) 22%, transparent);
-  background: var(--cv-violet-soft);
   color: var(--cv-violet);
   font-size: 0.8em;
   font-weight: 700;
+  background: color-mix(in srgb, var(--cv-violet-soft) 70%, transparent);
+  border-color: color-mix(in srgb, var(--cv-violet) 22%, transparent);
 }
 .cv-theme .cv-bio {
   margin: 1.6rem 0 0;
@@ -276,6 +436,16 @@
   font-size: 0.98em;
   color: var(--cv-mute);
 }
+.cv-theme .cv-meta .cv-glass-chip {
+  /* Keep prior inline meta spacing — chip chrome without extra inset */
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
 .cv-theme .cv-meta a:hover { color: var(--cv-violet-mid); }
 .cv-theme .cv-hero-actions {
   display: flex;
@@ -284,7 +454,7 @@
   margin-top: 2rem;
 }
 
-/* Hero portrait — 4:5 frame, violet border/shadow; PDF stays photo-free */
+/* Hero portrait — 4:5 frame, glassy violet rim; PDF stays photo-free */
 .cv-theme .cv-portrait-wrap {
   justify-self: center;
   width: min(100%, 18.5rem);
@@ -301,14 +471,29 @@
 .cv-theme .cv-portrait {
   margin: 0;
   position: relative;
-  border-radius: 1.25rem;
+  border-radius: 1.45rem;
   overflow: hidden;
   aspect-ratio: 4 / 5;
   background: color-mix(in srgb, var(--cv-violet-soft) 50%, #fff);
-  border: 2px solid color-mix(in srgb, var(--cv-violet-mid) 42%, transparent);
+  border: 1.5px solid color-mix(in srgb, #ffffff 55%, var(--cv-violet-mid));
   box-shadow:
-    0 24px 52px -26px rgba(76, 29, 149, 0.38),
-    0 10px 28px -22px rgba(26, 23, 20, 0.35);
+    0 28px 56px -28px rgba(76, 29, 149, 0.42),
+    0 12px 28px -22px rgba(26, 23, 20, 0.32),
+    0 1px 0 color-mix(in srgb, #fff 70%, transparent) inset;
+}
+.cv-theme .cv-portrait.cv-glass-frame::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  border-radius: inherit;
+  background: linear-gradient(
+    145deg,
+    color-mix(in srgb, #fff 28%, transparent),
+    transparent 42%,
+    color-mix(in srgb, #5b21b6 8%, transparent)
+  );
 }
 .cv-theme .cv-portrait::after {
   content: "";
@@ -316,7 +501,8 @@
   inset: 0;
   border-radius: inherit;
   pointer-events: none;
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, #fff 40%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, #fff 45%, transparent);
+  z-index: 2;
 }
 .cv-theme .cv-portrait img {
   display: block;
@@ -351,7 +537,7 @@
   line-height: 1.55;
 }
 
-/* —— Experience: editorial L / C / R —— */
+/* —— Experience: editorial L / C / R (prior gutters; glass frost only) —— */
 .cv-theme .cv-exp-list {
   display: grid;
   gap: 0;
@@ -363,10 +549,16 @@
   padding: 1.65rem 0;
   border-bottom: 1px solid var(--cv-line);
   align-items: start;
+  transition: background 220ms ease;
 }
 @media (min-width: 900px) {
   .cv-theme .cv-exp-row {
     grid-template-columns: 10.5rem minmax(0, 1fr) 9.5rem;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .cv-theme .cv-exp-row:hover {
+    background: color-mix(in srgb, #ffffff 62%, transparent);
   }
 }
 .cv-theme .cv-exp-when {
@@ -422,8 +614,14 @@
   gap: 1rem;
   padding: 2.25rem 0;
   border-top: 1px solid var(--cv-line);
+  transition: background 220ms ease;
 }
 .cv-theme .cv-case:last-child { border-bottom: 1px solid var(--cv-line); }
+@media (prefers-reduced-motion: no-preference) {
+  .cv-theme .cv-case:hover {
+    background: color-mix(in srgb, #ffffff 62%, transparent);
+  }
+}
 .cv-theme .cv-case-index {
   font-family: var(--cv-serif);
   font-size: 1.15em;
@@ -496,11 +694,27 @@
   letter-spacing: 0.02em;
   color: var(--cv-violet);
 }
+.cv-theme .cv-case-stack > span.cv-glass-chip {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
 
-/* —— Skills: refined, not grey boxes —— */
+/* —— Skills: glass panel shell; tile artwork unchanged —— */
 .cv-theme .cv-skills {
   display: grid;
   gap: 1.25rem;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  border-radius: 0;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
 }
 @media (min-width: 900px) {
   .cv-theme .cv-skills {
@@ -517,7 +731,7 @@
   .cv-theme .cv-skill-tabs {
     flex-direction: column;
     gap: 0.25rem;
-    border-left: 1px solid var(--cv-line);
+    border-left: 1px solid color-mix(in srgb, var(--cv-line) 70%, transparent);
     padding-left: 0;
   }
 }
@@ -583,6 +797,13 @@
   border-radius: 1.25rem;
   border: 1px solid transparent;
   box-shadow: 0 12px 30px -22px rgba(26, 23, 20, 0.4);
+  transition: transform 200ms ease, box-shadow 200ms ease;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .cv-theme .cv-skill-tile:hover {
+    transform: translateY(-3px);
+    box-shadow: 0 18px 36px -22px rgba(26, 23, 20, 0.45);
+  }
 }
 .cv-theme .cv-skill-tile .ico {
   display: inline-grid;
@@ -648,6 +869,15 @@
     align-items: start;
   }
 }
+.cv-theme .cv-edu-col.cv-glass-panel {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  border-radius: 0;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
 .cv-theme .cv-edu-col-label {
   margin: 0 0 0.85rem;
   font-size: 0.78em;
@@ -658,9 +888,9 @@
 }
 .cv-theme .cv-edu-item {
   padding: 1.25rem 0;
-  border-top: 1px solid var(--cv-line);
+  border-top: 1px solid color-mix(in srgb, var(--cv-line) 80%, transparent);
 }
-.cv-theme .cv-edu-item:last-child { border-bottom: 1px solid var(--cv-line); }
+.cv-theme .cv-edu-item:last-child { border-bottom: 1px solid color-mix(in srgb, var(--cv-line) 80%, transparent); }
 .cv-theme .cv-edu-item h3 {
   margin: 0;
   font-family: var(--cv-serif);
@@ -699,7 +929,7 @@
   width: fit-content;
   max-width: 100%;
   padding-bottom: 0.65rem;
-  border-bottom: 1px solid var(--cv-line);
+  border-bottom: 1px solid color-mix(in srgb, var(--cv-line) 80%, transparent);
   font-size: 1.1em;
 }
 .cv-theme .cv-lang-list strong { font-weight: 750; }
@@ -716,7 +946,7 @@
 .cv-theme .cv-interest {
   margin-top: 1.35rem;
   padding-top: 1.15rem;
-  border-top: 1px solid var(--cv-line);
+  border-top: 1px solid color-mix(in srgb, var(--cv-line) 80%, transparent);
 }
 .cv-theme .cv-interest h3 {
   margin: 0;
@@ -734,6 +964,16 @@
 .cv-theme .cv-faq { display: grid; gap: 0; border-top: 1px solid var(--cv-line); }
 .cv-theme .cv-faq-item {
   border-bottom: 1px solid var(--cv-line);
+  border-radius: 0;
+  padding: 0;
+  background: transparent;
+  border-left: 0;
+  border-right: 0;
+  box-shadow: none;
+  transition: background 220ms ease;
+}
+.cv-theme .cv-faq-item.is-open {
+  background: color-mix(in srgb, #ffffff 55%, transparent);
 }
 .cv-theme .cv-faq-trigger {
   width: 100%;
@@ -763,13 +1003,16 @@
   border-radius: 999px;
   border: 1.5px solid color-mix(in srgb, var(--cv-violet-mid) 35%, var(--cv-line));
   color: var(--cv-violet-mid);
-  background: color-mix(in srgb, var(--cv-violet-soft) 70%, #fff);
-  transition: background 220ms ease, color 220ms ease, border-color 220ms ease;
+  background: color-mix(in srgb, var(--cv-violet-soft) 70%, transparent);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  transition: background 220ms ease, color 220ms ease, border-color 220ms ease, transform 200ms ease;
 }
 .cv-theme .cv-faq-trigger[aria-expanded="true"] .cv-faq-icon {
   background: var(--cv-violet-mid);
   border-color: var(--cv-violet-mid);
   color: #fff;
+  transform: rotate(180deg);
 }
 .cv-theme .cv-faq-panel {
   overflow: hidden;
@@ -815,9 +1058,6 @@
   display: grid;
   gap: 0.85rem;
   padding: 1.5rem;
-  border-radius: 1.25rem;
-  background: var(--cv-paper);
-  border: 1px solid var(--cv-line);
 }
 .cv-theme .cv-form label {
   display: grid;
@@ -832,8 +1072,10 @@
 .cv-theme .cv-form textarea {
   width: 100%;
   border-radius: 0.75rem;
-  border: 1px solid var(--cv-line);
-  background: #fff;
+  border: 1px solid color-mix(in srgb, #ffffff 50%, var(--cv-line));
+  background: color-mix(in srgb, #ffffff 72%, transparent);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
   color: var(--cv-charcoal);
   padding: 0.75rem 0.9rem;
   font: inherit;
@@ -841,6 +1083,13 @@
   font-weight: 500;
   text-transform: none;
   letter-spacing: normal;
+  transition: border-color 180ms ease, box-shadow 180ms ease;
+}
+.cv-theme .cv-form input:focus,
+.cv-theme .cv-form textarea:focus {
+  outline: none;
+  border-color: color-mix(in srgb, var(--cv-violet-mid) 35%, var(--cv-line));
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--cv-violet-mid) 12%, transparent);
 }
 .cv-theme .cv-form textarea { min-height: 7.5rem; resize: vertical; }
 .cv-theme .cv-form-note {
@@ -855,7 +1104,7 @@
 .cv-theme .cv-footer {
   margin-top: 4.5rem;
   padding: 1.5rem 0 2.75rem;
-  border-top: 1px solid var(--cv-line);
+  border-top: 1px solid color-mix(in srgb, var(--cv-line) 80%, transparent);
   display: flex;
   flex-wrap: wrap;
   justify-content: space-between;
@@ -864,7 +1113,7 @@
   font-size: 0.88em;
 }
 
-/* —— Motion —— */
+/* —— Motion: slide up / down / left / right —— */
 .cv-theme .cv-rise {
   position: relative;
   z-index: 0;
@@ -874,17 +1123,53 @@
 @media (prefers-reduced-motion: no-preference) {
   .cv-theme .cv-rise {
     opacity: 0;
-    transform: translateY(22px);
-    transition: opacity 580ms cubic-bezier(0.2, 0.7, 0.2, 1), transform 580ms cubic-bezier(0.2, 0.7, 0.2, 1);
+    transition:
+      opacity 620ms cubic-bezier(0.22, 0.7, 0.2, 1),
+      transform 620ms cubic-bezier(0.22, 0.7, 0.2, 1);
   }
-  .cv-theme .cv-rise.is-in { opacity: 1; transform: none; }
+  .cv-theme .cv-rise-up { transform: translateY(28px); }
+  .cv-theme .cv-rise-down { transform: translateY(-24px); }
+  .cv-theme .cv-rise-left { transform: translateX(-32px); }
+  .cv-theme .cv-rise-right { transform: translateX(32px); }
+  .cv-theme .cv-rise.is-in {
+    opacity: 1;
+    transform: none;
+  }
   .cv-theme .cv-btn-primary:active { transform: translateY(1px) scale(0.98); }
+
+  .cv-theme .cv-orb-a {
+    animation: cv-orb-drift-a 18s ease-in-out infinite alternate;
+  }
+  .cv-theme .cv-orb-b {
+    animation: cv-orb-drift-b 22s ease-in-out infinite alternate;
+  }
+  .cv-theme .cv-orb-c {
+    animation: cv-orb-drift-c 26s ease-in-out infinite alternate;
+  }
 }
+
+@keyframes cv-orb-drift-a {
+  from { transform: translate3d(0, 0, 0) scale(1); }
+  to { transform: translate3d(4%, 6%, 0) scale(1.06); }
+}
+@keyframes cv-orb-drift-b {
+  from { transform: translate3d(0, 0, 0) scale(1); }
+  to { transform: translate3d(-5%, 4%, 0) scale(1.08); }
+}
+@keyframes cv-orb-drift-c {
+  from { transform: translate3d(0, 0, 0) scale(1); }
+  to { transform: translate3d(3%, -5%, 0) scale(1.05); }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .cv-theme .cv-rise,
   .cv-theme .cv-btn,
   .cv-theme .cv-nav-links a,
-  .cv-theme .cv-skill-tab {
+  .cv-theme .cv-skill-tab,
+  .cv-theme .cv-exp-row,
+  .cv-theme .cv-case,
+  .cv-theme .cv-skill-tile,
+  .cv-theme .cv-orb {
     transition: none !important;
     animation: none !important;
     opacity: 1 !important;
@@ -895,5 +1180,16 @@
 @media print {
   .cv-no-print { display: none !important; }
   .cv-theme { background: white !important; }
+  .cv-theme .cv-atmosphere { display: none !important; }
   .cv-theme .cv-rise { opacity: 1 !important; transform: none !important; }
+  .cv-theme .cv-glass,
+  .cv-theme .cv-glass-card,
+  .cv-theme .cv-glass-panel,
+  .cv-theme .cv-glass-soft,
+  .cv-theme .cv-glass-chip {
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+    background: #fff !important;
+    box-shadow: none !important;
+  }
 }
