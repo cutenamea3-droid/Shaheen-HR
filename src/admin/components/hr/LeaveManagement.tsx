@@ -17,6 +17,7 @@ export function LeaveManagement() {
   const records =
     recordsRaw && typeof recordsRaw === "object" && !Array.isArray(recordsRaw) ? recordsRaw : {};
   const requestTab = useAdminNav((s) => s.requestTab);
+  const requestEmployeeCard = useAdminNav((s) => s.requestEmployeeCard);
   const [month, setMonth] = useState(todayStr().slice(0, 7));
   const asOf = month === todayStr().slice(0, 7) ? todayStr() : `${month}-28`;
 
@@ -28,7 +29,7 @@ export function LeaveManagement() {
     <div className="space-y-4">
       <SectionTitle
         title="Leave Management"
-        sub="Balances use existing accrual (1 paid leave / month from Leave-from + saved leaves). Mark leave on Attendance."
+        sub="Balances use existing accrual (1 paid leave / month from Leave-from + saved leaves). Click a name to open the Directory side card (hire date + bank)."
         right={
           <div className="admin-toolbar gap-2">
             <input
@@ -65,7 +66,16 @@ export function LeaveManagement() {
             <tbody>
               {roster.map((row) => (
                 <tr key={row.employeeId} className="border-b border-border/60">
-                  <td className="py-2 pr-3 font-medium">{asText(row.name)}</td>
+                  <td className="py-2 pr-3 font-medium">
+                    <button
+                      type="button"
+                      className="text-left font-medium text-foreground underline-offset-2 hover:underline"
+                      onClick={() => requestEmployeeCard(row.employeeId)}
+                      title="Open employee side card"
+                    >
+                      {asText(row.name)}
+                    </button>
+                  </td>
                   <td className="py-2 pr-3">{asText(row.joinMonth)}</td>
                   <td className="py-2 pr-3">{row.openingLeave}</td>
                   <td className="py-2 pr-3 font-semibold">{row.balanceAsOf}</td>

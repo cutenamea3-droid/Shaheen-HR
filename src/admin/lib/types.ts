@@ -14,6 +14,10 @@ export type Employee = {
   afterHours: boolean;
   joinMonth: string; // YYYY-MM, leave accrual starts here
   openingLeave: number; // saved paid leaves carried in
+  /** Optional contact — Admin Directory side card / Team (app_state employees). */
+  email?: string;
+  /** Optional contact phone — Admin Directory side card / Team. */
+  phone?: string;
   /**
    * Soft-delete for Directory / Team. When true, employee stays in
    * `employees` (and app_state) so attendance history + sync stay intact —
