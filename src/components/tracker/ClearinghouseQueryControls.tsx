@@ -1,11 +1,13 @@
 import { useState } from "react";
+import { Check } from "lucide-react";
 import { useViewMode } from "@/lib/viewmode";
 import {
+  activeClearinghousePath,
+  activePathLabel,
   annualQueryTypeOf,
   consentLabel,
   designationLabel,
   lifecycleLabel,
-  primarySecondarySummary,
   purposeLabel,
   queryHistoryOf,
   typeLabel,
@@ -15,9 +17,9 @@ import type { QueryType, Row } from "@/lib/sections";
 import { cn } from "@/lib/utils";
 
 /**
- * Clearinghouse controls under Queries Future Plans / Cards.
- * Annual Full/Limited toggle + compact Query History.
- * Never claims FMCSA consent or runs real queries.
+ * Compact Clearinghouse controls under Queries Annual Future Plan.
+ * Limited/Full pills match DMV DEL/Enrolled size — no bulky PRIMARY chrome.
+ * Toggles never run Clearinghouse queries or claim FMCSA consent.
  */
 export function ClearinghouseQueryControls({
   row,
@@ -30,88 +32,62 @@ export function ClearinghouseQueryControls({
 }) {
   const view = useViewMode();
   const annualType = annualQueryTypeOf(row);
-  const summary = primarySecondarySummary(row);
+  const path = activeClearinghousePath(row);
+  const pathLabel = activePathLabel(row);
   const history = queryHistoryOf(row);
   const [histOpen, setHistOpen] = useState(false);
+  const consentTip =
+    annualType === "full"
+      ? consentLabel("full_electronic")
+      : annualType === "limited"
+        ? consentLabel("limited_general")
+        : consentLabel("unknown");
 
   return (
     <div
       data-clearinghouse-query
-      className={cn(
-        "rounded-lg border border-border/70 bg-muted/30",
-        compact ? "p-1.5" : "p-2",
-      )}
+      data-active-path={path}
+      className={cn("flex flex-col gap-1", compact ? "mt-0.5" : "mt-1")}
     >
-      {summary ? (
-        <div
-          data-ch-summary
-          className="mb-1.5 text-[11px] font-bold tracking-wide text-foreground"
-        >
-          {summary}
-        </div>
-      ) : null}
-
-      <div className="mb-1 text-[11px] font-semibold tracking-wide text-muted-foreground uppercase">
-        Annual query type
-      </div>
       <div
-        className="flex flex-wrap gap-2"
+        className="flex flex-wrap items-center gap-1.5"
         role="group"
-        aria-label="Annual query Full or Limited"
+        aria-label="Annual query Limited or Full"
+        title={`${consentTip}. Toggles do not run Clearinghouse queries.`}
       >
-        <TypeChip
-          label="LIMITED"
+        <TypePill
+          label="Limited"
           pressed={annualType === "limited"}
+          tone="limited"
           disabled={view}
           onClick={() => setAnnualQueryType(row.id, "limited")}
         />
-        <TypeChip
-          label="FULL"
+        <TypePill
+          label="Full"
           pressed={annualType === "full"}
+          tone="full"
           disabled={view}
           onClick={() => setAnnualQueryType(row.id, "full")}
         />
         {annualType == null ? (
           <span
             data-ch-needs-review
-            className="inline-flex items-center rounded-md bg-warn-soft px-2 py-0.5 text-[11px] font-bold text-warn"
+            className="inline-flex h-6 items-center rounded-full bg-warn-soft px-2 text-[11px] font-bold leading-none text-warn"
           >
             Needs Review
           </span>
         ) : null}
       </div>
-      <p className="mt-1 text-[10px] leading-snug text-muted-foreground">
-        {annualType === "full"
-          ? consentLabel("full_electronic")
-          : annualType === "limited"
-            ? consentLabel("limited_general")
-            : consentLabel("unknown")}
-        . Toggles do not run Clearinghouse queries.
-      </p>
 
-      {!view ? (
-        <button
-          type="button"
-          data-ch-returning
-          className="mt-2 text-[11px] font-bold text-primary underline-offset-2 hover:underline"
-          onClick={() => {
-            if (
-              typeof window !== "undefined" &&
-              !window.confirm(
-                "Start a return employment period? Prior Annual/Pre-Employment are kept in Query History. Live Annual becomes “New driver”; new Pre-Employment is Missing (required). Same driver — no delete.",
-              )
-            ) {
-              return;
-            }
-            startReturningDriverPeriod(row.id);
-          }}
-        >
-          Returning driver — new Pre-Employment period
-        </button>
-      ) : null}
+      <div
+        data-ch-active-path
+        className="text-[10px] font-semibold leading-none tracking-wide text-muted-foreground"
+      >
+        Active: {pathLabel}
+      </div>
 
-      {showHistory ? (
-        <div className="mt-2">
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+        {showHistory ? (
           <button
             type="button"
             data-ch-history-toggle
@@ -119,12 +95,33 @@ export function ClearinghouseQueryControls({
             className="text-[11px] font-bold text-foreground underline-offset-2 hover:underline"
             onClick={() => setHistOpen((o) => !o)}
           >
-            {histOpen ? "Hide" : "View"} Query History ({history.length})
+            {histOpen ? "Hide" : "History"} ({history.length})
           </button>
-          {histOpen ? (
-            <QueryHistoryTable row={row} {...(compact ? { compact: true } : {})} />
-          ) : null}
-        </div>
+        ) : null}
+        {!view ? (
+          <button
+            type="button"
+            data-ch-returning
+            className="text-[11px] font-bold text-primary underline-offset-2 hover:underline"
+            onClick={() => {
+              if (
+                typeof window !== "undefined" &&
+                !window.confirm(
+                  "Start a return employment period? Prior Annual/Pre-Employment are kept in Query History. Live Annual becomes “New driver”; new Pre-Employment is Missing (required). Same driver — no delete.",
+                )
+              ) {
+                return;
+              }
+              startReturningDriverPeriod(row.id);
+            }}
+          >
+            Returning driver
+          </button>
+        ) : null}
+      </div>
+
+      {showHistory && histOpen ? (
+        <QueryHistoryTable row={row} {...(compact ? { compact: true } : {})} />
       ) : null}
     </div>
   );
@@ -180,6 +177,10 @@ export function QueryHistoryTable({
                   q.purpose === "pre_employment" &&
                   q.lifecycle === "current" &&
                   "font-semibold text-sky-800 dark:text-sky-300",
+                q.designation === "primary" &&
+                  q.purpose === "annual" &&
+                  q.lifecycle === "current" &&
+                  "font-semibold text-foreground",
               )}
             >
               <td className="px-1.5 py-1 whitespace-nowrap">
@@ -219,32 +220,41 @@ export function QueryHistoryTable({
   );
 }
 
-function TypeChip({
+function TypePill({
   label,
   pressed,
+  tone,
   disabled,
   onClick,
 }: {
   label: string;
   pressed: boolean;
+  tone: "limited" | "full";
   disabled?: boolean;
   onClick: () => void;
 }) {
+  const onClass =
+    tone === "limited"
+      ? "border-[color:var(--brand-orange)] bg-[color:var(--brand-orange)] text-white"
+      : "border-[color:var(--brand-green)] bg-[color:var(--brand-green)] text-white";
+
   return (
     <button
       type="button"
       aria-pressed={pressed}
+      aria-label={label}
       disabled={disabled}
       data-annual-type={label.toLowerCase()}
       onClick={onClick}
       className={cn(
-        "rounded-md border px-2.5 py-1 text-xs font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/80 disabled:cursor-not-allowed disabled:opacity-55",
+        "inline-flex h-6 items-center gap-0.5 rounded-full border px-2 text-[11px] font-bold leading-none tracking-wide transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/80 disabled:cursor-not-allowed disabled:opacity-55",
         pressed
-          ? "border-primary bg-brand text-primary-foreground shadow-card"
-          : "border-border bg-background text-muted-foreground hover:bg-muted/60 hover:text-foreground",
+          ? onClass
+          : "border-border bg-muted text-muted-foreground hover:bg-muted/80 hover:text-foreground",
       )}
     >
-      {label}
+      {pressed ? <Check className="size-3 shrink-0" aria-hidden /> : null}
+      <span>{label}</span>
     </button>
   );
 }
