@@ -59,6 +59,20 @@ import { Lock, Unlock } from "lucide-react";
 
 const asText = (v: unknown) => (v == null ? "" : typeof v === "string" ? v : String(v));
 
+/** Work Mode chip labels — shorter so Clearinghouse fits one dense row. */
+const CH_FILTER_SHORT: Partial<Record<ClearinghouseQueryFilter, string>> = {
+  all: "All",
+  pre_employment: "Pre-Emp",
+  annual_limited: "Ann Lim",
+  annual_full: "Ann Full",
+  current: "Current",
+  historical: "Old",
+  multiple_active: "Multi",
+  missing_required: "Missing",
+  annual_due_soon: "Due Soon",
+  needs_review: "Review",
+};
+
 /** Employment filter — "Show all" excludes New Drivers (use New scope instead). */
 type Filter = "all" | "active" | "inactive";
 /** The six main sections that must list the same drivers line by line. */
@@ -385,10 +399,15 @@ export function DataTable({
         </div>
       )}
 
-      {/* Toolbar */}
-      <div className="tracker-toolbar">
-        <div className="relative min-w-72 flex-1">
-          <Search className="pointer-events-none absolute top-1/2 left-3.5 size-5 -translate-y-1/2 text-muted-foreground" />
+      {/* Toolbar — Work Mode uses a compact filter strip (no bulky labels/Density) */}
+      <div className={cn("tracker-toolbar", work && "tracker-toolbar-work")}>
+        <div className={cn("relative flex-1", work ? "min-w-40 max-w-xs" : "min-w-72")}>
+          <Search
+            className={cn(
+              "pointer-events-none absolute top-1/2 -translate-y-1/2 text-muted-foreground",
+              work ? "left-2.5 size-3.5" : "left-3.5 size-5",
+            )}
+          />
           <input
             value={asText(q)}
             onChange={(e) => setQ(e.target.value)}
@@ -397,12 +416,12 @@ export function DataTable({
             aria-label={`Search ${asText(def.title)}`}
           />
         </div>
-        <FilterRack>
-          <FilterGroup label="Scope">
+        <FilterRack compact={work}>
+          <FilterGroup label="Scope" hideLabel={work}>
             <ListScopeFilter value={listScope} onChange={setListScope} counts={scopeCounts} />
           </FilterGroup>
           {listScope !== "new" && (
-            <FilterGroup label="Employment">
+            <FilterGroup label="Employment" hideLabel={work}>
               <div className="tracker-filter-group" role="group" aria-label="Employment filter">
                 {(["all", "active", "inactive"] as Filter[]).map((f) => (
                   <button
@@ -421,7 +440,7 @@ export function DataTable({
               </div>
             </FilterGroup>
           )}
-          <FilterGroup label="Issues">
+          <FilterGroup label="Issues" hideLabel={work}>
             <div
               className="tracker-filter-group border-danger/30"
               role="group"
@@ -444,16 +463,16 @@ export function DataTable({
                 aria-pressed={alertsOnly}
                 title="Show only drivers with expired, expiring, missing, applied or note items"
                 className={cn(
-                  "tracker-filter-btn inline-flex items-center gap-1.5",
+                  "tracker-filter-btn inline-flex items-center gap-1",
                   alertsOnly ? "bg-danger text-primary-foreground" : "text-danger",
                 )}
               >
-                <Bell className="size-4" /> Only Issues ({alertCount})
+                <Bell className={work ? "size-3" : "size-4"} /> Only Issues ({alertCount})
               </button>
             </div>
           </FilterGroup>
           {sectionId === "dmv" && (
-            <FilterGroup label="Enrollment">
+            <FilterGroup label="Enrollment" hideLabel={work}>
               <div className="tracker-filter-group" role="group" aria-label="Enrollment filter">
                 {ENROLLMENT_FILTERS.map((f) => (
                   <button
@@ -473,7 +492,7 @@ export function DataTable({
             </FilterGroup>
           )}
           {sectionId === "queries" && (
-            <FilterGroup label="Clearinghouse">
+            <FilterGroup label="Clearinghouse" hideLabel={work}>
               <div
                 className="tracker-filter-group flex-wrap"
                 role="group"
@@ -486,20 +505,23 @@ export function DataTable({
                     onClick={() => setChQueryFilter(f.id)}
                     aria-pressed={chQueryFilter === f.id}
                     data-ch-filter={f.id}
+                    title={f.label}
                     className={cn(
                       "tracker-filter-btn",
                       chQueryFilter === f.id && "tracker-filter-btn-on",
                     )}
                   >
-                    {f.label}
+                    {work ? (CH_FILTER_SHORT[f.id] ?? f.label) : f.label}
                   </button>
                 ))}
               </div>
             </FilterGroup>
           )}
-          <FilterGroup label="Density">
-            <DensityToggle />
-          </FilterGroup>
+          {!work && (
+            <FilterGroup label="Density">
+              <DensityToggle />
+            </FilterGroup>
+          )}
         </FilterRack>
         {alertsOnly && fixedIds.size > 0 && (
           <button
