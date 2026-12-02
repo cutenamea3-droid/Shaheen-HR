@@ -201,6 +201,26 @@
   padding: 0.5rem 0.6rem 0.5rem 1rem;
   border-radius: 999px;
   overflow: hidden;
+  min-width: 0;
+}
+@media (max-width: 720px) {
+  .cv-theme .cv-nav {
+    gap: 0.4rem;
+    padding: 0.4rem 0.45rem 0.4rem 0.45rem;
+  }
+  .cv-theme .cv-nav-brand {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-size: 0.68em;
+    letter-spacing: 0.1em;
+  }
+  .cv-theme .cv-nav .cv-btn-primary {
+    padding: 0.55rem;
+    min-width: 2.35rem;
+    min-height: 2.35rem;
+  }
+  .cv-theme .cv-nav .cv-btn-label { display: none; }
 }
 .cv-theme .cv-nav .cv-btn {
   position: relative;
@@ -353,10 +373,12 @@
   margin: 1rem 0 0;
   font-family: var(--cv-serif);
   font-weight: 550;
-  font-size: clamp(3.6em, 7.2vw, 5.5em); /* ~64–88px */
+  font-size: clamp(2.55em, 11vw, 5.5em); /* mobile-safe → ~64–88px desktop */
   line-height: 0.95;
   letter-spacing: -0.035em;
   color: var(--cv-charcoal);
+  overflow-wrap: anywhere;
+  max-width: 100%;
 }
 .cv-theme .cv-hero h1 .accent { color: var(--cv-violet-mid); }
 .cv-theme .cv-hero h1 .italic {
