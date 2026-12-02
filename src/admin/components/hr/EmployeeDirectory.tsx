@@ -115,17 +115,18 @@ export function EmployeeDirectory() {
   }, [liveEmployees, depts, showMockUi]);
 
   useEffect(() => {
-    if (focusEmployeeId) {
-      setSelectedId(focusEmployeeId);
-      setStatusFilter("all");
-      clearFocusEmployee();
-    }
+    if (!focusEmployeeId) return;
+    setSelectedId(focusEmployeeId);
+    setStatusFilter("all");
+    clearFocusEmployee();
   }, [focusEmployeeId, clearFocusEmployee]);
 
   useEffect(() => {
+    // Same render as a focus deep-link: do not clobber with rows[0].
+    if (focusEmployeeId) return;
     if (selectedId && rows.some((r) => r.id === selectedId)) return;
     setSelectedId(rows[0]?.id ?? null);
-  }, [rows, selectedId]);
+  }, [rows, selectedId, focusEmployeeId]);
 
   useEffect(() => {
     for (const r of rows) ensureMeta(r.id);
