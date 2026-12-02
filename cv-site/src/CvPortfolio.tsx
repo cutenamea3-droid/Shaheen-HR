@@ -5,6 +5,7 @@
  */
 import { useEffect, useEffectEvent, useId, useRef, useState, type FormEvent } from "react";
 import {
+  ArrowLeft,
   Building2,
   Calendar,
   GraduationCap,
@@ -32,7 +33,14 @@ import "./cv-portfolio.css";
 
 const NAV_OFFSET = 112;
 
-function useScrollReveal<T extends HTMLElement>() {
+type CvPortfolioProps = {
+  /** Quiet exit back to the management portal. Omit on standalone cv-site. */
+  dashboardHref?: string;
+};
+
+type RiseDir = "up" | "down" | "left" | "right";
+
+function useScrollReveal<T extends HTMLElement>(delayMs = 0) {
   const ref = useRef<T | null>(null);
   useEffect(() => {
     const el = ref.current;
@@ -41,18 +49,24 @@ function useScrollReveal<T extends HTMLElement>() {
       el.classList.add("is-in");
       return;
     }
+    let timer: number | undefined;
     const io = new IntersectionObserver(
       ([entry]) => {
         if (entry?.isIntersecting) {
-          el.classList.add("is-in");
+          timer = window.setTimeout(() => {
+            el.classList.add("is-in");
+          }, delayMs);
           io.unobserve(el);
         }
       },
-      { threshold: 0.1, rootMargin: "0px 0px -6% 0px" },
+      { threshold: 0.08, rootMargin: "0px 0px -5% 0px" },
     );
     io.observe(el);
-    return () => io.disconnect();
-  }, []);
+    return () => {
+      if (timer) window.clearTimeout(timer);
+      io.disconnect();
+    };
+  }, [delayMs]);
   return ref;
 }
 
@@ -60,14 +74,23 @@ function Rise({
   children,
   className = "",
   id,
+  dir = "up",
+  delayMs = 0,
 }: {
   children: React.ReactNode;
   className?: string;
   id?: string;
+  dir?: RiseDir;
+  delayMs?: number;
 }) {
-  const ref = useScrollReveal<HTMLDivElement>();
+  const ref = useScrollReveal<HTMLDivElement>(delayMs);
   return (
-    <div id={id} ref={ref} className={`cv-rise ${className}`.trim()}>
+    <div
+      id={id}
+      ref={ref}
+      className={`cv-rise cv-rise-${dir} ${className}`.trim()}
+      style={delayMs ? ({ "--cv-rise-delay": `${delayMs}ms` } as React.CSSProperties) : undefined}
+    >
       {children}
     </div>
   );
@@ -79,7 +102,7 @@ function FaqItem({ q, a }: { q: string; a: string }) {
   const reduce = useReducedMotion();
 
   return (
-    <div className="cv-faq-item">
+    <div className={`cv-faq-item cv-glass-soft${open ? " is-open" : ""}`}>
       <button
         type="button"
         className="cv-faq-trigger"
@@ -101,7 +124,7 @@ function FaqItem({ q, a }: { q: string; a: string }) {
             initial={reduce ? false : { height: 0, opacity: 0 }}
             animate={{ height: "auto", opacity: 1 }}
             exit={{ height: 0, opacity: reduce ? 1 : 0 }}
-            transition={{ duration: reduce ? 0 : 0.26, ease: [0.2, 0.7, 0.2, 1] }}
+            transition={{ duration: reduce ? 0 : 0.28, ease: [0.22, 0.7, 0.2, 1] }}
           >
             <p>{a}</p>
           </motion.div>
@@ -111,7 +134,7 @@ function FaqItem({ q, a }: { q: string; a: string }) {
   );
 }
 
-export function CvPortfolio() {
+export function CvPortfolio({ dashboardHref }: CvPortfolioProps = {}) {
   const [skillId, setSkillId] = useState(SKILL_GROUPS[0]?.id ?? "hr");
   const [activeNav, setActiveNav] = useState("home");
   const [formSent, setFormSent] = useState(false);
@@ -169,11 +192,37 @@ export function CvPortfolio() {
 
   void METRICS_PUBLIC;
 
+  const ease = [0.22, 0.7, 0.2, 1] as const;
+  const heroMotion = reduce
+    ? undefined
+    : {
+        initial: { opacity: 0, y: 28 },
+        animate: { opacity: 1, y: 0 },
+        transition: { duration: 0.62, ease },
+      };
+
   return (
     <div className="cv-theme">
+      <div className="cv-atmosphere" aria-hidden>
+        <span className="cv-orb cv-orb-a" />
+        <span className="cv-orb cv-orb-b" />
+        <span className="cv-orb cv-orb-c" />
+      </div>
+
       <div className="cv-nav-chrome cv-no-print">
         <div className="cv-shell">
-          <nav aria-label="Portfolio sections" className="cv-nav">
+          {dashboardHref ? (
+            <a
+              href={dashboardHref}
+              className="cv-back-dash cv-glass-chip"
+              title="Back to Dashboard"
+              aria-label="Back to Dashboard"
+            >
+              <ArrowLeft className="cv-ico" aria-hidden strokeWidth={2.25} />
+              <span>Back to Dashboard</span>
+            </a>
+          ) : null}
+          <nav aria-label="Portfolio sections" className="cv-nav cv-glass">
             <a
               href="#home"
               className="cv-nav-brand"
@@ -213,52 +262,67 @@ export function CvPortfolio() {
           </nav>
         </div>
       </div>
+
       <div className="cv-shell">
         <header id="home" className="cv-hero">
-          <Rise>
-            <p className="cv-kicker">Personal portfolio</p>
-            <h1>
-              Muhammad <span className="accent">Yousaf</span>
-              <br />
-              <span className="italic">Shahzad</span>
-            </h1>
-            <p className="cv-role-line">
-              {PROFILE.role} <span>· {PROFILE.company}</span>
-            </p>
-            <div className="cv-pills" aria-label="Focus areas">
-              {PROFILE.tags.map((tag) => (
-                <span key={tag} className="cv-pill">
-                  {tag}
+          <Rise dir="left">
+            <motion.div {...(heroMotion ?? {})}>
+              <p className="cv-kicker">Personal portfolio</p>
+              <h1>
+                Muhammad <span className="accent">Yousaf</span>
+                <br />
+                <span className="italic">Shahzad</span>
+              </h1>
+              <p className="cv-role-line">
+                {PROFILE.role} <span>· {PROFILE.company}</span>
+              </p>
+              <div className="cv-pills" aria-label="Focus areas">
+                {PROFILE.tags.map((tag) => (
+                  <span key={tag} className="cv-pill cv-glass-chip">
+                    {tag}
+                  </span>
+                ))}
+              </div>
+              <p className="cv-bio">{PROFILE.summary}</p>
+              <div className="cv-meta">
+                <span className="cv-meta-row cv-glass-chip">
+                  <MapPin className="cv-ico" aria-hidden />
+                  {PROFILE.location}
                 </span>
-              ))}
-            </div>
-            <p className="cv-bio">{PROFILE.summary}</p>
-            <div className="cv-meta">
-              <span className="cv-meta-row">
-                <MapPin className="cv-ico" aria-hidden />
-                {PROFILE.location}
-              </span>
-              <a href={PROFILE.phoneHref} className="cv-meta-row">
-                <Phone className="cv-ico" aria-hidden />
-                {PROFILE.phone}
-              </a>
-              <a href={PROFILE.emailHref} className="cv-meta-row">
-                <Mail className="cv-ico" aria-hidden />
-                {PROFILE.email}
-              </a>
-            </div>
-            <div className="cv-hero-actions cv-no-print">
-              <a href="#projects" className="cv-btn cv-btn-ghost" onClick={(e) => onNavClick(e as unknown as React.MouseEvent<HTMLAnchorElement>, "projects")}>
-                View projects
-              </a>
-              <a href="#contact" className="cv-btn cv-btn-primary" onClick={(e) => onNavClick(e as unknown as React.MouseEvent<HTMLAnchorElement>, "contact")}>
-                Contact
-              </a>
-            </div>
+                <a href={PROFILE.phoneHref} className="cv-meta-row cv-glass-chip">
+                  <Phone className="cv-ico" aria-hidden />
+                  {PROFILE.phone}
+                </a>
+                <a href={PROFILE.emailHref} className="cv-meta-row cv-glass-chip">
+                  <Mail className="cv-ico" aria-hidden />
+                  {PROFILE.email}
+                </a>
+              </div>
+              <div className="cv-hero-actions cv-no-print">
+                <a
+                  href="#projects"
+                  className="cv-btn cv-btn-ghost cv-glass-chip"
+                  onClick={(e) =>
+                    onNavClick(e as unknown as React.MouseEvent<HTMLAnchorElement>, "projects")
+                  }
+                >
+                  View projects
+                </a>
+                <a
+                  href="#contact"
+                  className="cv-btn cv-btn-primary"
+                  onClick={(e) =>
+                    onNavClick(e as unknown as React.MouseEvent<HTMLAnchorElement>, "contact")
+                  }
+                >
+                  Contact
+                </a>
+              </div>
+            </motion.div>
           </Rise>
 
-          <Rise className="cv-portrait-wrap">
-            <figure className="cv-portrait">
+          <Rise className="cv-portrait-wrap" dir="right" delayMs={90}>
+            <figure className="cv-portrait cv-glass-frame">
               <picture>
                 <source srcSet="/cv/portrait.webp" type="image/webp" />
                 <img
@@ -274,74 +338,80 @@ export function CvPortfolio() {
           </Rise>
         </header>
 
-        <Rise id="experience" className="cv-section">
+        <Rise id="experience" className="cv-section" dir="up">
           <section aria-labelledby="experience-heading">
             <div className="cv-section-head">
               <h2 id="experience-heading">Experience</h2>
               <p>Editorial timeline — operations, compliance, and sales.</p>
             </div>
             <div className="cv-exp-list">
-              {EXPERIENCE.map((job) => (
-                <article key={`${job.company}-${job.time}`} className="cv-exp-row">
-                  <p className="cv-exp-when">
-                    <Calendar className="cv-ico" aria-hidden />
-                    {job.time}
-                  </p>
-                  <div className="cv-exp-main">
-                    <h3>{job.role}</h3>
-                    <p className="co">
-                      <Building2 className="cv-ico" aria-hidden />
-                      {job.company}
+              {EXPERIENCE.map((job, i) => (
+                <Rise key={`${job.company}-${job.time}`} dir={i % 2 === 0 ? "left" : "right"} delayMs={40 * i}>
+                  <article className="cv-exp-row cv-glass-card">
+                    <p className="cv-exp-when">
+                      <Calendar className="cv-ico" aria-hidden />
+                      {job.time}
                     </p>
-                    <p className="body">{job.text}</p>
-                  </div>
-                  <p className="cv-exp-status" data-current={job.current}>
-                    {job.current ? "Current" : "Past"}
-                  </p>
-                </article>
+                    <div className="cv-exp-main">
+                      <h3>{job.role}</h3>
+                      <p className="co">
+                        <Building2 className="cv-ico" aria-hidden />
+                        {job.company}
+                      </p>
+                      <p className="body">{job.text}</p>
+                    </div>
+                    <p className="cv-exp-status" data-current={job.current}>
+                      {job.current ? "Current" : "Past"}
+                    </p>
+                  </article>
+                </Rise>
               ))}
             </div>
           </section>
         </Rise>
 
-        <Rise id="projects" className="cv-section">
+        <Rise id="projects" className="cv-section" dir="up">
           <section aria-labelledby="projects-heading">
             <div className="cv-section-head">
               <h2 id="projects-heading">Selected work</h2>
               <p>Sanitized product case studies — no credentials, schemas, or prod IDs.</p>
             </div>
             {PROJECTS.map((project, index) => (
-              <article key={project.id} className="cv-case">
-                <div className="cv-case-index" aria-hidden>
-                  {String(index + 1).padStart(2, "0")}
-                </div>
-                <div>
-                  <p className="cv-case-eyebrow">{project.eyebrow}</p>
-                  <h3>{project.name}</h3>
-                  <p className="cv-case-lead">{project.summary}</p>
-                  <ul className="cv-case-points">
-                    {project.outcomes.map((o) => (
-                      <li key={o}>{o}</li>
-                    ))}
-                  </ul>
-                  <div className="cv-case-stack">
-                    {project.stack.map((s) => (
-                      <span key={s}>{s}</span>
-                    ))}
+              <Rise key={project.id} dir={index % 2 === 0 ? "up" : "down"} delayMs={50 * index}>
+                <article className="cv-case cv-glass-card">
+                  <div className="cv-case-index" aria-hidden>
+                    {String(index + 1).padStart(2, "0")}
                   </div>
-                </div>
-              </article>
+                  <div>
+                    <p className="cv-case-eyebrow">{project.eyebrow}</p>
+                    <h3>{project.name}</h3>
+                    <p className="cv-case-lead">{project.summary}</p>
+                    <ul className="cv-case-points">
+                      {project.outcomes.map((o) => (
+                        <li key={o}>{o}</li>
+                      ))}
+                    </ul>
+                    <div className="cv-case-stack">
+                      {project.stack.map((s) => (
+                        <span key={s} className="cv-glass-chip">
+                          {s}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                </article>
+              </Rise>
             ))}
           </section>
         </Rise>
 
-        <Rise id="skills" className="cv-section">
+        <Rise id="skills" className="cv-section" dir="left">
           <section aria-labelledby="skills-heading">
             <div className="cv-section-head">
               <h2 id="skills-heading">Skills</h2>
               <p>Stylish skill tiles — tools and methods used weekly.</p>
             </div>
-            <div className="cv-skills">
+            <div className="cv-skills cv-glass-panel">
               <div className="cv-skill-tabs" role="tablist" aria-label="Skill categories">
                 {SKILL_GROUPS.map((group) => (
                   <button
@@ -361,125 +431,145 @@ export function CvPortfolio() {
                 role="tabpanel"
                 aria-label={skillGroup?.label ?? "Skills"}
               >
-                <h3>{skillGroup?.label}</h3>
-                <div className="cv-skill-tiles">
-                  {(skillGroup?.items ?? []).map((item) => (
-                    <div key={item.label} className="cv-skill-tile" data-tone={item.tone}>
-                      <span className="ico" aria-hidden>
-                        {item.icon}
-                      </span>
-                      <span className="lbl">{item.label}</span>
+                <AnimatePresence mode="wait" initial={false}>
+                  <motion.div
+                    key={skillGroup?.id ?? "skills"}
+                    initial={reduce ? false : { opacity: 0, y: 14 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={reduce ? { opacity: 1, y: 0 } : { opacity: 0, y: -10 }}
+                    transition={{ duration: reduce ? 0 : 0.28, ease }}
+                  >
+                    <h3>{skillGroup?.label}</h3>
+                    <div className="cv-skill-tiles">
+                      {(skillGroup?.items ?? []).map((item) => (
+                        <div key={item.label} className="cv-skill-tile" data-tone={item.tone}>
+                          <span className="ico" aria-hidden>
+                            {item.icon}
+                          </span>
+                          <span className="lbl">{item.label}</span>
+                        </div>
+                      ))}
                     </div>
-                  ))}
-                </div>
+                  </motion.div>
+                </AnimatePresence>
               </div>
             </div>
           </section>
         </Rise>
 
-        <Rise id="education" className="cv-section">
+        <Rise id="education" className="cv-section" dir="up">
           <section aria-labelledby="education-heading">
             <div className="cv-section-head">
               <h2 id="education-heading">Education &amp; languages</h2>
             </div>
             <div className="cv-edu-grid">
-              <div className="cv-edu-col">
-                <p className="cv-edu-col-label">Education</p>
-                {EDUCATION.map((ed) => (
-                  <div key={ed.title} className="cv-edu-item">
-                    <h3>
-                      <GraduationCap className="cv-ico cv-ico-inline" aria-hidden />
-                      {ed.title}
-                    </h3>
-                    <p className="cv-edu-meta">
-                      {ed.place} · <span className="note">{ed.note}</span>
-                    </p>
-                    <p className="cv-edu-detail">{ed.detail}</p>
-                  </div>
-                ))}
-              </div>
-              <div className="cv-edu-col">
-                <p className="cv-edu-col-label">Languages</p>
-                <ul className="cv-lang-list">
-                  {LANGUAGES.map((lang) => (
-                    <li key={lang.name}>
-                      <strong>{lang.name}</strong>
-                      <span>{lang.level}</span>
-                    </li>
+              <Rise dir="left" delayMs={40}>
+                <div className="cv-edu-col cv-glass-panel">
+                  <p className="cv-edu-col-label">Education</p>
+                  {EDUCATION.map((ed) => (
+                    <div key={ed.title} className="cv-edu-item">
+                      <h3>
+                        <GraduationCap className="cv-ico cv-ico-inline" aria-hidden />
+                        {ed.title}
+                      </h3>
+                      <p className="cv-edu-meta">
+                        {ed.place} · <span className="note">{ed.note}</span>
+                      </p>
+                      <p className="cv-edu-detail">{ed.detail}</p>
+                    </div>
                   ))}
-                </ul>
-                {INTERESTS.map((interest) => (
-                  <div key={interest.title} className="cv-interest">
-                    <h3>{interest.title}</h3>
-                    <p>{interest.text}</p>
-                  </div>
-                ))}
-              </div>
+                </div>
+              </Rise>
+              <Rise dir="right" delayMs={90}>
+                <div className="cv-edu-col cv-glass-panel">
+                  <p className="cv-edu-col-label">Languages</p>
+                  <ul className="cv-lang-list">
+                    {LANGUAGES.map((lang) => (
+                      <li key={lang.name}>
+                        <strong>{lang.name}</strong>
+                        <span>{lang.level}</span>
+                      </li>
+                    ))}
+                  </ul>
+                  {INTERESTS.map((interest) => (
+                    <div key={interest.title} className="cv-interest">
+                      <h3>{interest.title}</h3>
+                      <p>{interest.text}</p>
+                    </div>
+                  ))}
+                </div>
+              </Rise>
             </div>
           </section>
         </Rise>
 
-        <Rise className="cv-section">
+        <Rise className="cv-section" dir="down">
           <section aria-labelledby="faq-heading">
             <div className="cv-section-head">
               <h2 id="faq-heading">FAQ</h2>
               <p>Short answers for recruiters and collaborators.</p>
             </div>
             <div className="cv-faq">
-              {FAQ.map((item) => (
-                <FaqItem key={item.q} q={item.q} a={item.a} />
+              {FAQ.map((item, i) => (
+                <Rise key={item.q} dir="up" delayMs={35 * i}>
+                  <FaqItem q={item.q} a={item.a} />
+                </Rise>
               ))}
             </div>
           </section>
         </Rise>
 
-        <Rise id="contact" className="cv-section">
+        <Rise id="contact" className="cv-section" dir="up">
           <section aria-labelledby="contact-heading" className="cv-contact">
-            <div>
-              <p className="cv-kicker">Contact</p>
-              <h3 id="contact-heading">
-                Let’s talk compliance, systems, or sales.
-              </h3>
-              <p className="lead">
-                Prefer email or phone? Use the details below. For applications, download the
-                resume — a separate A4 PDF, not a screenshot of this page.
-              </p>
-              <div className="cv-meta">
-                <a href={PROFILE.emailHref} className="cv-meta-row">
-                  <Mail className="cv-ico" aria-hidden />
-                  {PROFILE.email}
-                </a>
-                <a href={PROFILE.phoneHref} className="cv-meta-row">
-                  <Phone className="cv-ico" aria-hidden />
-                  {PROFILE.phone}
-                </a>
+            <Rise dir="left">
+              <div>
+                <p className="cv-kicker">Contact</p>
+                <h3 id="contact-heading">
+                  Let’s talk compliance, systems, or sales.
+                </h3>
+                <p className="lead">
+                  Prefer email or phone? Use the details below. For applications, download the
+                  resume — a separate A4 PDF, not a screenshot of this page.
+                </p>
+                <div className="cv-meta">
+                  <a href={PROFILE.emailHref} className="cv-meta-row cv-glass-chip">
+                    <Mail className="cv-ico" aria-hidden />
+                    {PROFILE.email}
+                  </a>
+                  <a href={PROFILE.phoneHref} className="cv-meta-row cv-glass-chip">
+                    <Phone className="cv-ico" aria-hidden />
+                    {PROFILE.phone}
+                  </a>
+                </div>
+                <div className="cv-contact-dl cv-no-print">
+                  <CvA4Resume label="Download Resume" />
+                </div>
               </div>
-              <div className="cv-contact-dl cv-no-print">
-                <CvA4Resume label="Download Resume" />
-              </div>
-            </div>
-            <form className="cv-form" onSubmit={onContactSubmit}>
-              <label>
-                Name
-                <input name="name" type="text" autoComplete="name" required />
-              </label>
-              <label>
-                Email
-                <input name="email" type="email" autoComplete="email" required />
-              </label>
-              <label>
-                Message
-                <textarea name="message" required />
-              </label>
-              <button type="submit" className="cv-btn cv-btn-primary w-fit">
-                Send message
-              </button>
-              <p className="cv-form-note">
-                {formSent
-                  ? "Mail client opened — if nothing appeared, email me directly."
-                  : "Opens mailto: — no server storage."}
-              </p>
-            </form>
+            </Rise>
+            <Rise dir="right" delayMs={80}>
+              <form className="cv-form cv-glass-panel" onSubmit={onContactSubmit}>
+                <label>
+                  Name
+                  <input name="name" type="text" autoComplete="name" required />
+                </label>
+                <label>
+                  Email
+                  <input name="email" type="email" autoComplete="email" required />
+                </label>
+                <label>
+                  Message
+                  <textarea name="message" required />
+                </label>
+                <button type="submit" className="cv-btn cv-btn-primary w-fit">
+                  Send message
+                </button>
+                <p className="cv-form-note">
+                  {formSent
+                    ? "Mail client opened — if nothing appeared, email me directly."
+                    : "Opens mailto: — no server storage."}
+                </p>
+              </form>
+            </Rise>
           </section>
         </Rise>
 
