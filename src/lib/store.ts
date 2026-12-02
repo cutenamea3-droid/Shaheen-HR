@@ -17,6 +17,7 @@ import {
   type SectionData,
 } from "./sections";
 import { applyDriverClass, applyRosterKind } from "./driver-meta";
+import { syncOwnerOperatorRecords } from "./owner-operator-records";
 import { applyDateOfHire } from "./driver-hr/hire-date";
 import {
   applyDmvEnrollment,
@@ -217,6 +218,19 @@ function ensureRecordSections(data: AppData): AppData {
   return ensureFollowUpSection(withRecords);
 }
 
+/**
+ * After migrate: keep Records → Owner Operators membership aligned with compliance
+ * Owner Op class. Safe add-only (no file move/delete). Marks rec_owners dirty when healed.
+ */
+function migrateAndAlignOwnerRecords(data: AppData): { data: AppData; changed: string[] } {
+  const m = migrateData(ensureRecordSections(data));
+  const oo = syncOwnerOperatorRecords(m.data);
+  return {
+    data: oo.data,
+    changed: [...new Set([...m.changed, ...oo.changed])],
+  };
+}
+
 function markAllSectionsDirty() {
   const sections =
     state.sections && typeof state.sections === "object" && !Array.isArray(state.sections)
@@ -403,7 +417,7 @@ async function pullCloud(force = false) {
     }
     if (!cloudReady && !pendingLocal.size) dirty.clear();
     persistDirty();
-    const m = migrateData(ensureRecordSections({ ...state, sections }));
+    const m = migrateAndAlignOwnerRecords({ ...state, sections });
     state = m.data;
     m.changed.forEach((id) => markDirty(id));
     // Upload record shells / follow-ups (or other local-only sections) missing from remote.
@@ -464,7 +478,9 @@ export function loadFromStorage() {
         typeof (parsed as AppData).sections === "object" &&
         !Array.isArray((parsed as AppData).sections)
       ) {
-        state = migrateData(parsed as AppData).data;
+        const m = migrateAndAlignOwnerRecords(parsed as AppData);
+        state = m.data;
+        m.changed.forEach((id) => markDirty(id));
       }
     }
   } catch {
@@ -475,6 +491,14 @@ export function loadFromStorage() {
     state = withRecords;
     markAllSectionsDirty();
     persist();
+  } else {
+    // Heal OO Records membership even when record shells already exist.
+    const oo = syncOwnerOperatorRecords(state);
+    if (oo.changed.length) {
+      state = oo.data;
+      oo.changed.forEach((id) => markDirty(id));
+      persist();
+    }
   }
   emit();
   // Pull/push to Supabase — localStorage remains a cache only.
@@ -719,9 +743,17 @@ export function addDriver(
 /**
  * Set Company ↔ Owner Operator classification (mirrored by driverId).
  * Keeps all section rows and history — never delete/recreate. Confirm in UI before calling.
+ * Owner Operator also ensures a Records → Owner Operators membership card (safe add-only).
+ * Demoting to Company does not remove Records files.
  */
 export function setDriverClass(driverId: string, next: DriverClass) {
-  update((d) => applyDriverClass(d, driverId, next));
+  update((d) => {
+    let nextData = applyDriverClass(d, driverId, next);
+    if (next === "owner_operator") {
+      nextData = syncOwnerOperatorRecords(nextData).data;
+    }
+    return nextData;
+  });
 }
 
 /**
@@ -992,7 +1024,7 @@ export function importBackup(json: string) {
   if (!data) {
     throw new Error("Not a valid backup file");
   }
-  update(() => migrateData(data!).data);
+  update(() => migrateAndAlignOwnerRecords(data!).data);
   if (drugSlice !== undefined) restoreMockDrugEventsFromBackup(drugSlice);
 }
 
@@ -1129,7 +1161,8 @@ export function recordPersonIsActive(rows: { cells?: unknown }[]) {
 }
 
 // Pad record Active Status on boot so UI/tests see the column without waiting for loadFromStorage.
-state = ensureRecordSections(state);
+// Also align Owner Operator Records with any seed/local OO classifications (add-only).
+state = syncOwnerOperatorRecords(ensureRecordSections(state)).data;
 export function deleteRecord(sectionId: string, rowId: string) {
   update((d) => {
     const sec = d.sections[sectionId];

@@ -276,7 +276,8 @@ export interface Row {
   /**
    * Management class — Company Driver vs Owner Operator.
    * Orthogonal to employment Active/Leave/Inactive. Missing = company.
-   * Not a legal exemption; Records `rec_owners` remains a separate document store.
+   * Not a legal exemption. Scope "Owner Op" reads this field; Records `rec_owners`
+   * is the document-card home and is membership-synced (add-only) when class is set.
    */
   driverClass?: DriverClass;
   /** Onboarding category. "new" = exclusive New Drivers list. Missing = roster. */

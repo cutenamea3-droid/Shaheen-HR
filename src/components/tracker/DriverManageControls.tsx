@@ -41,11 +41,15 @@ export function DriverManageControls({ driverId, name }: { driverId: string; nam
     if (next === klass) return;
     const msg =
       next === "owner_operator"
-        ? `Mark ${label} as Owner Operator?\n\nThey leave company lists and reminders but keep all documents and history. This is a management class — not a legal exemption. Not the same as Inactive.`
-        : `Move ${label} back to Company Driver?\n\nThey return to company lists. Full history is kept — no duplicate or recreate.`;
+        ? `Mark ${label} as Owner Operator?\n\nThey leave company lists and reminders but keep all compliance documents and history. A card is added under Records → Owner Operators (existing Records files are never moved or deleted). This is a management class — not a legal exemption. Not the same as Inactive.`
+        : `Move ${label} back to Company Driver?\n\nThey return to company lists. Full history is kept — no duplicate or recreate. Records → Owner Operators documents stay (nothing is deleted).`;
     if (!confirm(msg)) return;
     setDriverClass(driverId, next);
-    toast.success(next === "owner_operator" ? "Marked Owner Operator" : "Restored as Company Driver");
+    toast.success(
+      next === "owner_operator"
+        ? "Marked Owner Operator — Records card ready"
+        : "Restored as Company Driver",
+    );
   }
 
   function moveToActive() {

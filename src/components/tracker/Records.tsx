@@ -147,7 +147,7 @@ export function Records() {
         })}
       </div>
       <p className="text-sm leading-snug text-muted-foreground">
-        Grouped by person — expand a card to edit documents. Use Move to shift someone between Driver Extra Docs, Owner Operator, and Mechanic without losing files.
+        Grouped by person — expand a card to edit documents. Owner Operators is the home for OO cards (new OOs added here, or auto-linked when someone is marked Owner Operator on Drivers). Use Move to shift between Driver Extra Docs, Owner Operator, and Mechanic without losing files.
       </p>
       <div className="tracker-toolbar gap-2">
         <div className="relative w-full max-w-xs min-w-48">
