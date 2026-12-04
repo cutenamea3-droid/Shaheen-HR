@@ -32,6 +32,12 @@ describe("My Compliance Today redesign (SHRP-150)", () => {
     expect(src).toMatch(/FuturePlanSuggest/);
   });
 
+  it("renders expiry/date red deterministically for expired items only", () => {
+    expect(src).toMatch(/const isExpired = item\.tone === "danger" \|\| \(item\.daysLeft != null && item\.daysLeft < 0\)/);
+    expect(src).toMatch(/const expiryToneClass = isExpired \? "text-danger" : "text-foreground"/);
+    expect(src).toMatch(/const daysToneClass = isExpired \? "text-danger\/90" : "text-muted-foreground"/);
+  });
+
   it("offers Compact / Detailed without changing filter logic", () => {
     expect(src).toMatch(/Compact/);
     expect(src).toMatch(/Detailed/);
