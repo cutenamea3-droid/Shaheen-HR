@@ -9,6 +9,10 @@ import { shiftVariance } from "@/admin/lib/shift-variance";
 import { isDateInClosedMonth, useMonthClosing } from "@/admin/lib/month-closing";
 import { emptyRec, type DayRec, type Dept, type Employee, type Status } from "@/admin/lib/types";
 import { useAdminNav, type AttFocus } from "@/admin/lib/admin-nav";
+import { shouldShowFinanceMockUi } from "@/admin/lib/employee-finance-mode";
+import { useEmployeeFinanceMock } from "@/admin/lib/employee-finance-mock";
+import { useEmployeeFinanceLive } from "@/admin/lib/employee-finance-live";
+import { buildBankToAccountingReminder, useHrReminders } from "@/admin/lib/hr-reminders";
 import { useDensity, setDensity } from "@/lib/density";
 import { loadAttendancePrefs, saveAttendancePrefs } from "@/lib/uiprefs";
 import { SectionTitle, TimeInput, Toggle, Tone } from "./common";
@@ -132,6 +136,13 @@ export function Attendance() {
   const density = useDensity();
   const attFocus = useAdminNav((s) => s.attFocus);
   const setAttFocus = useAdminNav((s) => s.setAttFocus);
+  const requestTab = useAdminNav((s) => s.requestTab);
+  const showMockUi = shouldShowFinanceMockUi();
+  useEmployeeFinanceMock((s) => s.banking);
+  useEmployeeFinanceLive((s) => s.banking);
+  const finance = showMockUi ? useEmployeeFinanceMock.getState() : useEmployeeFinanceLive.getState();
+  const currentBanking = finance.currentBanking;
+  const addSystemReminder = useHrReminders((s) => s.addSystem);
   const [expanded, setExpanded] = useState<Record<string, boolean>>(
     () => loadAttendancePrefs().expanded ?? {},
   );
@@ -336,6 +347,23 @@ export function Attendance() {
     return true;
   });
 
+  const bankMissingEmployees = useMemo(
+    () => employees.filter((e) => !currentBanking(e.id)),
+    [employees, currentBanking],
+  );
+
+  useEffect(() => {
+    for (const emp of bankMissingEmployees) {
+      addSystemReminder(
+        buildBankToAccountingReminder({
+          employeeId: emp.id,
+          employeeName: asText(emp.name),
+          due: date,
+        }),
+      );
+    }
+  }, [addSystemReminder, bankMissingEmployees, date]);
+
   return (
     <div className="space-y-4">
       <SectionTitle
@@ -421,6 +449,34 @@ export function Attendance() {
           status unchanged).
         </p>
       )}
+
+      <section className="admin-emp-card space-y-2" aria-label="Accounting mission reminders">
+        <h3 className="text-sm font-extrabold tracking-wide uppercase text-muted-foreground">
+          Mission · Bank details to accounting
+        </h3>
+        {bankMissingEmployees.length ? (
+          <>
+            <p className="text-sm text-muted-foreground">
+              {bankMissingEmployees.length} employee
+              {bankMissingEmployees.length === 1 ? "" : "s"} still missing bank profile. Send
+              details to accounting after updating Directory.
+            </p>
+            <p className="text-sm">
+              <button
+                type="button"
+                className="font-semibold text-primary underline"
+                onClick={() => requestTab("directory")}
+              >
+                Open Employee Directory
+              </button>
+            </p>
+          </>
+        ) : (
+          <p className="text-sm text-muted-foreground">
+            All active employees have bank details captured for accounting.
+          </p>
+        )}
+      </section>
 
       {tempEnabled && (
         <section

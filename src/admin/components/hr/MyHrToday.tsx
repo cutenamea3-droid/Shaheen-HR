@@ -6,7 +6,7 @@ import { useEmployeeFinanceMock } from "@/admin/lib/employee-finance-mock";
 import { useEmployeeFinanceLive } from "@/admin/lib/employee-finance-live";
 import { shouldShowFinanceMockUi } from "@/admin/lib/employee-finance-mode";
 import { useAdminNav, type AttFocus } from "@/admin/lib/admin-nav";
-import { useHrReminders } from "@/admin/lib/hr-reminders";
+import { buildDailyAttendanceReminder, useHrReminders } from "@/admin/lib/hr-reminders";
 import { useHrAuditHistory } from "@/admin/lib/hr-audit-history";
 import { usePerfFollowUps } from "@/admin/lib/perf-followups";
 import { SectionTitle, todayStr } from "./common";
@@ -74,6 +74,7 @@ export function MyHrToday(_props: { localOnly?: boolean } = {}) {
   const remindersRaw = useHrReminders((s) => s.reminders);
   const reminders = Array.isArray(remindersRaw) ? remindersRaw : [];
   const addReminder = useHrReminders((s) => s.add);
+  const addSystemReminder = useHrReminders((s) => s.addSystem);
   const completeReminder = useHrReminders((s) => s.complete);
   const recordAudit = useHrAuditHistory((s) => s.record);
   const followUpsRaw = usePerfFollowUps((s) => s.followUps);
@@ -91,6 +92,12 @@ export function MyHrToday(_props: { localOnly?: boolean } = {}) {
     () => followUps.filter((f) => f.status === "open" && f.due <= date),
     [followUps, date],
   );
+
+  useEffect(() => {
+    const mission = buildDailyAttendanceReminder(date);
+    if (!mission.due) return;
+    addSystemReminder(mission);
+  }, [date, addSystemReminder]);
 
   const bankMissingIds = useMemo(() => {
     const ids: string[] = [];

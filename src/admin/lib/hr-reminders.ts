@@ -17,6 +17,10 @@ export type HrReminder = {
   note: string;
   createdAt: number;
   completedAt: number | null;
+  /** Optional system-owned reminder key (dedupe across reloads). */
+  systemKey?: string;
+  /** Optional mission category for UI/audit filtering. */
+  systemKind?: "attendance_prev_day" | "bank_to_accounting";
 };
 
 export const HR_REMINDERS_STORAGE_KEY = "hr-reminders-v1";
@@ -56,6 +60,10 @@ export function normalizeHrReminder(raw: unknown): HrReminder | null {
     note: asText(r.note),
     createdAt,
     completedAt: status === "done" ? completedAt : null,
+    ...(asText(r.systemKey).trim() ? { systemKey: asText(r.systemKey).trim() } : {}),
+    ...(r.systemKind === "attendance_prev_day" || r.systemKind === "bank_to_accounting"
+      ? { systemKind: r.systemKind }
+      : {}),
   };
 }
 
@@ -64,6 +72,15 @@ type State = {
   add: (input: {
     title: string;
     due: string;
+    employeeId?: string;
+    employeeName?: string;
+    note?: string;
+  }) => HrReminder | { error: string };
+  addSystem: (input: {
+    title: string;
+    due: string;
+    systemKey: string;
+    systemKind: NonNullable<HrReminder["systemKind"]>;
     employeeId?: string;
     employeeName?: string;
     note?: string;
@@ -98,6 +115,26 @@ export const useHrReminders = create<State>()(
         const prev = Array.isArray(get().reminders) ? get().reminders : [];
         set({ reminders: [r, ...prev] });
         return r;
+      },
+      addSystem: (input) => {
+        const systemKey = asText(input.systemKey).trim();
+        if (!systemKey) return { error: "System key required" };
+        const prev = Array.isArray(get().reminders) ? get().reminders : [];
+        const existing = prev.find((r) => asText(r.systemKey) === systemKey);
+        if (existing) return existing;
+        const base = get().add({
+          title: input.title,
+          due: input.due,
+          ...(input.employeeId ? { employeeId: input.employeeId } : {}),
+          ...(input.employeeName ? { employeeName: input.employeeName } : {}),
+          ...(input.note ? { note: input.note } : {}),
+        });
+        if ("error" in base) return base;
+        const next = { ...base, systemKey, systemKind: input.systemKind };
+        set({
+          reminders: [next, ...prev.filter((r) => r.id !== base.id)],
+        });
+        return next;
       },
       complete: (id) =>
         set((s) => {
@@ -148,3 +185,50 @@ export const useHrReminders = create<State>()(
     },
   ),
 );
+
+function toDateOnly(value: string): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(asText(value).trim());
+  if (!m) return "";
+  return `${m[1]}-${m[2]}-${m[3]}`;
+}
+
+function previousDate(date: string): string {
+  const safe = toDateOnly(date);
+  if (!safe) return "";
+  const dt = new Date(`${safe}T12:00:00`);
+  if (!Number.isFinite(dt.getTime())) return "";
+  dt.setDate(dt.getDate() - 1);
+  return dt.toISOString().slice(0, 10);
+}
+
+export function buildDailyAttendanceReminder(date: string) {
+  const day = toDateOnly(date);
+  const prev = previousDate(day);
+  return {
+    title: `Mission: Enter attendance for ${prev || "previous day"}`,
+    due: day,
+    systemKey: `attendance-prev-day:${day}`,
+    systemKind: "attendance_prev_day" as const,
+    note: prev
+      ? `Daily mission for ${day}: complete attendance entry for ${prev}.`
+      : "Daily mission: complete yesterday attendance.",
+  };
+}
+
+export function buildBankToAccountingReminder(input: {
+  employeeId: string;
+  employeeName: string;
+  due: string;
+}) {
+  const employeeId = asText(input.employeeId).trim();
+  const employeeName = asText(input.employeeName).trim() || "Employee";
+  return {
+    title: `Mission: Send ${employeeName} bank details to accounting`,
+    due: toDateOnly(input.due),
+    employeeId,
+    employeeName,
+    systemKey: `bank-to-accounting:${employeeId}`,
+    systemKind: "bank_to_accounting" as const,
+    note: `${employeeName} was added / still missing bank details. Complete bank profile and send details to accounting.`,
+  };
+}
