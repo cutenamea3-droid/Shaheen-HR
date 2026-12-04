@@ -11,6 +11,7 @@ import {
   ArrowRight,
   ClipboardCopy,
   Radar,
+  X,
 } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
@@ -96,6 +97,7 @@ export function Dashboard() {
     setFocusCat("applied");
     saveDashboardPrefs({ cat: "applied" });
   };
+  const hasActiveToolbarFilters = asText(q).trim() || exp !== "all" || focusCat !== "all" || af !== "active";
 
   const stats = useMemo(() => {
     // Missing/corrupt sections after a skipped cloud parse must not crash the home stats.
@@ -185,6 +187,17 @@ export function Dashboard() {
             className={cn("tracker-search", !work && "h-12")}
             aria-label="Search alerts by driver"
           />
+          {asText(q).trim() && (
+            <button
+              type="button"
+              onClick={() => setQ("")}
+              className="absolute top-1/2 right-2 inline-flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground hover:bg-muted"
+              aria-label="Clear driver search"
+              title="Clear search"
+            >
+              <X className="size-4" />
+            </button>
+          )}
         </div>
         <FilterRack compact={work}>
           <FilterGroup label="Employment" hideLabel={work}>
@@ -211,6 +224,24 @@ export function Dashboard() {
             </FilterGroup>
           )}
         </FilterRack>
+        <button
+          type="button"
+          onClick={() => {
+            setQ("");
+            setAf("active");
+            setExp("all");
+            setFocusCat("all");
+            saveDashboardPrefs({ cat: "all", exp: "all" });
+          }}
+          className={cn(
+            "ui-press inline-flex h-12 items-center rounded-xl border-2 bg-card px-4 text-sm font-bold",
+            !hasActiveToolbarFilters && "opacity-60",
+          )}
+          disabled={!hasActiveToolbarFilters}
+          title="Reset search and filters to daily defaults"
+        >
+          Reset filters
+        </button>
         <button
           type="button"
           onClick={async () => {

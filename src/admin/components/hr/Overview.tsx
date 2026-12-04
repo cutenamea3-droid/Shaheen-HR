@@ -9,6 +9,12 @@ import { SectionTitle, todayStr } from "./common";
 import { missedDaily } from "./Tasks";
 
 const asText = (v: unknown) => (v == null ? "" : typeof v === "string" ? v : String(v));
+const shiftIsoDay = (iso: string, days: number) => {
+  const d = new Date(`${iso}T00:00:00`);
+  if (Number.isNaN(d.getTime())) return iso;
+  d.setDate(d.getDate() + days);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+};
 
 /** Day rollup from existing attendance records only — no new persistence. */
 function dayRollup(
@@ -112,6 +118,12 @@ export function Overview() {
               onClick={() => setDensity(density === "compact" ? "comfortable" : "compact")}
             >
               {density === "compact" ? "Compact" : "Comfortable"}
+            </button>
+            <button type="button" className="btn-ghost" onClick={() => setDate(shiftIsoDay(date, -1))}>
+              Yesterday
+            </button>
+            <button type="button" className="btn-ghost" onClick={() => setDate(todayStr())}>
+              Today
             </button>
             <input type="date" className="field w-auto" value={asText(date)} onChange={(e) => e.target.value && setDate(e.target.value)} />
           </div>
