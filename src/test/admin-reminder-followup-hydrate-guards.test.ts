@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { normalizeHrReminder, useHrReminders } from "@/admin/lib/hr-reminders";
+import {
+  buildBankToAccountingReminder,
+  buildDailyAttendanceReminder,
+  normalizeHrReminder,
+  useHrReminders,
+} from "@/admin/lib/hr-reminders";
 import {
   normalizeHrStatement,
   normalizePerfFollowUp,
@@ -59,5 +64,27 @@ describe("Admin reminder / perf-followup hydrate guards", () => {
     });
     expect("error" in fu).toBe(false);
     if (!("error" in fu)) expect(typeof fu.due).toBe("string");
+  });
+
+  it("builds daily mission for previous-day attendance", () => {
+    const mission = buildDailyAttendanceReminder("2026-11-03");
+    expect(mission.title).toContain("2026-11-02");
+    expect(mission.due).toBe("2026-11-03");
+    expect(mission.systemKey).toBe("attendance-prev-day:2026-11-03");
+  });
+
+  it("dedupes system reminder keys in persisted reminders", () => {
+    const bankMission = buildBankToAccountingReminder({
+      employeeId: "emp-22",
+      employeeName: "Hamza",
+      due: "2026-11-03",
+    });
+    const first = useHrReminders.getState().addSystem(bankMission);
+    const second = useHrReminders.getState().addSystem(bankMission);
+    expect("error" in first).toBe(false);
+    expect("error" in second).toBe(false);
+    if ("error" in first || "error" in second) return;
+    expect(first.id).toBe(second.id);
+    expect(first.systemKey).toBe("bank-to-accounting:emp-22");
   });
 });
