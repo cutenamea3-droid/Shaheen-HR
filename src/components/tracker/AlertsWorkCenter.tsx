@@ -297,6 +297,10 @@ function DocIssueRow({ item, detailed }: { item: WorkCenterItem; detailed: boole
 
   const toneLabel = TONE_LABEL[item.tone];
   const savedPlan = asText(item.existingPlan).trim();
+  // Expiry/date line must color strictly from current item state, not from list ordering or badges.
+  const isExpired = item.tone === "danger" || (item.daysLeft != null && item.daysLeft < 0);
+  const expiryToneClass = isExpired ? "text-danger" : "text-foreground";
+  const daysToneClass = isExpired ? "text-danger/90" : "text-muted-foreground";
 
   return (
     <li className="compliance-today-doc py-3" data-tone={item.tone}>
@@ -329,9 +333,9 @@ function DocIssueRow({ item, detailed }: { item: WorkCenterItem; detailed: boole
               <dt className="inline text-[11px] font-semibold tracking-wide text-muted-foreground uppercase">
                 Expiry / due{" "}
               </dt>
-              <dd className="inline font-medium text-foreground">
+              <dd className={cn("inline font-medium", expiryToneClass)}>
                 {item.expiryDisplay}
-                <span className="text-muted-foreground"> · {item.daysLabel}</span>
+                <span className={cn(daysToneClass)}> · {item.daysLabel}</span>
               </dd>
             </div>
             <div className="min-w-0 sm:col-span-2">
