@@ -4,14 +4,17 @@ import { resolve } from "node:path";
 import { leaveRoster } from "@/admin/lib/leave-management";
 
 describe("drug records / history / inspection search coerce", () => {
-  it("DrugTestRecordsPage filters use asDrugText before trim/join", () => {
+  it("DrugTestRecordsPage filters via filterDrugPairs + asDrugText coerce", () => {
     const src = readFileSync(
       resolve(process.cwd(), "src/components/tracker/driver-hr/DrugTestRecordsPage.tsx"),
       "utf8",
     );
-    expect(src).toMatch(/asDrugText\(q\)\.trim\(\)\.toLowerCase\(\)/);
+    expect(src).toMatch(/filterDrugPairs\(/);
+    expect(src).toMatch(/asDrugText\(q\)\.trim\(\)/);
     expect(src).toMatch(/asDrugText\(draft\.testingEventId\)\.trim\(\)/);
-    expect(src).toMatch(/\.map\(asDrugText\)/);
+    expect(src).toMatch(/extraHaystack:\s*\(r\)\s*=>/);
+    const lib = readFileSync(resolve(process.cwd(), "src/lib/driver-hr/drug-tests.ts"), "utf8");
+    expect(lib).toMatch(/asDrugText\(opts\.q\)\.trim\(\)\.toLowerCase\(\)/);
   });
 
   it("DrugTestRecordsPage Group by driver defaults ON (no cross-session persist)", () => {

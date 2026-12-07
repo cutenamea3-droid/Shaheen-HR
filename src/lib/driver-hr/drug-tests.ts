@@ -69,6 +69,60 @@ export const DRUG_PAIR_STATUS_PRIMARY: DrugPairStatus[] = [
   "duplicate_review",
 ];
 
+/**
+ * Paperwork issue statuses for "Only Issues".
+ * Matched is excluded — Matched ≠ Negative / clearance / approval.
+ * Do not invent issues from unverified medical results.
+ */
+export const DRUG_PAIR_ISSUE_STATUSES: readonly DrugPairStatus[] = [
+  "missing_fd",
+  "missing_mr",
+  "review_needed",
+  "duplicate_review",
+  "specimen_mismatch",
+  "reason_mismatch",
+  "incomplete",
+] as const;
+
+const DRUG_PAIR_ISSUE_SET = new Set<DrugPairStatus>(DRUG_PAIR_ISSUE_STATUSES);
+
+/** True for issue pair statuses; false for Matched. */
+export function isDrugPairIssue(status: DrugPairStatus): boolean {
+  return DRUG_PAIR_ISSUE_SET.has(status);
+}
+
+/** Count issue rows (excludes Matched). Dedupes by row id when present. */
+export function countDrugPairIssues(rows: DrugPairRow[]): number {
+  const seen = new Set<string>();
+  let n = 0;
+  for (const r of Array.isArray(rows) ? rows : []) {
+    if (!isDrugPairIssue(r.status)) continue;
+    const key = asDrugText(r.id).trim() || `${r.status}\t${r.testingEventId}\t${r.specimenId}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    n += 1;
+  }
+  return n;
+}
+
+/**
+ * Status match for filters — Review Needed includes specimen/reason mismatch aliases.
+ */
+export function drugPairStatusMatchesFilter(
+  rowStatus: DrugPairStatus,
+  filter: DrugPairStatus | "all",
+): boolean {
+  if (filter === "all") return true;
+  if (filter === "review_needed") {
+    return (
+      rowStatus === "review_needed" ||
+      rowStatus === "specimen_mismatch" ||
+      rowStatus === "reason_mismatch"
+    );
+  }
+  return rowStatus === filter;
+}
+
 export interface DrugTestEvent {
   id: string;
   driverId: string;
@@ -494,23 +548,29 @@ export function pairDrugTestEvents(events: DrugTestEvent[]): DrugPairRow[] {
   return all;
 }
 
-export function filterDrugPairs(
-  rows: DrugPairRow[],
-  opts: { status?: DrugPairStatus | "all"; q?: string } = {},
-): DrugPairRow[] {
+export function filterDrugPairs<T extends DrugPairRow>(
+  rows: T[],
+  opts: {
+    status?: DrugPairStatus | "all";
+    q?: string;
+    /** When true, keep only issue statuses (excludes Matched). */
+    onlyIssues?: boolean;
+    /** Exact reason match (case-insensitive). "all" / blank = no reason filter. */
+    reason?: string;
+    /** Extra searchable text per row (e.g. driver name / id on multi-driver pages). */
+    extraHaystack?: (row: T) => string;
+  } = {},
+): T[] {
   const status = opts.status ?? "all";
+  const onlyIssues = Boolean(opts.onlyIssues);
   const q = asDrugText(opts.q).trim().toLowerCase();
+  const reasonWant = asDrugText(opts.reason).trim().toLowerCase();
+  const reasonFilter = reasonWant && reasonWant !== "all" ? reasonWant : "";
+
   return (Array.isArray(rows) ? rows : []).filter((r) => {
-    if (status !== "all") {
-      // Filter aliases: specimen/reason mismatch count as review_needed
-      if (status === "review_needed") {
-        if (r.status !== "review_needed" && r.status !== "specimen_mismatch" && r.status !== "reason_mismatch") {
-          return false;
-        }
-      } else if (r.status !== status) {
-        return false;
-      }
-    }
+    if (onlyIssues && !isDrugPairIssue(r.status)) return false;
+    if (!drugPairStatusMatchesFilter(r.status, status)) return false;
+    if (reasonFilter && asDrugText(r.reason).trim().toLowerCase() !== reasonFilter) return false;
     if (!q) return true;
     const hay = [
       r.specimenId,
@@ -525,6 +585,7 @@ export function filterDrugPairs(
       r.federal ? DRUG_DOC_KIND_LABEL.federal_drug : "",
       r.medical ? DRUG_DOC_KIND_LABEL.medical_review : "",
       r.warning,
+      opts.extraHaystack?.(r) ?? "",
     ]
       .map((x) => asDrugText(x))
       .join(" ")

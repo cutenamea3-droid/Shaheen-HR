@@ -3,7 +3,7 @@
  * Same secure RPCs as the in-card Drug panel. Matched ≠ clearance.
  */
 import { useEffect, useMemo, useState } from "react";
-import { ChevronDown, Eye, Lock, Pencil, Plus, RotateCcw, Search, Trash2, X } from "lucide-react";
+import { Bell, ChevronDown, Eye, Lock, Pencil, Plus, RotateCcw, Search, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { useOptionalPortalAccount } from "@/components/tracker/LockGate";
@@ -35,6 +35,8 @@ import {
   DRUG_PAIR_STATUS_LABEL,
   DRUG_PAIR_STATUS_PRIMARY,
   asDrugText,
+  countDrugPairIssues,
+  filterDrugPairs,
   formatDrugDocKind,
   listLinkableOpposites,
   newTestingEventId,
@@ -74,6 +76,8 @@ export function DrugTestRecordsPage() {
   const [q, setQ] = useState("");
   const [statusFilter, setStatusFilter] = useState<DrugPairStatus | "all">("all");
   const [reasonFilter, setReasonFilter] = useState("all");
+  /** Default OFF — paperwork issues only when enabled (excludes Matched). */
+  const [onlyIssues, setOnlyIssues] = useState(false);
   /** Always default ON; visit-only toggle — remount/refresh resets to grouped. */
   const [groupByDriver, setGroupByDriver] = useState(true);
   /** Add panel collapsed by default. */
@@ -171,34 +175,19 @@ export function DrugTestRecordsPage() {
     return [...s].sort((a, b) => a.localeCompare(b));
   }, [pairsByDriver]);
 
-  const filtered = useMemo(() => {
-    const needle = asDrugText(q).trim().toLowerCase();
-    let rows = pairsByDriver.filter((r) => {
-      if (statusFilter !== "all" && r.status !== statusFilter) return false;
-      if (!needle) return true;
-      const hay = [
-        r.driverName,
-        r.driverId,
-        r.specimenId,
-        r.reason,
-        r.collectionContext,
-        r.eventDate,
-        r.testingEventId,
-        DRUG_PAIR_STATUS_LABEL[r.status],
-        r.federal ? DRUG_DOC_KIND_LABEL.federal_drug : "",
-        r.medical ? DRUG_DOC_KIND_LABEL.medical_review : "",
-      ]
-        .map(asDrugText)
-        .join(" ")
-        .toLowerCase();
-      return hay.includes(needle);
-    });
-    if (reasonFilter !== "all") {
-      const want = asDrugText(reasonFilter).trim().toLowerCase();
-      rows = rows.filter((r) => asDrugText(r.reason).trim().toLowerCase() === want);
-    }
-    return rows;
-  }, [pairsByDriver, statusFilter, q, reasonFilter]);
+  const issueCount = useMemo(() => countDrugPairIssues(pairsByDriver), [pairsByDriver]);
+
+  const filtered = useMemo(
+    () =>
+      filterDrugPairs(pairsByDriver, {
+        status: statusFilter,
+        q,
+        onlyIssues,
+        reason: reasonFilter,
+        extraHaystack: (r) => `${asDrugText(r.driverName)} ${asDrugText(r.driverId)}`,
+      }),
+    [pairsByDriver, statusFilter, q, onlyIssues, reasonFilter],
+  );
 
   /** Real totals from loaded events (not filter-scoped). */
   const totalEvents = pairsByDriver.length;
@@ -206,7 +195,10 @@ export function DrugTestRecordsPage() {
   const showingEvents = filtered.length;
   const showingDrivers = useMemo(() => new Set(filtered.map((r) => r.driverId)).size, [filtered]);
   const isFiltered =
-    asDrugText(q).trim() !== "" || statusFilter !== "all" || reasonFilter !== "all";
+    asDrugText(q).trim() !== "" ||
+    statusFilter !== "all" ||
+    reasonFilter !== "all" ||
+    onlyIssues;
 
   const grouped = useMemo(() => {
     if (!groupByDriver) return null;
@@ -529,21 +521,21 @@ export function DrugTestRecordsPage() {
         </div>
       )}
 
-      <div className="flex flex-wrap items-center gap-2">
-        <div className="relative min-w-[10rem] flex-1 basis-[14rem]">
+      <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+        <div className="relative min-w-[10rem] flex-1 basis-[12rem]">
           <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
           <input
             value={q}
             onChange={(e) => setQ(e.target.value)}
             placeholder="Search driver, specimen, reason, status…"
-            className="w-full rounded-lg border bg-card py-2 pr-3 pl-9 text-[14px]"
+            className="w-full rounded-lg border bg-card py-1.5 pr-3 pl-9 text-[14px]"
             aria-label="Search drug test records"
           />
         </div>
         <select
           value={statusFilter}
           onChange={(e) => setStatusFilter(e.target.value as DrugPairStatus | "all")}
-          className="rounded-lg border bg-card px-2.5 py-2 text-[14px] font-semibold"
+          className="rounded-lg border bg-card px-2 py-1.5 text-[13px] font-semibold sm:text-[14px]"
           aria-label="Pair status filter"
         >
           <option value="all">All pair statuses</option>
@@ -556,7 +548,7 @@ export function DrugTestRecordsPage() {
         <select
           value={reasonFilter}
           onChange={(e) => setReasonFilter(e.target.value)}
-          className="rounded-lg border bg-card px-2.5 py-2 text-[14px] font-semibold"
+          className="rounded-lg border bg-card px-2 py-1.5 text-[13px] font-semibold sm:text-[14px]"
           aria-label="Reason filter"
         >
           <option value="all">All reasons</option>
@@ -566,7 +558,29 @@ export function DrugTestRecordsPage() {
             </option>
           ))}
         </select>
-        <label className="inline-flex items-center gap-2 rounded-lg border bg-card px-3 py-2 text-[14px] font-semibold">
+        <button
+          type="button"
+          aria-pressed={onlyIssues}
+          title="Show only paperwork issues (excludes Matched). Matched ≠ clearance."
+          onClick={() => {
+            setOnlyIssues((on) => {
+              const next = !on;
+              // Enabling Only Issues resets restrictive pair-status so all issue categories show.
+              if (next && statusFilter !== "all") setStatusFilter("all");
+              return next;
+            });
+          }}
+          className={cn(
+            "inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-[13px] font-bold sm:text-[14px]",
+            onlyIssues
+              ? "border-danger bg-danger text-primary-foreground"
+              : "border-danger/40 bg-card text-danger hover:bg-danger-soft",
+          )}
+        >
+          <Bell className="size-3.5 shrink-0" aria-hidden />
+          Only Issues ({issueCount})
+        </button>
+        <label className="inline-flex items-center gap-1.5 rounded-lg border bg-card px-2.5 py-1.5 text-[13px] font-semibold sm:text-[14px]">
           <input
             type="checkbox"
             checked={groupByDriver}
@@ -587,7 +601,7 @@ export function DrugTestRecordsPage() {
                 setAddFormKey((k) => k + 1);
               }
             }}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--brand-orange)] px-3 py-2 text-[14px] font-bold text-primary-foreground disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--brand-orange)] px-3 py-1.5 text-[13px] font-bold text-primary-foreground disabled:opacity-50 sm:text-[14px]"
           >
             {adding ? <X className="size-4" /> : <Plus className="size-4" />}
             {adding ? "Close" : "Add"}
@@ -604,7 +618,7 @@ export function DrugTestRecordsPage() {
                 })
                 .catch((e) => toast.error(e instanceof Error ? e.message : "Restore failed"));
             }}
-            className="inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-[14px] font-bold"
+            className="inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[13px] font-bold sm:text-[14px]"
           >
             <RotateCcw className="size-4" /> Restore last
           </button>
@@ -899,11 +913,15 @@ export function DrugTestRecordsPage() {
         </table>
         {!loading && !filtered.length && (
           <p className="px-3 py-6 text-[15px] text-muted-foreground">
-            {safeEvents.length
-              ? "No rows match this filter."
-              : persistOk
-                ? "No drug test events yet — use + Add with a searchable driver."
-                : "Saving disabled until secure backend is enabled."}
+            {loadError || blocked
+              ? "Could not load drug test records — see the alert above."
+              : safeEvents.length
+                ? onlyIssues
+                  ? "No paperwork issues match this filter."
+                  : "No rows match this filter."
+                : persistOk
+                  ? "No drug test events yet — use + Add with a searchable driver."
+                  : "Saving disabled until secure backend is enabled."}
           </p>
         )}
       </div>
