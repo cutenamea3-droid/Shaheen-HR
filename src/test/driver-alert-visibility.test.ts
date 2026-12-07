@@ -177,6 +177,9 @@ test("styles lock stronger alert reds and amber note tokens", () => {
   expect(css).toMatch(/--warn-soft:\s*#FFF1D6/i);
   expect(css).toMatch(/--note:\s*#B45309/i);
   expect(css).toMatch(/--note-soft:\s*#FFF1D6/i);
+  // Never self-reference --danger (empties solid bg-danger in browsers)
+  expect(css).not.toMatch(/--danger:\s*var\(--danger/);
+  expect(css).toMatch(/html:not\(\.dark\)\s+\.bg-danger\s*\{[\s\S]*?background-color:\s*#C62828/i);
   // Dark mode must not strip danger chip borders to transparent
   expect(css).not.toMatch(/\.dark td \.border-danger \{ border-color: transparent; \}/);
   expect(css).toMatch(/tracker-tempnote-badge/);
