@@ -51,6 +51,8 @@ test("isExpiredIssue vs isMissingIssue and worst-first sort", () => {
   expect(sorted[1]).toMatch(/missing/i);
   expect(rowIssueBorderKind(issues)).toBe("expired");
   expect(rowIssueBorderKind([{ tone: "danger", label: "SSN missing", col: 5 }])).toBe("missing");
+  expect(rowIssueBorderKind([{ tone: "note", label: "Notes: note", col: 5 }])).toBe("note");
+  expect(rowIssueBorderKind([{ tone: "warn", label: "expires in 2d", col: 2 }])).toBe("warn");
 });
 
 test("healWorkCenterFilter accepts expired deep-link", () => {

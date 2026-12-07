@@ -59,16 +59,56 @@ export function sortIssuesWorstFirst(issues: Issue[]): Issue[] {
   });
 }
 
+export type RowIssueBorderKind = "expired" | "missing" | "warn" | "applied" | "note" | "none";
+
 /**
- * Left-border cue for issue rows: expired stays solid urgent red;
- * missing uses a thinner danger bar so the two are distinguishable.
+ * Left-border cue for issue rows — worst-first:
+ * expired (thick danger) → missing (danger) → expiring soon (amber) →
+ * Applied (info) → notes (gold). Notes never surface as critical red.
  */
-export function rowIssueBorderKind(issues: Issue[]): "expired" | "missing" | "other" | "none" {
+export function rowIssueBorderKind(issues: Issue[]): RowIssueBorderKind {
   const list = Array.isArray(issues) ? issues : [];
   if (!list.length) return "none";
   if (list.some(isExpiredIssue)) return "expired";
   if (list.some(isMissingIssue)) return "missing";
-  return "other";
+  if (list.some((i) => i.tone === "warn")) return "warn";
+  if (list.some((i) => /applied/i.test(i.label))) return "applied";
+  if (list.some((i) => i.tone === "note")) return "note";
+  return "none";
+}
+
+/** Soft row wash class — never paints notes/applied as full danger red. */
+export function rowIssueSurfaceClass(kind: RowIssueBorderKind): string {
+  switch (kind) {
+    case "expired":
+    case "missing":
+      return "bg-danger-row";
+    case "warn":
+      return "bg-warn-soft";
+    case "applied":
+      return "bg-info-soft";
+    case "note":
+      return "bg-note-soft";
+    default:
+      return "bg-card";
+  }
+}
+
+/** Status-dot class matching the row’s worst border kind. */
+export function rowIssueDotClass(kind: RowIssueBorderKind): string {
+  switch (kind) {
+    case "expired":
+    case "missing":
+      return "bg-danger";
+    case "warn":
+      return "bg-warn";
+    case "applied":
+      return "bg-info";
+    case "note":
+      return "bg-gold";
+    default:
+      return "bg-muted-foreground";
+  }
 }
 
 /** Fleet overdue = expired-date issue count (same matcher as Daily Summary Expired). */

@@ -74,7 +74,8 @@
   --brand-soft-white: #F7F8FA;
   --brand-green: #16845B;
   --brand-blue: #2563EB;
-  --brand-red: #CF3540;
+  /* Urgent red for expired/missing — stronger than prior pale #CF3540 wash */
+  --brand-red: #C62828;
 
   --radius: 0.85rem;
   --background: var(--brand-soft-white);
@@ -99,20 +100,23 @@
 
   --ok: var(--brand-green);
   --ok-soft: color-mix(in srgb, var(--brand-green) 12%, white);
-  /* Warn stays amber for expiry windows — not brand red */
+  /* Warn / expiring soon — amber (not muddy cream) */
   --warn: #B45309;
-  --warn-soft: #FFF7ED;
-  --danger: var(--brand-red);
-  --danger-soft: color-mix(in srgb, var(--brand-red) 10%, white);
-  --danger-row: color-mix(in srgb, var(--brand-red) 8%, white);
+  --warn-soft: #FFF1D6;
+  /* Expired/urgent: solid red text + soft pink wash (never full-row solid red) */
+  --danger: #C62828;
+  --danger-border: #DC2626;
+  --danger-text: #991B1B;
+  --danger-soft: #FDE8E8;
+  --danger-row: #FDE8E8;
   --info: var(--brand-blue);
   --info-soft: color-mix(in srgb, var(--brand-blue) 10%, white);
-  /* Temp notes: neutral slate — never alert-red or warm-warn yellow */
-  --note: color-mix(in srgb, var(--brand-slate) 72%, #64748b);
-  --note-soft: color-mix(in srgb, var(--brand-slate) 6%, #f1f5f9);
+  /* Normal Notes attention: clear amber/gold (not slate/muddy). Temp notes use info chips. */
+  --note: #B45309;
+  --note-soft: #FFF1D6;
   --sign: #A21CAF;
   --sign-soft: #FAE8FF;
-  --gold: #E8A317;
+  --gold: #D97706;
   --eagle: var(--brand-green);
   --ink: var(--brand-slate);
   --ink-foreground: #f8fafc;
@@ -296,20 +300,23 @@
   /* Low-chroma status chips for long daily scan */
   --ok: #4adea8;
   --ok-soft: color-mix(in srgb, #4adea8 14%, #171d25);
-  --warn: #e8b86d;
-  --warn-soft: color-mix(in srgb, #e8b86d 12%, #171d25);
+  --warn: #f0b45a;
+  --warn-soft: color-mix(in srgb, #f0b45a 16%, #171d25);
+  /* Keep danger scannable in dark — stronger than prior 7–12% washes */
   --danger: #f07178;
-  --danger-soft: color-mix(in srgb, #f07178 12%, #171d25);
-  --danger-row: color-mix(in srgb, #f07178 7%, #171d25);
+  --danger-border: #f87171;
+  --danger-text: #fecaca;
+  --danger-soft: color-mix(in srgb, #f07178 22%, #171d25);
+  --danger-row: color-mix(in srgb, #f07178 16%, #171d25);
   --info: #7ba3f5;
   --info-soft: color-mix(in srgb, #7ba3f5 12%, #171d25);
-  /* Temp notes stay neutral in dark mode too */
-  --note: #c5d0dc;
-  --note-soft: color-mix(in srgb, #94a3b8 10%, #171d25);
+  /* Notes stay amber/gold in dark — never critical red; temp notes use info */
+  --note: #f0b45a;
+  --note-soft: color-mix(in srgb, #f0b45a 14%, #171d25);
   --sign: #e879f9;
   --sign-soft: color-mix(in srgb, #e879f9 12%, #171d25);
   --eagle: #3db888;
-  --gold: #e8b86d;
+  --gold: #f0b45a;
   --ink: #0c1016;
   --ink-foreground: #f8fafc;
   --ink-muted: #8b97a8;
@@ -332,20 +339,30 @@
 .dark table td, .dark table th { border-color: color-mix(in oklab, var(--foreground) 12%, transparent) !important; }
 .dark thead th { border-bottom: 2px solid color-mix(in srgb, var(--primary) 45%, transparent); }
 .dark tbody td.ring-danger { box-shadow: none; }
-.dark td .border-danger { border-color: transparent; }
+/* Keep chip danger borders visible in dark — prior rule stripped them to transparent */
+.dark td .border-danger {
+  border-color: color-mix(in srgb, var(--danger-border, var(--danger)) 70%, transparent);
+}
 .dark [data-driver-name] { color: #f1f5f9; font-weight: 800; }
 .dark td .bg-ok { background-color: var(--ok-soft); color: var(--ok); }
-.dark td .bg-danger { background-color: var(--danger-soft); color: var(--danger); }
+.dark td .bg-danger { background-color: var(--danger-soft); color: var(--danger-text, var(--danger)); }
 .dark td .bg-sign { background-color: var(--sign-soft); color: var(--sign); }
 .dark td .bg-info { background-color: var(--info-soft); color: var(--info); }
 .dark td .bg-warn { background-color: var(--warn-soft); color: var(--warn); }
-/* Scannable alert rows: first-cell accent only — no full red wash */
+.dark td .bg-note-soft { background-color: var(--note-soft); color: var(--note); }
+/* Scannable alert rows: first-cell accent — keep under selection */
 .dark tr:has(> td.bg-danger-row) > td:first-child {
-  box-shadow: inset 3px 0 0 color-mix(in srgb, var(--danger) 75%, transparent);
+  box-shadow: inset 4px 0 0 color-mix(in srgb, var(--danger) 85%, transparent);
 }
 .dark tr.row-selected:has(> td.bg-danger-row) > td:first-child {
-  /* keep Excel selection bar; danger cue stays via soft --danger-row fill */
-  box-shadow: inset 0 2.5px 0 var(--sel-line), inset 0 -2.5px 0 var(--sel-line);
+  /* Excel selection + keep danger left cue */
+  box-shadow:
+    inset 4px 0 0 color-mix(in srgb, var(--danger) 90%, transparent),
+    inset 0 2.5px 0 var(--sel-line),
+    inset 0 -2.5px 0 var(--sel-line);
+}
+.dark tr:has(> td.bg-note-soft) > td:first-child[data-issue-border="note"] {
+  box-shadow: inset 4px 0 0 color-mix(in srgb, var(--gold) 80%, transparent);
 }
 /* Inputs / selects stay readable on charcoal */
 .dark .tracker-search,
@@ -392,14 +409,53 @@ tr.row-selected > td {
   background-color: var(--sel-fill) !important;
   box-shadow: inset 0 2.5px 0 var(--sel-line), inset 0 -2.5px 0 var(--sel-line);
 }
-/* alert rows keep a hint of red under the blue */
+/* alert rows keep a stronger red under the blue selection wash */
 tr.row-selected > td.bg-danger-row,
 tr.row-selected:has(> td.bg-danger-row) > td {
-  background-color: color-mix(in srgb, var(--sel-fill) 70%, var(--danger-row)) !important;
+  background-color: color-mix(in srgb, var(--sel-fill) 45%, var(--danger-row)) !important;
+}
+tr.row-selected > td.bg-note-soft,
+tr.row-selected:has(> td.bg-note-soft[data-issue-border="note"]) > td {
+  background-color: color-mix(in srgb, var(--sel-fill) 55%, var(--note-soft)) !important;
+}
+tr.row-selected > td.bg-warn-soft,
+tr.row-selected:has(> td.bg-warn-soft) > td {
+  background-color: color-mix(in srgb, var(--sel-fill) 55%, var(--warn-soft)) !important;
 }
 tr.row-selected > td:first-child {
   background-color: var(--sel-line) !important;
   color: #ffffff !important;
+}
+/* Preserve left urgency bar on selected first cell */
+tr.row-selected > td:first-child[data-issue-border="expired"] {
+  box-shadow:
+    inset 6px 0 0 var(--danger-border, var(--danger)),
+    inset 0 2.5px 0 var(--sel-line),
+    inset 0 -2.5px 0 var(--sel-line) !important;
+}
+tr.row-selected > td:first-child[data-issue-border="missing"] {
+  box-shadow:
+    inset 4px 0 0 var(--danger-border, var(--danger)),
+    inset 0 2.5px 0 var(--sel-line),
+    inset 0 -2.5px 0 var(--sel-line) !important;
+}
+tr.row-selected > td:first-child[data-issue-border="warn"] {
+  box-shadow:
+    inset 4px 0 0 var(--warn),
+    inset 0 2.5px 0 var(--sel-line),
+    inset 0 -2.5px 0 var(--sel-line) !important;
+}
+tr.row-selected > td:first-child[data-issue-border="note"] {
+  box-shadow:
+    inset 4px 0 0 var(--gold),
+    inset 0 2.5px 0 var(--sel-line),
+    inset 0 -2.5px 0 var(--sel-line) !important;
+}
+tr.row-selected > td:first-child[data-issue-border="applied"] {
+  box-shadow:
+    inset 4px 0 0 var(--info),
+    inset 0 2.5px 0 var(--sel-line),
+    inset 0 -2.5px 0 var(--sel-line) !important;
 }
 /* frozen driver name column divider */
 .freeze-edge { box-shadow: 4px 0 6px -3px color-mix(in oklab, var(--foreground) 35%, transparent); }
@@ -679,7 +735,11 @@ body:has(.maintenance-banner) .with-switcher .overflow-auto .sticky.top-0 {
   border-color: color-mix(in oklab, var(--foreground) 10%, transparent);
 }
 .dark .tracker-table-wrap td.tracker-cell-flag {
-  box-shadow: inset 0 0 0 1.5px color-mix(in oklab, var(--danger) 35%, transparent);
+  box-shadow: inset 0 0 0 2px color-mix(in oklab, var(--danger) 55%, transparent);
+}
+.dark .tracker-table-wrap td.tracker-cell-flag:has(.bg-note-soft),
+.dark .tracker-table-wrap td.tracker-cell-flag:has(.text-note) {
+  box-shadow: inset 0 0 0 2px color-mix(in oklab, var(--gold) 50%, transparent);
 }
 .tracker-table-wrap tbody > tr {
   content-visibility: auto;
@@ -693,9 +753,16 @@ body:has(.maintenance-banner) .with-switcher .overflow-auto .sticky.top-0 {
 .tracker-table-wrap td {
   border-color: color-mix(in oklab, var(--foreground) 14%, transparent);
 }
-/* Softer inset issue ring than raw ring-danger */
+/* Clear inset issue ring — stronger than prior pale wash */
 .tracker-table-wrap td.tracker-cell-flag {
-  box-shadow: inset 0 0 0 1.5px color-mix(in oklab, var(--danger) 45%, transparent);
+  box-shadow: inset 0 0 0 2px color-mix(in oklab, var(--danger-border, var(--danger)) 65%, transparent);
+}
+.tracker-table-wrap td.tracker-cell-flag:has(.bg-warn-soft),
+.tracker-table-wrap td.tracker-cell-flag:has(.border-warn\/40) {
+  box-shadow: inset 0 0 0 2px color-mix(in oklab, var(--warn) 55%, transparent);
+}
+.tracker-table-wrap td.tracker-cell-flag:has(.bg-note-soft) {
+  box-shadow: inset 0 0 0 2px color-mix(in oklab, var(--gold) 60%, transparent);
 }
 @utility tracker-status-dot {
   display: inline-block;
@@ -1185,10 +1252,41 @@ body:has(.admin-theme) { background-color: var(--brand-soft-white, #F7F8FA); }
   .ui-enter { animation: ui-enter 180ms cubic-bezier(0.22, 1, 0.36, 1) both; }
 }
 
-/* Polish: soft row hover — inset tint (no filter:brightness, which softens glyphs) */
+/* Polish: soft row hover — inset tint (no filter:brightness, which softens glyphs).
+   Do not wash away left urgency bars or cell flags — danger must stay visible on hover. */
 @media (prefers-reduced-motion: no-preference) {
-  .ui-row-hover tbody tr:hover > td {
+  .ui-row-hover tbody tr:hover > td:not(.tracker-cell-flag):not([data-issue-border]) {
     box-shadow: inset 0 0 0 999px color-mix(in oklab, var(--foreground) 3.5%, transparent);
+  }
+  .ui-row-hover tbody tr:hover > td[data-issue-border="expired"] {
+    box-shadow:
+      inset 6px 0 0 var(--danger-border, var(--danger)),
+      inset 0 0 0 999px color-mix(in oklab, var(--foreground) 2.5%, transparent);
+  }
+  .ui-row-hover tbody tr:hover > td[data-issue-border="missing"] {
+    box-shadow:
+      inset 4px 0 0 var(--danger-border, var(--danger)),
+      inset 0 0 0 999px color-mix(in oklab, var(--foreground) 2.5%, transparent);
+  }
+  .ui-row-hover tbody tr:hover > td[data-issue-border="warn"] {
+    box-shadow:
+      inset 4px 0 0 var(--warn),
+      inset 0 0 0 999px color-mix(in oklab, var(--foreground) 2.5%, transparent);
+  }
+  .ui-row-hover tbody tr:hover > td[data-issue-border="note"] {
+    box-shadow:
+      inset 4px 0 0 var(--gold),
+      inset 0 0 0 999px color-mix(in oklab, var(--foreground) 2.5%, transparent);
+  }
+  .ui-row-hover tbody tr:hover > td[data-issue-border="applied"] {
+    box-shadow:
+      inset 4px 0 0 var(--info),
+      inset 0 0 0 999px color-mix(in oklab, var(--foreground) 2.5%, transparent);
+  }
+  .ui-row-hover tbody tr:hover > td.tracker-cell-flag {
+    box-shadow:
+      inset 0 0 0 2px color-mix(in oklab, var(--danger-border, var(--danger)) 65%, transparent),
+      inset 0 0 0 999px color-mix(in oklab, var(--foreground) 2%, transparent);
   }
   .admin-theme table tbody tr:hover > td {
     box-shadow: inset 0 0 0 999px color-mix(in oklab, var(--foreground) 3%, transparent);
@@ -1412,7 +1510,7 @@ select,
 textarea {
   color: var(--foreground);
 }
-/* Neutral temp-note chips stay slate; red reserved for real alerts */
+/* Notes attention: amber/gold wash + text (WCAG-friendly on soft bg) */
 .bg-note-soft {
   background-color: var(--note-soft);
   color: var(--note);
@@ -1420,12 +1518,28 @@ textarea {
 .text-note {
   color: var(--note);
 }
-/* Light mode only — dark keeps softer --danger tokens for long-session scan */
+/* Light mode — pin urgent reds to semantic danger tokens */
 html:not(.dark) .bg-danger,
 html:not(.dark) .text-danger,
 html:not(.dark) .bg-danger-soft,
-html:not(.dark) .bg-danger-row {
-  --danger: var(--brand-red, #CF3540);
+html:not(.dark) .bg-danger-row,
+html:not(.dark) .border-danger,
+html:not(.dark) .border-l-danger {
+  --danger: var(--danger, #C62828);
+  --brand-red: #C62828;
+}
+html:not(.dark) .text-danger {
+  color: var(--danger-text, #991B1B);
+}
+html:not(.dark) .border-danger,
+html:not(.dark) .border-l-danger {
+  border-color: var(--danger-border, #DC2626);
+}
+/* Temp-note badge: readable info chip — never danger red */
+.tracker-tempnote-badge {
+  border-color: color-mix(in srgb, var(--info) 35%, var(--border));
+  background-color: color-mix(in srgb, var(--info) 12%, var(--card));
+  color: color-mix(in srgb, var(--info) 88%, var(--foreground));
 }
 /* Driver page canvas follows theme tokens (light soft-white / dark charcoal) */
 body:not(:has(.admin-theme)):not(:has(.cv-theme)) {
