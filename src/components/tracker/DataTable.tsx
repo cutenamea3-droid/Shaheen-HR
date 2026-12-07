@@ -10,6 +10,7 @@ import {
   X,
   Bell,
   UserPlus,
+  RotateCcw,
 } from "lucide-react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
@@ -166,6 +167,27 @@ export function DataTable({
     // In-section only — do not persist Issues (re-entry restores Show All).
     keepRef.current = new Set();
     setAlertsOnlyState(v);
+  };
+  const filtersAtDefaults =
+    filter === defaultDataTableEmployment(sectionId) &&
+    listScope === "company" &&
+    !alertsOnly &&
+    enrollmentFilter === "all" &&
+    chQueryFilter === "all" &&
+    !asText(q).trim();
+  const resetFilters = () => {
+    setFilterState(defaultDataTableEmployment(sectionId));
+    setListScopeState("company");
+    setEnrollmentFilterState("all");
+    setChQueryFilterState("all");
+    setAlertsOnlyState(false);
+    keepRef.current = new Set();
+    setQ("");
+    saveDataTablePrefs(sectionId, {
+      listScope: "company",
+      ...(sectionId === "dmv" ? { enrollmentFilter: "all" as const } : {}),
+      ...(sectionId === "queries" ? { clearinghouseQueryFilter: "all" as const } : {}),
+    });
   };
   const [showRules, setShowRules] = useState(true);
   const work = useWorkMode();
@@ -536,6 +558,16 @@ export function DataTable({
             <Check className="size-4" /> {fixedIds.size} fixed — Refresh list
           </button>
         )}
+        <button
+          type="button"
+          onClick={resetFilters}
+          disabled={filtersAtDefaults}
+          title="Reset scope, employment, issues, section filters, and search"
+          data-reset-filters
+          className="inline-flex h-10 items-center gap-2 rounded-xl border-2 bg-card px-4 text-sm font-bold shadow-card hover:border-primary disabled:cursor-default disabled:opacity-50"
+        >
+          <RotateCcw className={work ? "size-3.5" : "size-4"} /> Reset filters
+        </button>
         <button
           type="button"
           onClick={() => setResizeLock(!rlock)}

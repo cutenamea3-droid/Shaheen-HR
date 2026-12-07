@@ -175,6 +175,26 @@ export type AppliedExpiryView = {
 export const APPLIED_EXPIRING_SOON_DAYS = 30;
 
 /**
+ * Short urgency line under a date cell for any parseable ISO date.
+ * Old / New-driver placeholders and blank/non-dates return null (never invent).
+ * Shows overdue always; shows remaining only within `soonDays` (default 30).
+ */
+export function dateUrgencyCaption(
+  raw: unknown,
+  soonDays = APPLIED_EXPIRING_SOON_DAYS,
+): string | null {
+  const s = raw == null ? "" : typeof raw === "string" ? raw : String(raw);
+  if (!s.trim() || isOldExpiry(s)) return null;
+  const d = parseISO(s);
+  if (!d) return null;
+  const left = daysUntil(d);
+  if (left < 0) return `${-left}d overdue`;
+  if (left === 0) return "Expires today";
+  if (left <= soonDays) return `${left}d left`;
+  return null;
+}
+
+/**
  * Display/alert enrichment when Application status is Applied.
  * Application and Expiration are independent axes — Applied never implies Valid/Renewed,
  * never rewrites the stored status or expiry date, and countdown keeps running.
