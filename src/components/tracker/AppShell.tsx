@@ -20,6 +20,8 @@ import {
   UserX,
   PanelLeftClose,
   PanelLeftOpen,
+  ChevronDown,
+  ChevronUp,
   Download,
   Upload,
   RotateCcw,
@@ -67,6 +69,7 @@ import { QuickFind } from "./QuickFind";
 
 /** When set, page-level <AppShell> only guards + renders children (chrome is persistent). */
 const ShellChromeContext = createContext(false);
+const DRIVER_TOP_TOOLBAR_PREFERENCE_KEY = "shaheen-driver-top-toolbar-collapsed-v1";
 
 export const SECTION_ICONS: Record<string, typeof FileText> = {
   dmv: FileText,
@@ -180,6 +183,22 @@ function AppShellInner({ children }: { children: ReactNode }) {
     setCollapsedState(v);
     localStorage.setItem("shaheen-sidebar-collapsed", v ? "1" : "0");
   };
+  // Driver-only UI preference: independent of the left sidebar and all record data.
+  const [topToolbarCollapsed, setTopToolbarCollapsed] = useState(() => {
+    if (typeof window === "undefined") return false;
+    try {
+      return window.localStorage.getItem(DRIVER_TOP_TOOLBAR_PREFERENCE_KEY) === "1";
+    } catch {
+      return false;
+    }
+  });
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(DRIVER_TOP_TOOLBAR_PREFERENCE_KEY, topToolbarCollapsed ? "1" : "0");
+    } catch {
+      // Restricted browser storage must never disable the toolbar toggle.
+    }
+  }, [topToolbarCollapsed]);
   const work = useWorkMode();
   const sync = useSyncStatus();
   const dark = useDarkMode();
@@ -376,18 +395,69 @@ function AppShellInner({ children }: { children: ReactNode }) {
 
       <main className="flex min-w-0 flex-1 flex-col overflow-hidden">
         <header
-          className="tracker-no-print relative flex flex-wrap items-center justify-between gap-3 border-b bg-card px-5 py-3 shadow-card"
           role="banner"
+          data-driver-toolbar-state={topToolbarCollapsed ? "collapsed" : "expanded"}
+          className={cn(
+            "tracker-no-print shrink-0 border-b bg-card shadow-card",
+            topToolbarCollapsed ? "h-12 px-3 sm:px-4" : "px-5 py-3",
+          )}
         >
-          <div className="min-w-0 space-y-1">
-            <ShellBreadcrumbs crumbs={crumbs} />
-            <h1 className="font-display text-xl font-extrabold tracking-tight">{title}</h1>
-            {subtitle && !work && (
-              <p className="text-sm leading-snug text-muted-foreground">{subtitle}</p>
-            )}
+          {/* The main portal module switcher is outside this shell and always remains visible. */}
+          <div
+            className={cn("h-full min-w-0 items-center justify-between gap-2", topToolbarCollapsed ? "flex" : "hidden")}
+            data-testid="driver-top-toolbar-collapsed"
+          >
+            <h1 className="min-w-0 flex-1 truncate font-display text-base font-extrabold tracking-tight" title={title}>
+              {title}
+            </h1>
+            <div className="flex shrink-0 items-center gap-2">
+              <DriverCloudStatus sync={sync} compact />
+              <div className="hidden sm:block"><AlertsBell /></div>
+              <button
+                type="button"
+                onClick={() => setTopToolbarCollapsed(false)}
+                title="Restore the Driver Compliance toolbar"
+                aria-label="Show top toolbar"
+                aria-controls="driver-top-toolbar-actions"
+                aria-expanded={false}
+                data-testid="driver-top-toolbar-show"
+                className={cn(btn, "shrink-0 px-2 py-1.5 sm:px-3")}
+              >
+                <ChevronDown className="size-4" />
+                <span className="hidden sm:inline">Show Toolbar</span>
+              </button>
+            </div>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <QuickFind />
+          {/* Keep action controls mounted (rather than unmounting backup/restore flows) while hidden. */}
+          <div
+            id="driver-top-toolbar-actions"
+            data-testid="driver-top-toolbar-expanded"
+            aria-hidden={topToolbarCollapsed}
+            className={cn("w-full flex-wrap items-center justify-between gap-3", topToolbarCollapsed ? "hidden" : "flex")}
+          >
+            <div className="min-w-0 space-y-1">
+              <ShellBreadcrumbs crumbs={crumbs} />
+              <div className="flex flex-wrap items-center gap-2">
+                <h1 className="font-display text-xl font-extrabold tracking-tight">{title}</h1>
+                <button
+                  type="button"
+                  onClick={() => setTopToolbarCollapsed(true)}
+                  aria-label="Hide top toolbar"
+                  aria-controls="driver-top-toolbar-actions"
+                  aria-expanded={true}
+                  title="Hide the top toolbar to make more room for driver records"
+                  data-testid="driver-top-toolbar-hide"
+                  className={cn(btn, "px-2 py-1.5 text-xs")}
+                >
+                  <ChevronUp className="size-4" /> Hide Toolbar
+                </button>
+              </div>
+              {subtitle && !work && (
+                <p className="text-sm leading-snug text-muted-foreground">{subtitle}</p>
+              )}
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <QuickFind />
             <AlertsBell />
             <DensityToggle />
             <button
@@ -422,28 +492,7 @@ function AppShellInner({ children }: { children: ReactNode }) {
               {dark ? <Sun className="size-4" /> : <Moon className="size-4" />}{" "}
               {dark ? "Light" : "Dark"} Mode
             </button>
-            {sync === "error" ? (
-              <button
-                type="button"
-                onClick={() => retrySync()}
-                title="Changes are not saved to the cloud — click to try again"
-                className="inline-flex items-center gap-2 rounded-lg bg-danger-soft px-3 py-2 text-sm font-bold text-danger"
-              >
-                <span className="size-2 animate-pulse rounded-full bg-danger" /> Not saved to cloud
-                — Try again
-              </button>
-            ) : (
-              <span className="hidden items-center gap-2 rounded-lg bg-ok-soft px-3 py-2 text-sm font-bold text-ok md:inline-flex">
-                <span className="size-2 rounded-full bg-ok" />{" "}
-                {isPreviewIsolated()
-                  ? "Local only (not syncing)"
-                  : sync === "syncing"
-                    ? "Saving to cloud…"
-                    : sync === "synced"
-                      ? "Saved to cloud"
-                      : "Connecting to cloud…"}
-              </span>
-            )}
+            <DriverCloudStatus sync={sync} />
             <button
               type="button"
               onClick={() => {
@@ -545,6 +594,7 @@ function AppShellInner({ children }: { children: ReactNode }) {
             >
               <RotateCcw className="size-4" /> Reset
             </button>
+            </div>
           </div>
         </header>
         <div
@@ -587,6 +637,56 @@ function AppShellInner({ children }: { children: ReactNode }) {
 
 const btn =
   "ui-press inline-flex items-center gap-2 rounded-lg border-2 bg-card px-3 py-2 text-sm font-bold hover:border-primary hover:text-primary";
+
+/** Both expanded and collapsed Driver toolbar surfaces expose the SAME actual cloud status. */
+function DriverCloudStatus({
+  sync,
+  compact = false,
+}: {
+  sync: ReturnType<typeof useSyncStatus>;
+  compact?: boolean;
+}) {
+  if (sync === "error") {
+    return (
+      <button
+        type="button"
+        onClick={() => retrySync()}
+        title="Changes are not saved to the cloud — click to retry"
+        aria-label="Cloud save failed. Retry sync"
+        className={cn(
+          "inline-flex items-center gap-1.5 rounded-lg bg-danger-soft font-bold text-danger",
+          compact ? "px-2 py-1 text-xs" : "px-3 py-2 text-sm",
+        )}
+      >
+        <span className="size-2 shrink-0 animate-pulse rounded-full bg-danger" />
+        {compact ? "Save failed · Retry" : "Not saved to cloud — Try again"}
+      </button>
+    );
+  }
+  const localOnly = isPreviewIsolated();
+  const label = localOnly
+    ? "Local only (not syncing)"
+    : sync === "syncing"
+      ? "Saving to cloud…"
+      : sync === "synced"
+        ? "Saved to cloud"
+        : "Connecting to cloud…";
+  return (
+    <span
+      role="status"
+      aria-live="polite"
+      title={label}
+      className={cn(
+        "min-w-0 items-center gap-1.5 rounded-lg font-bold",
+        localOnly ? "bg-warn-soft text-warn" : "bg-ok-soft text-ok",
+        compact ? "inline-flex max-w-36 px-2 py-1 text-xs" : "hidden px-3 py-2 text-sm md:inline-flex",
+      )}
+    >
+      <span className={cn("size-2 shrink-0 rounded-full", localOnly ? "bg-warn" : "bg-ok")} />
+      <span className="truncate">{compact && !localOnly && sync === "synced" ? "Saved" : label}</span>
+    </span>
+  );
+}
 
 function NavItem({
   to,
