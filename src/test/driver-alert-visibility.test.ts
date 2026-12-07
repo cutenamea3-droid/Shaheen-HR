@@ -182,7 +182,12 @@ test("styles lock stronger alert reds and amber note tokens", () => {
   expect(css).not.toMatch(/\.dark td \.border-danger \{ border-color: transparent; \}/);
   expect(css).toMatch(/tracker-tempnote-badge/);
   expect(css).toContain("tr.row-selected:has(> td.bg-danger-row)");
-  expect(css).toContain("--sel-fill: var(--danger-row)");
+  // Alert rows remain pink when idle, but turn blue with a subtle pink tint on click.
+  expect(css).toContain("background-color: color-mix(in srgb, var(--sel-fill) 80%, var(--danger-row) 20%) !important;");
+  expect(css).not.toContain("--sel-fill: var(--danger-row)");
+  expect(css).toMatch(/tr\.row-selected:has\(> td\.bg-danger-row\) > td:first-child\s*\{\s*background-color:\s*var\(--sel-line\) !important;/);
+  // Preserve the regular selected-row blue accent, and leave unselected danger tokens intact.
+  expect(css).toMatch(/tr\.row-selected\s*\{\s*--sel-fill:\s*color-mix\(in srgb, var\(--brand-blue/);
 });
 
 test("sidebar alert badges always stay red with white text, even when active", () => {
