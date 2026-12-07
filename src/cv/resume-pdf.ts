@@ -177,9 +177,9 @@ export function buildResumePdf(): jsPDF {
     yL += 5.4;
   }
 
-  // LEFT Short course — self-reported training, deliberately not an official credential.
+  // LEFT Original Brains College Office Management certificate (owner-supplied image).
   yL += 0.6;
-  yL = colTitle(doc, "Short course", leftX, yL, colW);
+  yL = colTitle(doc, "Course certificate", leftX, yL, colW);
   doc.setFont("helvetica", "bold");
   doc.setFontSize(10.8);
   doc.setTextColor(...INK);
@@ -194,7 +194,7 @@ export function buildResumePdf(): jsPDF {
   yL += provider.length * 4.2 + 0.4;
   doc.setTextColor(...MUTED);
   doc.setFontSize(10.6);
-  const courseBody = wrap(doc, "SEO, Facebook/Instagram page marketing, and Excel/spreadsheets basics (self-reported; no verified certificate).", colW);
+  const courseBody = wrap(doc, `Grade ${COURSE_RECORD.grade} | Date ${COURSE_RECORD.date} | Ref. ${COURSE_RECORD.reference} | Windows, Excel, Word, PowerPoint, Access, Inpage & hardware tips.`, colW);
   doc.text(courseBody, leftX, yL);
   yL += courseBody.length * 4.3 + 2;
 
@@ -360,7 +360,7 @@ export function buildResumePdf(): jsPDF {
       }
       pyL += 4;
     }
-    pyL = colTitle(doc, "Short course & computer skills", leftX, pyL + 3, colW);
+    pyL = colTitle(doc, "Office Management certificate", leftX, pyL + 3, colW);
     doc.setFont("helvetica", "bold");
     doc.setFontSize(11);
     doc.setTextColor(...INK);
@@ -371,9 +371,9 @@ export function buildResumePdf(): jsPDF {
     doc.setTextColor(...MUTED);
     const courseDetails = [
       `${COURSE_RECORD.provider} - ${COURSE_RECORD.duration}`,
-      ...COURSE_RECORD.modules,
-      "Other practical skills: Windows installation, basic computer setup and hardware troubleshooting.",
-      "Self-reported training; NOT a verified or college-issued certificate.",
+      `Grade ${COURSE_RECORD.grade}; issued ${COURSE_RECORD.date}; reference ${COURSE_RECORD.reference}`,
+      "Course components: " + COURSE_RECORD.modules.join(", "),
+      "Original certificate image available in the CV portfolio.",
     ];
     for (const line of courseDetails) {
       const lines = wrap(doc, line, colW);

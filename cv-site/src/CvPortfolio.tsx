@@ -33,7 +33,6 @@ import {
   SKILL_GROUPS,
 } from "./content";
 import { CvA4Resume } from "./CvA4Resume";
-import { downloadPersonalLearningRecordPdf, viewPersonalLearningRecordPdf } from "./personal-learning-record";
 import "./cv-portfolio.css";
 
 const NAV_OFFSET = 112;
@@ -489,25 +488,31 @@ export function CvPortfolio({ dashboardHref }: CvPortfolioProps = {}) {
                       {COURSE_RECORD.title}
                     </h3>
                     <p className="cv-edu-meta">
-                      {COURSE_RECORD.provider} · <span className="note">{COURSE_RECORD.duration}, during college</span>
+                      {COURSE_RECORD.provider} · <span className="note">{COURSE_RECORD.duration} · Grade {COURSE_RECORD.grade}</span>
                     </p>
                     <p className="cv-edu-detail">
-                      {COURSE_RECORD.modules.join("; ")}. Separately practiced Windows installation and basic hardware troubleshooting.
+                      Issued {COURSE_RECORD.date} · Ref. {COURSE_RECORD.reference} · {COURSE_RECORD.campus}.
                     </p>
-                    <p className="cv-course-disclaimer">
-                      Personal learning record (self-reported). Not an official or verified certificate issued by the college.
+                    <p className="cv-edu-detail">
+                      Course components: {COURSE_RECORD.modules.join(", ")}.
                     </p>
-                    <div className="cv-course-actions cv-no-print">
-                      <button type="button" onClick={viewPersonalLearningRecordPdf} aria-label="View personal course record PDF">
-                        <Eye className="cv-ico" aria-hidden /> View record
-                      </button>
-                      <button type="button" onClick={downloadPersonalLearningRecordPdf} aria-label="Download personal course record PDF">
-                        <Download className="cv-ico" aria-hidden /> Download PDF
-                      </button>
-                    </div>
-                    <a className="cv-course-contact" href={COURSE_RECORD.collegeContactUrl} target="_blank" rel="noopener noreferrer">
-                      Request an official certificate directly from Brains College
+                    <a
+                      className="cv-certificate-preview"
+                      href={COURSE_RECORD.imageUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      aria-label="View original Brains College certificate"
+                    >
+                      <img src={COURSE_RECORD.imageUrl} alt="Original Brains College Certificate in Office Management" loading="lazy" />
                     </a>
+                    <div className="cv-course-actions cv-no-print">
+                      <a href={COURSE_RECORD.imageUrl} target="_blank" rel="noopener noreferrer" aria-label="View original certificate">
+                        <Eye className="cv-ico" aria-hidden /> View Certificate
+                      </a>
+                      <a href={COURSE_RECORD.imageUrl} download={COURSE_RECORD.imageFilename} aria-label="Download original certificate image">
+                        <Download className="cv-ico" aria-hidden /> Download Certificate
+                      </a>
+                    </div>
                   </div>
                 </div>
               </Rise>

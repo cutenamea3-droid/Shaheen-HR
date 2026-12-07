@@ -122,24 +122,32 @@ export const PROJECTS = [
   },
 ] as const;
 
-/** Learner-provided history; NOT a verified or institute-issued credential. */
+/** Transcribed from the original certificate image supplied by the CV owner.
+ * Preserve the printed date as-is: 10/09/2023 (no month/day reinterpretation).
+ * Original uploaded image is served unchanged from /public/cv.
+ */
 export const COURSE_RECORD = {
-  title: "Digital Marketing & Basic Computer Applications",
-  provider: "Brains College, Queen's Road Campus, Lahore",
-  duration: "3 months",
-  when: "During intermediate / college studies (year not specified)",
+  title: "Certificate in Office Management",
+  provider: "The Brains College of Information Technology and Hardware Engineering",
+  campus: "Queens Road Campus, Lahore",
+  duration: "Three (3) months",
+  date: "10/09/2023",
+  grade: "A",
+  reference: "23793",
+  rollNumber: "E-0012",
   modules: [
-    "Search engine optimization (SEO) fundamentals",
-    "Facebook page marketing and basic management",
-    "Instagram page marketing and basic management",
-    "Microsoft Excel and spreadsheet fundamentals",
+    "Windows",
+    "Internet",
+    "Excel",
+    "Power Point",
+    "MS Word",
+    "Switch Max",
+    "Microsoft Access",
+    "Inpage",
+    "Hardware Tips",
   ],
-  otherPracticalSkills: [
-    "Windows installation and basic PC setup (practical skill, not verified course curriculum)",
-    "Basic desktop/laptop hardware troubleshooting (2020 Hall Road shop experience)",
-  ],
-  recordLabel: "Personal learning record - self-reported; not an official Brains College certificate",
-  collegeContactUrl: "https://brainscollege.edu.pk/contact",
+  imageUrl: "/cv/brains-office-management-certificate.png",
+  imageFilename: "Brains-College-Office-Management-Certificate.png",
 } as const;
 
 export const EDUCATION = [
