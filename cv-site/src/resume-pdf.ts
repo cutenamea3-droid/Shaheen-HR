@@ -9,6 +9,7 @@
  * This generator does not alter the original Brains College certificate asset.
  */
 import { jsPDF } from "jspdf";
+import signatureImage from "./yousaf-signature.png?inline";
 import {
   COURSE_RECORD,
   EDUCATION,
@@ -161,19 +162,17 @@ function project(doc: Doc, item: (typeof PROJECTS)[number], x: number, y: number
 
 function drawSignature(doc: Doc, page: number, x: number, width: number) {
   doc.setPage(page);
-  doc.setFont("times", "italic");
-  doc.setFontSize(16);
-  doc.setTextColor(...VIOLET);
-  doc.text(PROFILE.fullName, x + 1, SIGNATURE_TOP + 3.7);
+  // Stylized digitally drawn signature art; user can replace with their original ink signature.
+  doc.addImage(signatureImage, "PNG", x + 2, SIGNATURE_TOP - 8, 34, 19.2);
   doc.setDrawColor(...INK);
   doc.setLineWidth(0.35);
   doc.line(x, SIGNATURE_TOP + 7, x + width, SIGNATURE_TOP + 7);
   doc.setFont("helvetica", "normal");
   doc.setFontSize(9.5);
   doc.setTextColor(...MUTED);
-  doc.text("Applicant signature (typed)", x, SIGNATURE_TOP + 12);
+  doc.text("Applicant's digital signature", x, SIGNATURE_TOP + 12);
   doc.__sections.push({
-    page, column: "signature", title: "Typed applicant signature",
+    page, column: "signature", title: "Applicant digital signature",
     top: SIGNATURE_TOP, bottom: SIGNATURE_TOP + 12,
   });
 }
@@ -182,7 +181,7 @@ export function buildResumePdf(): jsPDF {
   const doc = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" }) as Doc;
   doc.__sections = [];
   doc.setProperties({
-    title: PROFILE.fullName + " - Curriculum Vitae",
+    title: PROFILE.fullName + " - Professional Resume",
     subject: "Professional résumé with Office Management certificate and work history",
     author: PROFILE.fullName,
   });
