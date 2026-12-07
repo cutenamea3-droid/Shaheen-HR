@@ -77,38 +77,17 @@ export function rowIssueBorderKind(issues: Issue[]): RowIssueBorderKind {
   return "none";
 }
 
-/** Soft row wash class — never paints notes/applied as full danger red. */
+/** Restore the familiar subtle red wash for every attention row.
+ * Status chips still keep their own semantic colors (e.g. Applied stays blue).
+ * This is presentation-only; issue classification and alert timing are unchanged.
+ */
 export function rowIssueSurfaceClass(kind: RowIssueBorderKind): string {
-  switch (kind) {
-    case "expired":
-    case "missing":
-      return "bg-danger-row";
-    case "warn":
-      return "bg-warn-soft";
-    case "applied":
-      return "bg-info-soft";
-    case "note":
-      return "bg-note-soft";
-    default:
-      return "bg-card";
-  }
+  return kind === "none" ? "bg-card" : "bg-danger-row";
 }
 
-/** Status-dot class matching the row’s worst border kind. */
+/** Restore red row-indicator dots for any attention row, including Applied. */
 export function rowIssueDotClass(kind: RowIssueBorderKind): string {
-  switch (kind) {
-    case "expired":
-    case "missing":
-      return "bg-danger";
-    case "warn":
-      return "bg-warn";
-    case "applied":
-      return "bg-info";
-    case "note":
-      return "bg-gold";
-    default:
-      return "bg-muted-foreground";
-  }
+  return kind === "none" ? "bg-muted-foreground" : "bg-danger";
 }
 
 /** Fleet overdue = expired-date issue count (same matcher as Daily Summary Expired). */
