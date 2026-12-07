@@ -405,19 +405,20 @@ tr.row-selected {
   --sel-fill: color-mix(in srgb, var(--brand-blue, #2563EB) 28%, var(--card));
   --sel-line: #60A5FA;
 }
-/* Keep genuine attention rows red even when selected. */
-tr.row-selected:has(> td.bg-danger-row) {
-  --sel-fill: var(--danger-row);
-  --sel-line: var(--danger-border, var(--danger));
-}
+/* Unselected issue rows keep their red/pink attention wash.
+   When selected, the blue selection remains dominant with a subtle red tint. */
 tr.row-selected > td {
   background-color: var(--sel-fill) !important;
   box-shadow: inset 0 2.5px 0 var(--sel-line), inset 0 -2.5px 0 var(--sel-line);
 }
-/* Alert rows remain red when selected. */
 tr.row-selected > td.bg-danger-row,
 tr.row-selected:has(> td.bg-danger-row) > td {
-  background-color: var(--danger-row) !important;
+  background-color: color-mix(in srgb, var(--sel-fill) 80%, var(--danger-row) 20%) !important;
+}
+/* Keep the selected row-number cell solid blue, while retaining the red issue bar. */
+tr.row-selected:has(> td.bg-danger-row) > td:first-child {
+  background-color: var(--sel-line) !important;
+  color: #ffffff !important;
 }
 tr.row-selected > td.bg-note-soft,
 tr.row-selected:has(> td.bg-note-soft[data-issue-border="note"]) > td {
