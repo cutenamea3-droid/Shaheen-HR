@@ -214,6 +214,7 @@ export function downloadFileCompletenessPdf(report: FileCompletenessReport) {
     `Fleet ${report.fleetPercent}% (${report.fleetComplete}/${report.fleetApplicable})`,
     head,
     body,
+    { filename: `Shaheen_File_Completeness_${new Date().toISOString().slice(0, 10)}.pdf` },
   );
 }
 

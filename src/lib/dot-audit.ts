@@ -1,5 +1,13 @@
 import logo from "@/assets/logo.jpg.asset.json";
 import { fmtCell, fmtDate, matchesExpFilter, normStatus, overallExpStatus, rowIsActive, today, type ExpFilter } from "./alerts";
+import {
+  asPdfText,
+  complianceAutoTable,
+  createCompliancePdfDoc,
+  drawComplianceHeader,
+  finalizeCompliancePdf,
+  isoDateStamp,
+} from "./compliance-pdf";
 import { SECTIONS, cellsOf, type AppData } from "./sections";
 
 export interface DotAuditRow {
@@ -114,22 +122,22 @@ export function printDotAuditSummary(rows: DotAuditRow[]) {
 <title>DOT Audit Summary — Shaheen Transport LLC</title>
 <style>
   * { box-sizing: border-box; }
-  body { font-family: Georgia, "Times New Roman", serif; margin: 0; color: #1a1208; background: #fff; }
+  body { font-family: "Segoe UI", "Helvetica Neue", Helvetica, Arial, sans-serif; margin: 0; color: #202B29; background: #fff; }
   .dot-audit-print { padding: 24px 32px; }
-  .dot-audit-header { display: flex; align-items: center; gap: 16px; border-bottom: 3px solid #d9711f; padding-bottom: 16px; margin-bottom: 20px; }
-  .dot-audit-header img { width: 64px; height: 64px; object-fit: contain; border-radius: 10px; }
-  .dot-audit-header h1 { margin: 0; font-size: 22px; letter-spacing: 0.02em; }
-  .dot-audit-header p { margin: 4px 0 0; font-size: 13px; color: #5a4a38; }
+  .dot-audit-header { display: flex; align-items: center; gap: 16px; background: #123F32; color: #fff; border-radius: 10px; padding: 16px 18px; margin-bottom: 20px; border-bottom: 4px solid #C59A45; }
+  .dot-audit-header img { width: 64px; height: 64px; object-fit: contain; border-radius: 10px; background: #fff; }
+  .dot-audit-header h1 { margin: 0; font-size: 20px; letter-spacing: 0.02em; color: #fff; }
+  .dot-audit-header p { margin: 4px 0 0; font-size: 13px; color: #d7ebe3; }
   table { width: 100%; border-collapse: collapse; font-size: 12px; }
-  th, td { border: 1px solid #c9b8a4; padding: 8px 10px; text-align: left; vertical-align: top; }
-  th { background: #342818; color: #fff; font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; }
-  tr:nth-child(even) td { background: #fdf6ec; }
-  .st-expired { color: #b42318; font-weight: 700; }
-  .st-soon { color: #b54708; font-weight: 700; }
-  .st-ok { color: #067647; font-weight: 700; }
+  th, td { border: 1px solid #B4C4BC; padding: 8px 10px; text-align: left; vertical-align: top; }
+  th { background: #123F32; color: #fff; font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; }
+  tr:nth-child(even) td { background: #F0F5F3; }
+  .st-expired { color: #C62828; font-weight: 700; }
+  .st-soon { color: #B45309; font-weight: 700; }
+  .st-ok { color: #087B5A; font-weight: 700; }
   .dot-audit-actions { margin-bottom: 16px; display: flex; gap: 8px; }
-  .dot-audit-actions button { font: inherit; font-weight: 700; padding: 8px 14px; border-radius: 8px; border: 2px solid #342818; background: #d9711f; color: #fff; cursor: pointer; }
-  .dot-audit-actions button.secondary { background: #fff; color: #342818; }
+  .dot-audit-actions button { font: inherit; font-weight: 700; padding: 8px 14px; border-radius: 8px; border: 2px solid #123F32; background: #E8792A; color: #fff; cursor: pointer; }
+  .dot-audit-actions button.secondary { background: #fff; color: #123F32; }
   @media print {
     .dot-audit-actions { display: none !important; }
     body { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
@@ -177,9 +185,52 @@ function statusClass(overall: string) {
   return "st-ok";
 }
 
-/** CSV download + printable window together. */
+/** Premium DOT Audit PDF via shared Compliance design system (filters preserved by caller rows). */
+export function downloadDotAuditPdf(rows: DotAuditRow[], opts?: { logoDataUrl?: string | null }) {
+  const list = Array.isArray(rows) ? rows : [];
+  const doc = createCompliancePdfDoc({ orientation: "landscape" });
+  const startY = drawComplianceHeader(doc, {
+    title: "DOT AUDIT SUMMARY",
+    subtitle: `${list.length} driver${list.length === 1 ? "" : "s"}`,
+    logoDataUrl: opts?.logoDataUrl ?? null,
+  });
+  complianceAutoTable(doc, {
+    startY,
+    head: [Array.from(HEAD)],
+    body: list.length
+      ? list.map((r) => [
+          asPdfText(r.name),
+          asPdfText(r.cdl),
+          asPdfText(r.dmvStatus),
+          asPdfText(r.medicalExpiry),
+          asPdfText(r.clearinghouseAnnual),
+          asPdfText(r.overall),
+        ])
+      : [["No drivers match.", "", "", "", "", ""]],
+    didParseCell: (hook) => {
+      if (hook.section !== "body" || hook.column.index !== 5) return;
+      const v = asPdfText(hook.cell.raw);
+      if (v === "Expired") {
+        hook.cell.styles.textColor = [198, 40, 40];
+        hook.cell.styles.fontStyle = "bold";
+      } else if (v === "Expiring Soon") {
+        hook.cell.styles.textColor = [180, 83, 9];
+        hook.cell.styles.fontStyle = "bold";
+      } else if (v === "Compliant") {
+        hook.cell.styles.textColor = [8, 123, 90];
+        hook.cell.styles.fontStyle = "bold";
+      }
+    },
+  });
+  finalizeCompliancePdf(doc, { leftNote: "DOT Audit Summary" });
+  doc.save(`Shaheen_DOT_Audit_Summary_${isoDateStamp()}.pdf`);
+  return doc;
+}
+
+/** CSV download + printable window + premium PDF together. */
 export function exportDotAuditSummary(data: AppData) {
   const rows = buildDotAuditRows(data);
   downloadDotAuditCsv(rows);
+  downloadDotAuditPdf(rows);
   printDotAuditSummary(rows);
 }
