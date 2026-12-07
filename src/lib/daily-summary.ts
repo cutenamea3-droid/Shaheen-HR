@@ -6,7 +6,14 @@ import { analyzeRow, rowOrdinaryComplianceMuted, type Issue } from "./alerts";
 import { SECTIONS, headersOf, type AppData } from "./sections";
 import { countTempNotes, isNewDriver, isOwnerOperator } from "./driver-meta";
 
-export type DriverDailyKey = "expired" | "soon" | "applied" | "tempNotes" | "new" | "oo";
+export type DriverDailyKey =
+  | "expired"
+  | "soon"
+  | "applied"
+  | "dmvApplied"
+  | "tempNotes"
+  | "new"
+  | "oo";
 
 const matchExpired = (i: Issue) => i.tone === "danger" && /expired/i.test(i.label);
 const matchSoon = (i: Issue) => i.tone === "warn";
@@ -19,6 +26,7 @@ export function buildDriverDailyCounts(data: AppData): DriverDailyCounts {
   let expired = 0;
   let soon = 0;
   let applied = 0;
+  let dmvApplied = 0;
   const tempDrivers = new Set<string>();
   const newDrivers = new Set<string>();
   const ooDrivers = new Set<string>();
@@ -35,7 +43,10 @@ export function buildDriverDailyCounts(data: AppData): DriverDailyCounts {
       for (const i of analyzeRow(def, headersOf(sec), r).issues) {
         if (matchExpired(i)) expired++;
         else if (matchSoon(i)) soon++;
-        else if (matchApplied(i)) applied++;
+        else if (matchApplied(i)) {
+          applied++;
+          if (def.id === "dmv") dmvApplied++;
+        }
       }
     }
   }
@@ -44,6 +55,7 @@ export function buildDriverDailyCounts(data: AppData): DriverDailyCounts {
     expired,
     soon,
     applied,
+    dmvApplied,
     tempNotes: tempDrivers.size,
     new: newDrivers.size,
     oo: ooDrivers.size,

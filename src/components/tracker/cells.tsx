@@ -204,12 +204,15 @@ export function DateCell({
   tone,
   /** When paired status is Applied, keep remaining / expired caption under the date. */
   appliedStatus,
+  /** Queries Pre-Emp blank Exp — set placeholder “Old” for legacy (never invents a date). */
+  onSetLegacyOld,
 }: {
   value: string;
   onSave: (v: string) => void;
   tone?: Tone | undefined;
   /** May be omitted or explicitly undefined when the date column has no paired Applied status. */
   appliedStatus?: string | undefined;
+  onSetLegacyOld?: (() => void) | undefined;
 }) {
   const safeValue = asCellText(value);
   const view = useViewMode();
@@ -261,36 +264,56 @@ export function DateCell({
       : isDate
         ? dateUrgencyCaption(safeValue)
         : null;
+  const showLegacyOld =
+    !view && Boolean(onSetLegacyOld) && !safeValue.trim() && tone === "danger";
+
   return (
-    <button
-      type="button"
-      disabled={view}
-      onClick={() => {
-        setDraft(safeValue);
-        setEditing(true);
-      }}
-      className={cn(
-        "inline-flex min-h-9 w-full flex-col items-start justify-center gap-0.5 whitespace-pre-wrap break-words rounded-lg border px-2.5 py-1 text-left text-base font-semibold",
-        tone ? TONE_BOX[tone] : "bg-card hover:border-primary/60",
-        !safeValue.trim() && "border-dashed font-normal italic text-muted-foreground/70",
-      )}
-    >
-      <span className="inline-flex items-center gap-2">
-        {isDate && <CalendarDays className="size-4 shrink-0 opacity-70" />}
-        {safeValue.trim() ? fmtCell(safeValue) : "Add date"}
-      </span>
-      {dateSub && (
-        <span
-          className={cn(
-            "text-xs font-bold leading-tight opacity-95",
-            /overdue|Expires today/i.test(dateSub) && "text-danger",
-          )}
-          data-date-urgency={dateSub}
-        >
-          {dateSub}
+    <div className="flex w-full flex-col gap-1">
+      <button
+        type="button"
+        disabled={view}
+        onClick={() => {
+          setDraft(safeValue);
+          setEditing(true);
+        }}
+        className={cn(
+          "inline-flex min-h-9 w-full flex-col items-start justify-center gap-0.5 whitespace-pre-wrap break-words rounded-lg border px-2.5 py-1 text-left text-base font-semibold",
+          tone ? TONE_BOX[tone] : "bg-card hover:border-primary/60",
+          !safeValue.trim() && "border-dashed font-normal italic text-muted-foreground/70",
+        )}
+      >
+        <span className="inline-flex items-center gap-2">
+          {isDate && <CalendarDays className="size-4 shrink-0 opacity-70" />}
+          {safeValue.trim() ? fmtCell(safeValue) : "Add date"}
         </span>
-      )}
-    </button>
+        {dateSub && (
+          <span
+            className={cn(
+              "text-xs font-bold leading-tight opacity-95",
+              /overdue|Expires today/i.test(dateSub) && "text-danger",
+            )}
+            data-date-urgency={dateSub}
+          >
+            {dateSub}
+          </span>
+        )}
+      </button>
+      {showLegacyOld ? (
+        <button
+          type="button"
+          data-set-legacy-old
+          onClick={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            onSetLegacyOld?.();
+          }}
+          className="self-start text-[11px] font-bold text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
+          title="Mark Pre-Employment Exp as Old for legacy drivers (not a calendar date)"
+        >
+          Set Old if legacy
+        </button>
+      ) : null}
+    </div>
   );
 }
 
@@ -324,11 +347,20 @@ export function StatusToggle({
       : safeValue.trim() || (view ? "—" : "Select");
   // Expiration axis + countdown under Application (display only — onSave still writes the dropdown value).
   const hint = applied && appliedView ? appliedView.hint : null;
+  const renewalHelper =
+    applied && appliedView?.expiration === "Expired"
+      ? "Still waiting on renewal — Applied stays until Valid"
+      : null;
   if (view)
     return (
       <div className={cn("inline-flex min-h-9 w-full flex-col items-start justify-center rounded-lg px-2.5 py-1 text-base font-bold", TONE_SOLID[tone])}>
         <span className="whitespace-pre-wrap break-words">{primary}</span>
         {hint && <span className="text-xs font-bold leading-tight opacity-95">{hint}</span>}
+        {renewalHelper && (
+          <span data-renewal-helper className="text-[11px] font-semibold leading-tight opacity-90">
+            {renewalHelper}
+          </span>
+        )}
       </div>
     );
   return (
@@ -344,6 +376,11 @@ export function StatusToggle({
           <span className="flex min-w-0 flex-col items-start gap-0.5">
             <span className="whitespace-pre-wrap break-words">{primary}</span>
             {hint && <span className="text-xs font-bold leading-tight opacity-95">{hint}</span>}
+            {renewalHelper && (
+              <span data-renewal-helper className="text-[11px] font-semibold leading-tight opacity-90">
+                {renewalHelper}
+              </span>
+            )}
           </span>
           <ChevronDown className="size-4 shrink-0" />
         </button>

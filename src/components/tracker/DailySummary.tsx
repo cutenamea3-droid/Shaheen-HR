@@ -18,6 +18,7 @@ const CHIPS: Chip[] = [
   { id: "expired", label: "Expired", hint: "Open My Compliance Today · Expired filter", tone: "bg-danger text-primary-foreground", icon: AlertTriangle },
   { id: "soon", label: "Soon", hint: "Open Driver Cards · Expiring in 30 days", tone: "bg-warn text-primary-foreground", icon: Clock3 },
   { id: "applied", label: "Applied pending", hint: "Filter dashboard alerts to Applied", tone: "bg-info text-primary-foreground", icon: FileCheck },
+  { id: "dmvApplied", label: "DMV Applied", hint: "Open DMV section · Applied filter focus", tone: "bg-info/90 text-primary-foreground", icon: FileCheck },
   { id: "tempNotes", label: "Temp notes", hint: "Reminders only — never counted as issues", tone: "bg-muted text-foreground", icon: StickyNote },
   { id: "new", label: "New", hint: "New Drivers scope (separate from Active)", tone: "bg-eagle text-primary-foreground", icon: UserPlus },
   { id: "oo", label: "Owner Op", hint: "Owner Operators scope (separate from Inactive)", tone: "bg-brand text-primary-foreground", icon: Users },
@@ -41,6 +42,12 @@ export function DailySummary({
     if (id === "applied") {
       saveDashboardPrefs({ cat: "applied" });
       onApplied?.();
+      return;
+    }
+    if (id === "dmvApplied") {
+      saveDashboardPrefs({ cat: "applied" });
+      onApplied?.();
+      void navigate({ to: "/s/$sectionId", params: { sectionId: "dmv" } });
       return;
     }
     if (id === "expired") {
@@ -78,7 +85,7 @@ export function DailySummary({
           <p className="text-sm text-muted-foreground">Tap a chip to jump to the matching filter. Temp notes are reminders only.</p>
         </div>
       </div>
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-6">
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-7">
         {CHIPS.map((c) => {
           const Icon = c.icon;
           const n = counts[c.id];
