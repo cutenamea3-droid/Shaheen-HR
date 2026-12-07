@@ -1,8 +1,9 @@
 import { Check } from "lucide-react";
 import { useViewMode } from "@/lib/viewmode";
+import { daysUntil, parseISO } from "@/lib/alerts";
 import { isDelCompleted, isEnrolled } from "@/lib/dmv-enrollment";
 import { setDmvEnrollment } from "@/lib/store";
-import type { Row } from "@/lib/sections";
+import { cellsOf, type Row } from "@/lib/sections";
 import { cn } from "@/lib/utils";
 
 /**
@@ -19,40 +20,51 @@ export function DmvEnrollmentControls({
   const view = useViewMode();
   const del = isDelCompleted(row);
   const enrolled = isEnrolled(row);
+  const pull = parseISO(cellsOf(row)[3] ?? "");
+  const enrolledExpired = enrolled && pull != null && daysUntil(pull) < 0;
 
   return (
     <div
       data-dmv-enrollment
-      className={cn("flex items-center gap-1.5", compact ? "mt-0.5" : "mt-1")}
-      role="group"
-      aria-label="DMV DEL and enrollment"
+      className={cn("flex flex-col gap-0.5", compact ? "mt-0.5" : "mt-1")}
     >
-      <PillToggle
-        label="DEL"
-        pressed={del}
-        tone="del"
-        disabled={view}
-        onClick={() => setDmvEnrollment(row.id, { delCompleted: !del })}
-      />
-      <PillToggle
-        label="Enrolled"
-        pressed={enrolled}
-        tone="enrolled"
-        disabled={view}
-        onClick={() => setDmvEnrollment(row.id, { enrolled: !enrolled })}
-      />
-      {!view && (del || enrolled) ? (
-        <button
-          type="button"
-          data-dmv-enrollment-reset
-          aria-label="Reset DEL and Enrolled"
-          className="inline-flex h-6 items-center rounded-full border border-border bg-background px-2 text-[11px] font-bold leading-none text-muted-foreground transition hover:bg-muted/80 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/80 disabled:cursor-not-allowed disabled:opacity-55"
-          onClick={() =>
-            setDmvEnrollment(row.id, { delCompleted: false, enrolled: false })
-          }
+      <div className="flex items-center gap-1.5" role="group" aria-label="DMV DEL and enrollment">
+        <PillToggle
+          label="DEL"
+          pressed={del}
+          tone="del"
+          disabled={view}
+          onClick={() => setDmvEnrollment(row.id, { delCompleted: !del })}
+        />
+        <PillToggle
+          label="Enrolled"
+          pressed={enrolled}
+          tone="enrolled"
+          disabled={view}
+          onClick={() => setDmvEnrollment(row.id, { enrolled: !enrolled })}
+        />
+        {!view && (del || enrolled) ? (
+          <button
+            type="button"
+            data-dmv-enrollment-reset
+            aria-label="Reset DEL and Enrolled"
+            className="inline-flex h-6 items-center rounded-full border border-border bg-background px-2 text-[11px] font-bold leading-none text-muted-foreground transition hover:bg-muted/80 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/80 disabled:cursor-not-allowed disabled:opacity-55"
+            onClick={() =>
+              setDmvEnrollment(row.id, { delCompleted: false, enrolled: false })
+            }
+          >
+            Reset
+          </button>
+        ) : null}
+      </div>
+      {enrolledExpired ? (
+        <p
+          data-enrolled-expired-warn
+          className="text-[11px] font-bold leading-snug text-warn"
+          title="Enrolled is ON but the Pull Notice date is already past"
         >
-          Reset
-        </button>
+          Enrolled ON — Pull Notice expired
+        </p>
       ) : null}
     </div>
   );

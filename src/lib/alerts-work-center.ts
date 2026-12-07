@@ -52,6 +52,16 @@ export const WORK_CENTER_FILTERS: { id: WorkCenterFilter; label: string }[] = [
   { id: "new_drivers", label: "New Drivers" },
 ];
 
+const WORK_CENTER_FILTER_IDS = new Set<string>(WORK_CENTER_FILTERS.map((f) => f.id));
+
+/** Heal `/alerts?filter=` deep-links — unknown values fall back to All. */
+export function healWorkCenterFilter(raw: unknown): WorkCenterFilter {
+  if (typeof raw === "string" && WORK_CENTER_FILTER_IDS.has(raw)) {
+    return raw as WorkCenterFilter;
+  }
+  return "all";
+}
+
 export type WorkCenterItemKind =
   | "expiry"
   | "status"

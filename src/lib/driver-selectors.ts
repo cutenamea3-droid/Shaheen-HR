@@ -14,7 +14,9 @@ import {
   rowAlertsMuted,
   rowDriverStatus,
   rowIsActive,
+  rowIssueBorderKind,
   type DriverStatus,
+  type Issue,
 } from "./alerts";
 import { listScopeOf, type ListScope } from "./driver-meta";
 import {
@@ -153,6 +155,8 @@ export type DriverCardModel = {
   scope: ListScope;
   /** Issue count from primary rows only (duplicate empty rows ignored). */
   issues: number;
+  /** Left-border cue: expired vs missing vs other issues. */
+  issueBorder: "expired" | "missing" | "other" | "none";
   statusTarget?: { sectionId: string; rowId: string; col: number };
   hasMultiRows: boolean;
 };
@@ -163,6 +167,7 @@ export function buildDriverCardModel(data: AppData, driverId: string): DriverCar
   let active = true;
   let status: DriverStatus = "active";
   let issues = 0;
+  const allIssues: Issue[] = [];
   let statusTarget: { sectionId: string; rowId: string; col: number } | undefined;
   const scope = listScopeOf(data, driverId);
 
@@ -175,7 +180,9 @@ export function buildDriverCardModel(data: AppData, driverId: string): DriverCar
     status = rowDriverStatus(def, row, data);
     const muted = rowAlertsMuted(def, row, data) || scope !== "company";
     if (!muted) {
-      issues += analyzeRow(def, headersOf(sec), row).issues.length;
+      const iss = analyzeRow(def, headersOf(sec), row).issues;
+      issues += iss.length;
+      allIssues.push(...iss);
     }
     const aidx = def.types.indexOf("active");
     if (aidx >= 0 && !statusTarget) {
@@ -194,6 +201,7 @@ export function buildDriverCardModel(data: AppData, driverId: string): DriverCar
     status,
     scope,
     issues,
+    issueBorder: rowIssueBorderKind(allIssues),
     hasMultiRows: contact.hasMultiRows,
   };
   if (statusTarget) model.statusTarget = statusTarget;
