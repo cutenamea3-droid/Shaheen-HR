@@ -59,3 +59,15 @@ describe("hr-reminders batch B", () => {
     expect(t.due).toBe("2026-12-28");
   });
 });
+
+describe("weekday-only attendance mission", () => {
+  it("skips Sunday previous day and company off dates", async () => {
+    const { shouldCreateAttendanceMission } = await import("./hr-reminders");
+    // 2026-12-07 is Monday → prev Sunday → skip
+    expect(shouldCreateAttendanceMission("2026-12-07")).toBe(false);
+    // 2026-12-08 is Tuesday → prev Monday → create
+    expect(shouldCreateAttendanceMission("2026-12-08")).toBe(true);
+    // Company Paid Off on prev day → skip
+    expect(shouldCreateAttendanceMission("2026-12-09", ["2026-12-08"])).toBe(false);
+  });
+});

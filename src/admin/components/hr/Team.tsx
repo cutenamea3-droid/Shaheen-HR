@@ -3,6 +3,7 @@ import { normalizeDept, normalizeEmployee, useApp } from "@/admin/lib/store";
 import { fmtTime, leaveBalance } from "@/admin/lib/calc";
 import { normalizeAssignments } from "@/admin/lib/shift-assignment";
 import { buildBankToAccountingReminder, useHrReminders } from "@/admin/lib/hr-reminders";
+import { useAdminNav } from "@/admin/lib/admin-nav";
 import type { Dept, Employee } from "@/admin/lib/types";
 import { SectionTitle, Toggle, todayStr } from "./common";
 
@@ -36,23 +37,54 @@ export function Team() {
   const [name, setName] = useState("");
   const nameRef = useRef<HTMLInputElement>(null);
   const [deptId, setDeptId] = useState(depts[0]?.id ?? "");
+  const [joinMonth, setJoinMonth] = useState(todayStr().slice(0, 7));
+  const [openingLeave, setOpeningLeave] = useState("0");
   const [after, setAfter] = useState(false);
   const [deptEffectiveFrom, setDeptEffectiveFrom] = useState(todayStr());
   const [createMsg, setCreateMsg] = useState("");
   const addSystemReminder = useHrReminders((s) => s.addSystem);
+  const requestEmployeeCard = useAdminNav((s) => s.requestEmployeeCard);
+
+  const wizardSteps = useMemo(() => {
+    const nameOk = asText(name).trim().length > 0;
+    const deptOk = !!asText(deptId).trim();
+    const joinOk = /^\d{4}-\d{2}$/.test(asText(joinMonth).trim());
+    const openingOk =
+      asText(openingLeave).trim() !== "" &&
+      Number.isFinite(Number(openingLeave)) &&
+      Number(openingLeave) >= 0;
+    return [
+      { id: "name", label: "Name", done: nameOk },
+      { id: "dept", label: "Dept", done: deptOk },
+      { id: "join", label: "Join month", done: joinOk },
+      { id: "opening", label: "Opening leave", done: openingOk },
+      { id: "bank", label: "Bank (Directory next)", done: false },
+    ];
+  }, [name, deptId, joinMonth, openingLeave]);
 
   return (
     <div className="space-y-4">
       <SectionTitle
         title="Team"
-        sub="Employee profiles — order here is the order in every report. Department changes keep historical shift effective dates for Late/Early. New hires create a bank-to-accounting mission."
+        sub="Employee profiles — order here is the order in every report. Department changes keep historical shift effective dates for Late/Early. New hires create a bank-to-accounting mission and open Directory."
       />
       <form
-        className="admin-emp-card mb-1 grid gap-3 md:grid-cols-[1fr_1fr_auto_auto] md:items-end"
+        className="admin-emp-card mb-1 grid gap-3 md:grid-cols-[1fr_1fr_1fr_1fr_auto] md:items-end"
+        data-testid="admin-new-employee-wizard"
         onSubmit={(e) => {
           e.preventDefault();
           const nextName = (asText(name).trim() || nameRef.current?.value || "").trim();
           if (!nextName) return;
+          const jm = asText(joinMonth).trim().slice(0, 7);
+          if (!/^\d{4}-\d{2}$/.test(jm)) {
+            setCreateMsg("Join month required (YYYY-MM).");
+            return;
+          }
+          const opening = Number(asText(openingLeave).trim() || "0");
+          if (!Number.isFinite(opening) || opening < 0) {
+            setCreateMsg("Opening leave must be a non-negative number.");
+            return;
+          }
           const norm = nextName.toLowerCase().replace(/\s+/g, " ");
           const dupActive = employees.some(
             (emp) =>
@@ -67,8 +99,8 @@ export function Team() {
             name: nextName,
             deptId,
             afterHours: after,
-            joinMonth: todayStr().slice(0, 7),
-            openingLeave: 0,
+            joinMonth: jm,
+            openingLeave: Math.round(opening),
           });
           const created = useApp.getState().employees.at(-1);
           if (created?.id) {
@@ -79,15 +111,45 @@ export function Team() {
                 due: todayStr(),
               }),
             );
-            setCreateMsg(`Added ${created.name}. Bank mission created — complete Directory bank details.`);
+            requestEmployeeCard(created.id);
+            setCreateMsg(
+              `Added ${created.name}. Opened Directory for bank details (mission created).`,
+            );
           } else {
             setCreateMsg("");
           }
           setName("");
+          setJoinMonth(todayStr().slice(0, 7));
+          setOpeningLeave("0");
           setAfter(false);
         }}
       >
-        {createMsg ? <p className="text-sm text-primary md:col-span-full">{createMsg}</p> : null}
+        {createMsg ? (
+          <p className="text-sm text-primary md:col-span-full" data-testid="admin-create-employee-msg">
+            {createMsg}
+          </p>
+        ) : null}
+        <div
+          className="flex flex-wrap gap-2 text-xs md:col-span-full"
+          role="list"
+          aria-label="New employee checklist"
+          data-testid="admin-new-employee-checklist"
+        >
+          {wizardSteps.map((s) => (
+            <span
+              key={s.id}
+              role="listitem"
+              className={`rounded border px-2 py-0.5 ${
+                s.done
+                  ? "border-primary/40 bg-primary/10 font-semibold text-primary"
+                  : "border-border text-muted-foreground"
+              }`}
+            >
+              {s.done ? "✓ " : ""}
+              {s.label}
+            </span>
+          ))}
+        </div>
         <label>
           <span className="lbl">Name</span>
           <input
@@ -109,10 +171,34 @@ export function Team() {
             ))}
           </select>
         </label>
-        <Toggle checked={after} onChange={setAfter} label="After-hours (overnight)" />
-        <button type="submit" className="btn-primary">
-          Add employee
-        </button>
+        <label>
+          <span className="lbl">Join month</span>
+          <input
+            type="month"
+            className="field"
+            data-testid="admin-add-employee-join-month"
+            value={asText(joinMonth)}
+            onChange={(e) => e.target.value && setJoinMonth(e.target.value)}
+          />
+        </label>
+        <label>
+          <span className="lbl">Opening leave</span>
+          <input
+            type="number"
+            min={0}
+            step={1}
+            className="field"
+            data-testid="admin-add-employee-opening-leave"
+            value={asText(openingLeave)}
+            onChange={(e) => setOpeningLeave(e.target.value)}
+          />
+        </label>
+        <div className="flex flex-wrap items-end gap-2">
+          <Toggle checked={after} onChange={setAfter} label="After-hours (overnight)" />
+          <button type="submit" className="btn-primary" data-testid="admin-add-employee-submit">
+            Add employee
+          </button>
+        </div>
       </form>
 
       <div className="admin-toolbar gap-2">

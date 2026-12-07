@@ -26,7 +26,7 @@ import {
   pkInstitutionKindLabel,
   searchPkInstitutions,
 } from "@/admin/lib/pk-payment-institutions";
-import { formatPkIbanGroups, maskPkIban } from "@/admin/lib/pk-iban";
+import { formatPkIbanGroups, isValidPkIban, maskPkIban, normalizePkIban } from "@/admin/lib/pk-iban";
 import { SectionTitle } from "./common";
 
 function maskedRef(row: { isIban: boolean; accountLast4: string; accountRef?: string }, revealed?: string) {
@@ -698,7 +698,32 @@ export function EmployeeDirectory() {
                         value={asText(form.accountRef)}
                         onChange={(e) => setForm((f) => ({ ...f, accountRef: e.target.value }))}
                         onInput={(e) => setForm((f) => ({ ...f, accountRef: (e.target as HTMLInputElement).value }))}
+                        aria-invalid={
+                          form.isIban &&
+                          asText(form.accountRef).trim().length >= 4 &&
+                          !isValidPkIban(form.accountRef)
+                            ? true
+                            : undefined
+                        }
                       />
+                      {form.isIban && asText(form.accountRef).trim().length >= 4 ? (
+                        isValidPkIban(form.accountRef) ? (
+                          <span
+                            className="mt-1 block text-xs text-muted-foreground"
+                            data-testid="admin-iban-early-ok"
+                          >
+                            IBAN check OK · {formatPkIbanGroups(normalizePkIban(form.accountRef))}
+                          </span>
+                        ) : (
+                          <span
+                            className="mt-1 block text-xs font-semibold text-destructive"
+                            role="alert"
+                            data-testid="admin-iban-early-error"
+                          >
+                            Invalid Pakistan IBAN (need PK + check digits + bank + 16 digits)
+                          </span>
+                        )
+                      ) : null}
                     </label>
                     <label>
                       <span className="lbl">Effective from</span>
