@@ -13,6 +13,8 @@ import {
   History,
   ListChecks,
   LogOut,
+  Moon,
+  Sun,
   ScrollText,
   Settings,
   ShieldCheck,
@@ -77,9 +79,12 @@ import {
 import { isPreviewIsolated } from "@/lib/preview-isolated";
 import { BackupButtons, downloadBackup } from "@/admin/components/hr/Settings";
 import { startWorkforcePerformanceAuto } from "@/admin/lib/workforce-performance-auto";
+import { applyTheme } from "@/lib/theme";
 
 /** Soft ceiling so hung startSync cannot leave Admin on a blank ready=false screen. */
 const ADMIN_BOOT_READY_FAILSAFE_MS = 10_000;
+/** Independent per-browser Admin preference; never writes Driver Compliance's theme key. */
+const ADMIN_DARK_MODE_KEY = "shaheen-admin-dark-mode-v1";
 
 /** Visible boot shell — never return null while Auth/sync recover (white-screen class). */
 function AdminBootShell() {
@@ -576,6 +581,28 @@ function adminCrumbs(tab: string): { label: string; current?: boolean }[] {
 }
 
 export function AdminApp() {
+  const [adminDark, setAdminDark] = useState(() => {
+    if (typeof window === "undefined") return false;
+    try {
+      return window.localStorage.getItem(ADMIN_DARK_MODE_KEY) === "1";
+    } catch {
+      return false;
+    }
+  });
+  // HTML dark class powers existing dark: variants. Route owns it while Admin mounts;
+  // Driver Compliance re-applies its own independently saved preference on its route.
+  useEffect(() => {
+    applyTheme(adminDark);
+    try {
+      window.localStorage.setItem(ADMIN_DARK_MODE_KEY, adminDark ? "1" : "0");
+    } catch {
+      // Theme must remain usable when browser storage is disabled.
+    }
+  }, [adminDark]);
+  useEffect(() => () => {
+    // Do not leave HR dark styling on unrelated public routes.
+    document.documentElement.classList.remove("dark");
+  }, []);
   const [ready, setReady] = useState(false);
   const [authed, setAuthedState] = useState(false);
   const [email, setEmail] = useState("");
@@ -960,7 +987,7 @@ export function AdminApp() {
         className={`ui-enter admin-main shell-main-pad min-w-0 flex-1 overflow-x-visible outline-none md:px-6 md:pt-5 ${isPreviewIsolated() ? "pt-10" : ""}`}
       >
         <header
-          className="shell-page-header tracker-no-print border-b border-border/70 pb-2.5"
+          className="shell-page-header tracker-no-print flex flex-wrap items-center justify-between gap-2 border-b border-border/70 pb-2.5"
           role="banner"
         >
           <nav aria-label="Breadcrumb" className="shell-crumb">
@@ -980,6 +1007,18 @@ export function AdminApp() {
               </span>
             ))}
           </nav>
+          <button
+            type="button"
+            data-testid="admin-dark-mode-toggle"
+            aria-label={adminDark ? "Switch HR dashboard to light mode" : "Switch HR dashboard to dark mode"}
+            aria-pressed={adminDark}
+            title="HR & Attendance appearance (saved separately from Driver Compliance)"
+            onClick={() => setAdminDark((value) => !value)}
+            className="btn-ghost inline-flex shrink-0 items-center gap-2 border border-input px-3 text-sm font-bold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            {adminDark ? <Sun className="size-4" aria-hidden /> : <Moon className="size-4" aria-hidden />}
+            {adminDark ? "Light Mode" : "Dark Mode"}
+          </button>
         </header>
         {isPreviewIsolated() ? (
           <div

@@ -1612,6 +1612,45 @@ body:not(:has(.admin-theme)):not(:has(.cv-theme)) {
 .admin-theme .field {
   border-radius: 0.65rem;
 }
+/* HR & Attendance native date controls — always show a clear calendar symbol.
+   Keep the browser's real picker hit area (invisible native glyph), so clicking the
+   calendar still opens the native date picker. Never affects Driver Compliance. */
+.admin-theme input:is([type="date"], [type="month"], [type="datetime-local"]) {
+  position: relative;
+  box-sizing: border-box;
+  padding-inline-end: 2.5rem;
+  background-image: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2224%22%20height%3D%2224%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22%23475569%22%20stroke-width%3D%222%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Crect%20x%3D%223%22%20y%3D%225%22%20width%3D%2218%22%20height%3D%2216%22%20rx%3D%222%22%2F%3E%3Cpath%20d%3D%22M7%203v4M17%203v4M3%2010h18%22%2F%3E%3Cpath%20d%3D%22M8%2015h3M15%2015h1%22%2F%3E%3C%2Fsvg%3E");
+  background-repeat: no-repeat;
+  background-position: right 0.85rem center;
+  background-size: 1.125rem 1.125rem;
+}
+.dark .admin-theme input:is([type="date"], [type="month"], [type="datetime-local"]) {
+  background-image: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2224%22%20height%3D%2224%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22%23cbd5e1%22%20stroke-width%3D%222%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Crect%20x%3D%223%22%20y%3D%225%22%20width%3D%2218%22%20height%3D%2216%22%20rx%3D%222%22%2F%3E%3Cpath%20d%3D%22M7%203v4M17%203v4M3%2010h18%22%2F%3E%3Cpath%20d%3D%22M8%2015h3M15%2015h1%22%2F%3E%3C%2Fsvg%3E");
+}
+/* Native Chromium calendar indicator stays as a clickable hit target over the
+   visible calendar artwork instead of relying on OS/browser glyph rendering. */
+.admin-theme input:is([type="date"], [type="month"], [type="datetime-local"])::-webkit-calendar-picker-indicator {
+  display: block;
+  position: absolute;
+  right: 0.55rem;
+  top: 50%;
+  transform: translateY(-50%);
+  box-sizing: border-box;
+  width: 1.65rem;
+  height: 1.65rem;
+  margin: 0;
+  padding: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+/* Firefox provides its own calendar glyph; avoid doubling it. */
+@supports selector(input::-moz-focus-inner) {
+  .admin-theme input:is([type="date"], [type="month"], [type="datetime-local"]) {
+    background-image: none;
+    padding-inline-end: 0.75rem;
+  }
+}
+
 /* Avoid residual glow blur regression */
 .ui-glow::before,
 .panel::before {
@@ -1776,4 +1815,166 @@ body:not(:has(.admin-theme)):not(:has(.cv-theme)) {
 .dark .admin-theme .att-row--unsaved {
   background: color-mix(in srgb, #94a3b8 16%, var(--card));
   border-left-color: #94a3b8;
+}
+
+/* HR & Attendance: independent, accessible dark surfaces. Scoped to Admin route.
+   Keeps Driver Compliance tokens and all records/print-generation logic unchanged. */
+.dark body:has(.admin-theme) {
+  background-color: #101a28;
+}
+.dark .admin-theme {
+  color-scheme: dark;
+  --brand-soft-white: #101a28;
+  --brand-slate: #ecf3fc;
+  --brand-orange: #f5a04c;
+  --brand-green: #64e3a7;
+  --brand-blue: #91b7ff;
+  --brand-red: #ff939d;
+  --background: #101a28;
+  --foreground: #eaf2fc;
+  --card: #1a293a;
+  --card-foreground: #eaf2fc;
+  --popover: #1a293a;
+  --popover-foreground: #eaf2fc;
+  --primary: #f5a04c;
+  --primary-foreground: #192230;
+  --secondary: #26394e;
+  --secondary-foreground: #eaf2fc;
+  --muted: #28394d;
+  --muted-foreground: #c1cedf;
+  --accent: #2e455c;
+  --accent-foreground: #f4f8fc;
+  --destructive: #ff939d;
+  --destructive-foreground: #25151b;
+  --border: #405369;
+  --input: #53677e;
+  --ring: #f6ae67;
+  --success: #6ae8ac;
+  --info: #94bcff;
+  --warning: #ffd27f;
+  --ok: #6ae8ac;
+  --ok-soft: #173c31;
+  --warn: #ffd27f;
+  --warn-soft: #483521;
+  --danger: #ff939d;
+  --danger-soft: #482932;
+  --note: #f6c77c;
+  --note-soft: #463522;
+  --ink: #a7bbd1;
+  --ink-foreground: #122032;
+  --ink-muted: #bac8da;
+  --sidebar: #101c2c;
+  --sidebar-foreground: #e1ecfb;
+  --sidebar-primary: #f5a04c;
+  --sidebar-primary-foreground: #182230;
+  --sidebar-accent: #253b52;
+  --sidebar-accent-foreground: #f3f7fd;
+  --sidebar-border: #3a4e63;
+  --sidebar-ring: #f5a04c;
+  --report-status-good: #83f1b7;
+  --report-status-average: #ffd786;
+  --report-status-poor: #ffacaf;
+  --report-status-note: #ffd4aa;
+  --shadow-card: 0 1px 2px rgb(0 0 0 / 0.28), 0 12px 28px -16px rgb(0 0 0 / 0.62);
+  background-color: var(--background);
+  color: var(--foreground);
+}
+.dark .admin-theme .lbl {
+  color: #d3deed;
+}
+.dark .admin-theme input::placeholder,
+.dark .admin-theme textarea::placeholder {
+  color: #bdcadb;
+  opacity: 1;
+}
+.dark .admin-theme input,
+.dark .admin-theme select,
+.dark .admin-theme textarea {
+  color-scheme: dark;
+}
+.dark .admin-theme select option {
+  background-color: #1a293a;
+  color: #eaf2fc;
+}
+.dark .admin-theme .admin-table thead.admin-thead-sticky th {
+  background-color: #25374a;
+  color: #e7f0fc;
+  border-bottom-color: #59708a;
+}
+.dark .admin-theme .admin-table td {
+  border-top-color: #405369;
+}
+/* Dark-status chips stay recognizable without glaring white squares. */
+.dark .admin-theme .report-status--good {
+  color: #83f1b7;
+  background-color: #173c31;
+}
+.dark .admin-theme .report-status--average {
+  color: #ffd786;
+  background-color: #483521;
+}
+.dark .admin-theme .report-status--poor {
+  color: #ffacaf;
+  background-color: #482932;
+}
+.dark .admin-theme .report-status--note {
+  color: #ffd4aa;
+}
+/* Attention-colored attendance rows: distinct tint + contrast label + left rule. */
+.dark .admin-theme .att-row--complete,
+.dark .admin-theme .att-row--holiday-worked {
+  background: color-mix(in srgb, #2ec888 17%, var(--card));
+  border-left-color: #72ecae;
+}
+.dark .admin-theme .att-row--complete .att-row-label,
+.dark .admin-theme .att-row--holiday-worked .att-row-label { color: #85f0b8; }
+.dark .admin-theme .att-row--not-entered,
+.dark .admin-theme .att-row--absent {
+  background: color-mix(in srgb, #e3586d 17%, var(--card));
+  border-left-color: #ff989f;
+}
+.dark .admin-theme .att-row--not-entered .att-row-label,
+.dark .admin-theme .att-row--absent .att-row-label { color: #ffadae; }
+.dark .admin-theme .att-row--in-progress {
+  background: color-mix(in srgb, #dca449 17%, var(--card));
+  border-left-color: #ffd27f;
+}
+.dark .admin-theme .att-row--in-progress .att-row-label { color: #ffe0a0; }
+.dark .admin-theme .att-row--provisional,
+.dark .admin-theme .att-row--comp-off {
+  background: color-mix(in srgb, #619ce5 17%, var(--card));
+  border-left-color: #99bdff;
+}
+.dark .admin-theme .att-row--provisional .att-row-label,
+.dark .admin-theme .att-row--comp-off .att-row-label { color: #a8caff; }
+.dark .admin-theme .att-row--leave {
+  background: color-mix(in srgb, #9772e4 18%, var(--card));
+  border-left-color: #c0a4ff;
+}
+.dark .admin-theme .att-row--leave .att-row-label { color: #d0b9ff; }
+.dark .admin-theme .att-row--company-off {
+  background: color-mix(in srgb, #33b4a2 17%, var(--card));
+  border-left-color: #72e2cd;
+}
+.dark .admin-theme .att-row--company-off .att-row-label { color: #83f1d9; }
+.dark .admin-theme .att-row--unsaved {
+  background: color-mix(in srgb, #9db0cb 12%, var(--card));
+  border-left-color: #bdcce0;
+}
+.dark .admin-theme .att-row--unsaved .att-row-label { color: #d1dded; }
+/* Keep printable HR forms and status labels ink-on-white independent of screen mode. */
+@media print {
+  .dark .admin-theme {
+    color-scheme: light;
+    --background: #ffffff;
+    --foreground: #202a36;
+    --card: #ffffff;
+    --card-foreground: #202a36;
+    --border: #d1d5db;
+    --muted: #f3f4f6;
+    --muted-foreground: #475569;
+    --input: #cbd5e1;
+    background-color: #ffffff;
+    color: #202a36;
+  }
 }
