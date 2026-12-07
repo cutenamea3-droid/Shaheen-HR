@@ -42,6 +42,7 @@ import {
   loadDashboardPrefs,
   resetComplianceDefaultFilterStorage,
   saveDashboardPrefs,
+  saveDriverCardsPrefs,
 } from "@/lib/uiprefs";
 import { useWorkMode } from "@/lib/workmode";
 import { Chip } from "./cells";
@@ -76,6 +77,7 @@ type ActiveF = "active" | "inactive" | "all";
 export function Dashboard() {
   const data = useData();
   const work = useWorkMode();
+  const navigate = useNavigate();
   const prefs = loadDashboardPrefs();
   // Employment: universal Active on enter — never restore af from storage.
   const [af, setAfState] = useState<ActiveF>(() => COMPLIANCE_DEFAULT_EMPLOYMENT);
@@ -97,7 +99,19 @@ export function Dashboard() {
     setFocusCat("applied");
     saveDashboardPrefs({ cat: "applied" });
   };
-  const hasActiveToolbarFilters = asText(q).trim() || exp !== "all" || focusCat !== "all" || af !== "active";
+  const filtersAtDefaults =
+    af === COMPLIANCE_DEFAULT_EMPLOYMENT && exp === "all" && focusCat === "all" && !asText(q).trim();
+  const resetFilters = () => {
+    setAfState(COMPLIANCE_DEFAULT_EMPLOYMENT);
+    setExpState("all");
+    setFocusCat("all");
+    setQ("");
+    saveDashboardPrefs({ exp: "all", cat: "all" });
+  };
+  const jumpExpired = () => {
+    saveDriverCardsPrefs({ exp: "expired", listScope: "company", tempNotesOnly: false });
+    void navigate({ to: "/drivers", search: { exp: "expired", scope: "company" } });
+  };
 
   const stats = useMemo(() => {
     // Missing/corrupt sections after a skipped cloud parse must not crash the home stats.
@@ -149,15 +163,17 @@ export function Dashboard() {
           icon={AlertTriangle}
           label="Rows needing attention"
           value={stats.alerts}
-          sub="New, Owner Op, leave & inactive excluded"
+          sub="Open My Compliance Today"
           tone="bg-danger"
+          onClick={() => void navigate({ to: "/alerts" })}
         />
         <Stat
           icon={Clock3}
           label="Already expired"
           value={stats.expired}
-          sub="act today"
-          tone="bg-warn"
+          sub="Jump to Expired on Driver Cards"
+          tone="bg-danger"
+          onClick={jumpExpired}
         />
         <Stat
           icon={ShieldCheck}
@@ -226,19 +242,20 @@ export function Dashboard() {
         </FilterRack>
         <button
           type="button"
-          onClick={() => {
-            setQ("");
-            setAf("active");
-            setExp("all");
-            setFocusCat("all");
-            saveDashboardPrefs({ cat: "all", exp: "all" });
-          }}
-          className={cn(
-            "ui-press inline-flex h-12 items-center rounded-xl border-2 bg-card px-4 text-sm font-bold",
-            !hasActiveToolbarFilters && "opacity-60",
-          )}
-          disabled={!hasActiveToolbarFilters}
-          title="Reset search and filters to daily defaults"
+          onClick={jumpExpired}
+          className="ui-press inline-flex h-12 items-center gap-2 rounded-xl border-2 border-danger/40 bg-danger-soft px-4 text-sm font-bold text-danger hover:border-danger"
+          title="Open Driver Cards with Expired filter"
+          data-jump-expired
+        >
+          <AlertTriangle className="size-4" /> Jump to Expired
+        </button>
+        <button
+          type="button"
+          onClick={resetFilters}
+          disabled={filtersAtDefaults}
+          className="ui-press inline-flex h-12 items-center gap-2 rounded-xl border-2 bg-card px-4 text-sm font-bold hover:border-primary disabled:cursor-default disabled:opacity-50"
+          title="Reset employment, expiration, alert category, and search"
+          data-reset-filters
         >
           Reset filters
         </button>
@@ -290,15 +307,17 @@ function Stat({
   value,
   sub,
   tone,
+  onClick,
 }: {
   icon: typeof Users;
   label: string;
   value: React.ReactNode;
   sub: string;
   tone: string;
+  onClick?: () => void;
 }) {
-  return (
-    <div className="ui-lift flex items-center gap-4 rounded-2xl border bg-card p-5 shadow-card">
+  const body = (
+    <>
       <div
         className={cn(
           "grid size-14 shrink-0 place-items-center rounded-2xl text-primary-foreground shadow-card",
@@ -312,6 +331,22 @@ function Stat({
         <div className="font-display text-3xl font-extrabold">{value}</div>
         <div className="text-sm text-muted-foreground">{sub}</div>
       </div>
+    </>
+  );
+  if (onClick) {
+    return (
+      <button
+        type="button"
+        onClick={onClick}
+        className="ui-lift ui-press flex w-full items-center gap-4 rounded-2xl border bg-card p-5 text-left shadow-card transition hover:border-primary/50"
+      >
+        {body}
+      </button>
+    );
+  }
+  return (
+    <div className="ui-lift flex items-center gap-4 rounded-2xl border bg-card p-5 shadow-card">
+      {body}
     </div>
   );
 }

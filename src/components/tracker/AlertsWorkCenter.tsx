@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "@tanstack/react-router";
-import { ArrowLeft, ChevronDown, ChevronRight, Search } from "lucide-react";
+import { ArrowLeft, ChevronDown, ChevronRight, RotateCcw, Search } from "lucide-react";
 import { toast } from "sonner";
 import {
   WORK_CENTER_FILTERS,
@@ -468,6 +468,9 @@ function DriverCard({
   );
 }
 
+/** One-click triage chips — denser than opening the full filter select. */
+const QUICK_FILTERS: WorkCenterFilter[] = ["all", "expired", "expiring_soon", "today"];
+
 export function AlertsWorkCenter() {
   const data = useData();
   const [tab, setTab] = useState<WorkCenterTab>("today");
@@ -483,6 +486,11 @@ export function AlertsWorkCenter() {
   const groups = useMemo(() => groupWorkCenterByDriver(filtered), [filtered]);
   const counts = useMemo(() => workCenterCounts(items), [items]);
   const detailed = detailMode === "detailed";
+  const filtersAtDefaults = filter === "all" && !asText(search).trim();
+  const resetFilters = () => {
+    setFilter("all");
+    setSearch("");
+  };
 
   const setMode = (next: "compact" | "detailed") => {
     setDetailMode(next);
@@ -538,6 +546,36 @@ export function AlertsWorkCenter() {
 
       {tab === "today" && (
         <>
+          <div
+            className="flex flex-wrap items-center gap-1.5"
+            role="group"
+            aria-label="Quick alert filters"
+          >
+            {QUICK_FILTERS.map((id) => {
+              const meta = WORK_CENTER_FILTERS.find((f) => f.id === id)!;
+              const on = filter === id;
+              const danger = id === "expired";
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => setFilter(id)}
+                  aria-pressed={on}
+                  data-quick-filter={id}
+                  className={cn(
+                    "inline-flex h-9 items-center gap-1.5 rounded-md border px-2.5 text-sm font-semibold",
+                    on && danger && "border-danger bg-danger text-primary-foreground",
+                    on && !danger && "border-primary bg-primary text-primary-foreground",
+                    !on && danger && "border-danger/40 text-danger hover:bg-danger-soft",
+                    !on && !danger && "border-border bg-card text-foreground hover:border-primary/50",
+                  )}
+                >
+                  {meta.label}
+                  <span className="opacity-80">{counts[id]}</span>
+                </button>
+              );
+            })}
+          </div>
           <div className="flex flex-wrap items-center gap-2">
             <label className="flex min-w-[12rem] flex-1 items-center gap-2 sm:max-w-xs">
               <span className="sr-only">Filter alerts</span>
@@ -564,6 +602,16 @@ export function AlertsWorkCenter() {
                 aria-label="Search alerts"
               />
             </div>
+            <button
+              type="button"
+              onClick={resetFilters}
+              disabled={filtersAtDefaults}
+              data-reset-filters
+              title="Reset filter and search"
+              className="inline-flex h-9 items-center gap-1.5 rounded-md border border-border bg-card px-2.5 text-sm font-semibold hover:border-primary disabled:cursor-default disabled:opacity-50"
+            >
+              <RotateCcw className="size-3.5" /> Reset
+            </button>
             <div
               className="inline-flex h-9 items-center rounded-md border border-border bg-card p-0.5"
               role="group"
@@ -604,6 +652,25 @@ export function AlertsWorkCenter() {
               <p className="mt-1 text-sm text-muted-foreground">
                 No drivers need attention here. Try All or clear search.
               </p>
+              {filter !== "expired" && counts.expired > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setFilter("expired")}
+                  className="mt-3 inline-flex items-center gap-1.5 rounded-md border border-danger/40 bg-danger-soft px-3 py-1.5 text-sm font-bold text-danger"
+                  data-jump-expired
+                >
+                  Show {counts.expired} expired
+                </button>
+              )}
+              {filter !== "all" && (
+                <button
+                  type="button"
+                  onClick={resetFilters}
+                  className="mt-3 ml-2 inline-flex items-center gap-1.5 rounded-md border border-border px-3 py-1.5 text-sm font-semibold"
+                >
+                  Reset filters
+                </button>
+              )}
             </div>
           ) : (
             <div className="compliance-today-scan space-y-1 pt-1">

@@ -92,7 +92,9 @@ export function DailySummary({
                 "ui-press flex flex-col items-start gap-1 rounded-xl border-2 border-transparent px-3 py-2.5 text-left transition hover:border-primary/40",
                 c.tone,
                 n === 0 && "opacity-70",
+                c.id === "expired" && n > 0 && "ring-2 ring-danger/50 ring-offset-1 ring-offset-background",
               )}
+              data-daily-chip={c.id}
             >
               <span className="flex items-center gap-1.5 text-[11px] font-extrabold tracking-wider uppercase opacity-90">
                 <Icon className="size-3.5" aria-hidden />

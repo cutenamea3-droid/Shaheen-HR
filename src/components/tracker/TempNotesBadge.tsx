@@ -20,13 +20,17 @@ export function TempNotesBadge({
   const count = countTempNotes(data, driverId);
   if (count <= 0) return null;
   const notes = collectTempNotes(data, driverId);
+  const preview = (notes[0]?.text ?? "").replace(/\s+/g, " ").trim().slice(0, 80);
+  const title = preview
+    ? `${count} temporary note${count > 1 ? "s" : ""} — ${preview}${preview.length >= 80 ? "…" : ""}`
+    : `${count} temporary note${count > 1 ? "s" : ""} — click to view`;
 
   return (
     <Popover>
       <PopoverTrigger asChild>
         <button
           type="button"
-          title={`${count} temporary note${count > 1 ? "s" : ""} — click to view`}
+          title={title}
           aria-label={`${count} temporary notes`}
           onClick={(e) => e.stopPropagation()}
           className={cn(

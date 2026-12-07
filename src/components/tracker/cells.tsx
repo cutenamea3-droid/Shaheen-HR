@@ -4,6 +4,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { cn } from "@/lib/utils";
 import {
   appliedExpiryView,
+  dateUrgencyCaption,
   fmtCell,
   normStatus,
   parseISO,
@@ -251,13 +252,15 @@ export function DateCell({
         />
       </div>
     );
-  // Date cell keeps the calendar date; when Applied, show countdown / overdue under it (expiration axis).
+  // Date cell keeps the calendar date; Applied shows expiration axis; otherwise show urgency when soon/overdue.
   const dateSub =
     appliedView && isDate
       ? appliedView.expiration
         ? `${appliedView.expiration} · ${appliedView.dateHint}`
         : appliedView.dateHint || null
-      : null;
+      : isDate
+        ? dateUrgencyCaption(safeValue)
+        : null;
   return (
     <button
       type="button"
@@ -276,7 +279,17 @@ export function DateCell({
         {isDate && <CalendarDays className="size-4 shrink-0 opacity-70" />}
         {safeValue.trim() ? fmtCell(safeValue) : "Add date"}
       </span>
-      {dateSub && <span className="text-xs font-bold leading-tight opacity-95">{dateSub}</span>}
+      {dateSub && (
+        <span
+          className={cn(
+            "text-xs font-bold leading-tight opacity-95",
+            /overdue|Expires today/i.test(dateSub) && "text-danger",
+          )}
+          data-date-urgency={dateSub}
+        >
+          {dateSub}
+        </span>
+      )}
     </button>
   );
 }

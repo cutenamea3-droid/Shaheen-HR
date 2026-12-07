@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
-import { Search, FolderOpen, Trash2, X, Printer } from "lucide-react";
+import { Search, FolderOpen, Trash2, X, Printer, RotateCcw, AlertTriangle } from "lucide-react";
 import { toast } from "sonner";
 import {
   Sheet,
@@ -122,6 +122,26 @@ export function DriverCards({
   const [tempNotesOnly, setTempNotesOnlyState] = useState(
     () => initialTempNotes ?? prefs.tempNotesOnly ?? false,
   );
+  /** Keep deep-link search in sync so Reset/reload cannot resurrect stale exp/scope. */
+  const syncDriversSearch = (next: {
+    scope?: ListScope;
+    exp?: ExpFilter;
+    tempNotesOnly?: boolean;
+  }) => {
+    const scope = next.scope ?? "company";
+    const nextExp = next.exp ?? "all";
+    const temp = next.tempNotesOnly ?? false;
+    void navigate({
+      to: "/drivers",
+      search: {
+        driver: undefined,
+        scope: scope === "company" ? undefined : scope,
+        exp: nextExp === "all" ? undefined : nextExp,
+        tempNotes: temp ? "1" : undefined,
+      },
+      replace: true,
+    });
+  };
   const setStatusFilter = (v: StatusFilter) => {
     // In-section only — do not persist Employment.
     setStatusFilterState(v);
@@ -130,10 +150,12 @@ export function DriverCards({
     setListScopeState(v);
     saveDriverCardsPrefs({ listScope: v, tempNotesOnly: false });
     setTempNotesOnlyState(false);
+    syncDriversSearch({ scope: v, exp, tempNotesOnly: false });
   };
   const setExp = (v: ExpFilter) => {
     setExpState(v);
     saveDriverCardsPrefs({ exp: v });
+    syncDriversSearch({ scope: listScope, exp: v, tempNotesOnly });
   };
   const setTempNotesOnly = (v: boolean) => {
     setTempNotesOnlyState(v);
@@ -144,9 +166,43 @@ export function DriverCards({
     if (v) {
       setStatusFilterState("all");
       setExpState("all");
+      syncDriversSearch({ scope: listScope, exp: "all", tempNotesOnly: true });
     } else {
       setStatusFilterState(COMPLIANCE_DEFAULT_EMPLOYMENT);
+      syncDriversSearch({ scope: listScope, exp, tempNotesOnly: false });
     }
+  };
+  const filtersAtDefaults =
+    statusFilter === COMPLIANCE_DEFAULT_EMPLOYMENT &&
+    listScope === "company" &&
+    exp === "all" &&
+    !tempNotesOnly &&
+    !asText(q).trim();
+  const resetFilters = () => {
+    setStatusFilterState(COMPLIANCE_DEFAULT_EMPLOYMENT);
+    setListScopeState("company");
+    setExpState("all");
+    setTempNotesOnlyState(false);
+    setQ("");
+    saveDriverCardsPrefs({
+      listScope: "company",
+      exp: "all",
+      tempNotesOnly: false,
+    });
+    syncDriversSearch({ scope: "company", exp: "all", tempNotesOnly: false });
+  };
+  const jumpExpired = () => {
+    setTempNotesOnlyState(false);
+    setListScopeState("company");
+    setStatusFilterState(COMPLIANCE_DEFAULT_EMPLOYMENT);
+    setExpState("expired");
+    setQ("");
+    saveDriverCardsPrefs({
+      listScope: "company",
+      exp: "expired",
+      tempNotesOnly: false,
+    });
+    syncDriversSearch({ scope: "company", exp: "expired", tempNotesOnly: false });
   };
   const view = useViewMode();
   const work = useWorkMode();
@@ -327,6 +383,25 @@ export function DriverCards({
           )}
         </FilterRack>
         <ExpirationFilter value={exp} onChange={setExp} />
+        <button
+          type="button"
+          onClick={jumpExpired}
+          className="inline-flex h-10 items-center gap-2 rounded-xl border-2 border-danger/40 bg-danger-soft px-3 text-sm font-bold text-danger shadow-card hover:border-danger"
+          title="Show company drivers with expired documents"
+          data-jump-expired
+        >
+          <AlertTriangle className="size-4" /> Expired
+        </button>
+        <button
+          type="button"
+          onClick={resetFilters}
+          disabled={filtersAtDefaults}
+          className="inline-flex h-10 items-center gap-2 rounded-xl border-2 bg-card px-3 text-sm font-bold shadow-card hover:border-primary disabled:cursor-default disabled:opacity-50"
+          title="Reset scope, employment, expiration, temp notes, and search"
+          data-reset-filters
+        >
+          <RotateCcw className="size-4" /> Reset filters
+        </button>
       </div>
       <div className="ui-lift ui-row-hover tracker-table-wrap">
         <table
