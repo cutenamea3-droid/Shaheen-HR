@@ -1,6 +1,12 @@
 /**
- * Separate A4 résumé — two-column, body 11.5–12.5pt, fills to ~0.5" of footer.
- * No empty cream bands. Metrics excluded while METRICS_PUBLIC is false.
+ * Two-page, text-searchable A4 résumé.
+ *
+ * Fixed layout is intentional: page 1 is experience + professional skills;
+ * page 2 is education, the original course certificate, projects, interests,
+ * contact and the applicant's *typed* signature. Every text field wraps,
+ * major sections are kept together, and guard rails reject footer overlaps.
+ *
+ * This generator does not alter the original Brains College certificate asset.
  */
 import { jsPDF } from "jspdf";
 import {
@@ -14,414 +20,357 @@ import {
   PROFILE,
   PROJECTS,
   SKILL_GROUPS,
-  type SkillItem,
 } from "./content";
 
-const INK: [number, number, number] = [26, 23, 20];
-const MUTED: [number, number, number] = [70, 64, 58];
+const INK: [number, number, number] = [26, 31, 43];
+const MUTED: [number, number, number] = [69, 77, 91];
 const VIOLET: [number, number, number] = [76, 29, 149];
-const LINE: [number, number, number] = [210, 204, 194];
+const LINE: [number, number, number] = [207, 211, 221];
+const MAX_BODY_Y = 274; // footer is drawn at 288, with a generous safe zone.
+const SIGNATURE_TOP = 259;
 
-const TONE_RGB: Record<SkillItem["tone"], [number, number, number]> = {
-  violet: [91, 33, 182],
-  teal: [15, 118, 110],
-  amber: [180, 83, 9],
-  rose: [190, 18, 60],
-  slate: [51, 65, 85],
-  indigo: [55, 48, 163],
+export type ResumeSectionBounds = {
+  page: number;
+  column: "left" | "right" | "full" | "signature";
+  title: string;
+  top: number;
+  bottom: number;
 };
 
-type Doc = jsPDF & { __y: number };
+type Doc = jsPDF & { __y: number; __sections: ResumeSectionBounds[] };
 
-function wrap(doc: jsPDF, text: string, maxWidth: number): string[] {
-  return doc.splitTextToSize(text, maxWidth) as string[];
+function clean(text: string): string {
+  // Built-in PDF fonts cannot reliably render arbitrary Unicode/emojis.
+  return text
+    .replace(/[\u2013\u2014\u2212]/g, "-")
+    .replace(/[\u2018\u2019]/g, "'")
+    .replace(/[\u201c\u201d]/g, '"')
+    .replace(/\u00b7/g, " | ")
+    .replace(/\u2022/g, "-")
+    .replace(/\s+/g, " ")
+    .trim();
 }
 
-function colTitle(d: Doc, title: string, x: number, y: number, colW: number): number {
-  d.setTextColor(...INK);
-  d.setFont("helvetica", "bold");
-  d.setFontSize(12);
-  d.text(title.toUpperCase(), x, y);
-  d.setDrawColor(...VIOLET);
-  d.setLineWidth(0.5);
-  d.line(x, y + 1.8, x + 14, y + 1.8);
-  d.setDrawColor(...LINE);
-  d.setLineWidth(0.22);
-  d.line(x + 16, y + 1.8, x + colW, y + 1.8);
-  return y + 6.8;
+type ParagraphOptions = {
+  size?: number;
+  leading?: number;
+  after?: number;
+  color?: [number, number, number];
+  bold?: boolean;
+  italic?: boolean;
+  bottom?: number;
+};
+
+function paragraph(
+  doc: Doc,
+  value: string,
+  x: number,
+  y: number,
+  width: number,
+  opts: ParagraphOptions = {},
+): number {
+  const size = opts.size ?? 10.9;
+  const leading = opts.leading ?? 4.55;
+  const after = opts.after ?? 1.5;
+  const bottom = opts.bottom ?? MAX_BODY_Y;
+  const style = opts.bold ? "bold" : opts.italic ? "italic" : "normal";
+  doc.setFont("helvetica", style);
+  doc.setFontSize(size);
+  doc.setTextColor(...(opts.color ?? MUTED));
+  const lines = doc.splitTextToSize(clean(value), width) as string[];
+  if (!lines.length) return y;
+  const textEnd = y + (lines.length - 1) * leading;
+  if (textEnd > bottom + 0.01) {
+    throw new Error("CV text exceeds reserved page space: " + clean(value).slice(0, 90)
+      + " (baseline " + textEnd.toFixed(1) + "mm)");
+  }
+  doc.text(lines, x, y, { lineHeightFactor: leading * 72 / (25.4 * size) });
+  return y + lines.length * leading + after;
+}
+
+function section(
+  doc: Doc,
+  page: number,
+  column: ResumeSectionBounds["column"],
+  title: string,
+  x: number,
+  y: number,
+  width: number,
+  render: (startY: number) => number,
+  bottom = MAX_BODY_Y,
+): number {
+  doc.setPage(page);
+  if (y > bottom - 12) throw new Error("CV section starts too close to footer: " + title);
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(11.5);
+  doc.setTextColor(...INK);
+  doc.text(clean(title.toUpperCase()), x, y);
+  doc.setDrawColor(...VIOLET);
+  doc.setLineWidth(0.5);
+  doc.line(x, y + 2.3, x + 14, y + 2.3);
+  doc.setDrawColor(...LINE);
+  doc.setLineWidth(0.23);
+  doc.line(x + 16, y + 2.3, x + width, y + 2.3);
+  const end = render(y + 9);
+  if (end > bottom + 0.01) {
+    throw new Error("CV section would overlap footer or signature: " + title
+      + " ends " + end.toFixed(1) + "mm");
+  }
+  doc.__sections.push({ page, column, title, top: y, bottom: end });
+  return end;
+}
+
+function job(doc: Doc, info: (typeof EXPERIENCE)[number], x: number, y: number, width: number): number {
+  y = paragraph(doc, info.role, x, y, width, { size: 11.5, leading: 4.8, after: 0.4, color: INK, bold: true });
+  y = paragraph(doc, info.time + "  |  " + info.company, x, y, width, {
+    size: 10.0, leading: 4.25, after: 0.65, color: VIOLET,
+  });
+  y = paragraph(doc, info.text, x, y, width, { size: 10.65, leading: 4.48, after: 0.5 });
+  // The job statement above contains the scope; bullets add distinct responsibilities.
+  const bullets = info.current ? info.bullets.slice(0, 2) : info.bullets.slice(0, 1);
+  for (const bullet of bullets) {
+    y = paragraph(doc, "- " + bullet, x + 1.25, y, width - 1.5, {
+      size: 10.35, leading: 4.37, after: 0.45,
+    });
+  }
+  return y + 4.0;
+}
+
+function education(doc: Doc, item: (typeof EDUCATION)[number], x: number, y: number, width: number): number {
+  y = paragraph(doc, item.title, x, y, width, { size: 11.25, leading: 4.7, bold: true, color: INK, after: 0.2 });
+  y = paragraph(doc, item.place + "  |  " + item.note, x, y, width, {
+    size: 9.9, leading: 4.25, color: VIOLET, after: 0.4,
+  });
+  y = paragraph(doc, item.detail, x, y, width, { size: 10.55, leading: 4.45, after: 0.6 });
+  return y + 3.4;
+}
+
+function project(doc: Doc, item: (typeof PROJECTS)[number], x: number, y: number, width: number): number {
+  y = paragraph(doc, item.name, x, y, width, { size: 11.5, bold: true, color: INK, leading: 4.8, after: 0.7 });
+  y = paragraph(doc, item.summary, x, y, width, { size: 10.65, leading: 4.5, after: 0.8 });
+  for (const outcome of item.outcomes) {
+    y = paragraph(doc, "- " + outcome, x + 1.2, y, width - 1.5, {
+      size: 10.45, leading: 4.4, after: 0.25,
+    });
+  }
+  y = paragraph(doc, "Tools: " + item.stack.join(", "), x, y, width, {
+    size: 9.7, leading: 4.15, color: VIOLET, after: 2,
+  });
+  return y + 4;
+}
+
+function drawSignature(doc: Doc, page: number, x: number, width: number) {
+  doc.setPage(page);
+  doc.setFont("times", "italic");
+  doc.setFontSize(16);
+  doc.setTextColor(...VIOLET);
+  doc.text(PROFILE.fullName, x + 1, SIGNATURE_TOP + 3.7);
+  doc.setDrawColor(...INK);
+  doc.setLineWidth(0.35);
+  doc.line(x, SIGNATURE_TOP + 7, x + width, SIGNATURE_TOP + 7);
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(9.5);
+  doc.setTextColor(...MUTED);
+  doc.text("Applicant signature (typed)", x, SIGNATURE_TOP + 12);
+  doc.__sections.push({
+    page, column: "signature", title: "Typed applicant signature",
+    top: SIGNATURE_TOP, bottom: SIGNATURE_TOP + 12,
+  });
 }
 
 export function buildResumePdf(): jsPDF {
   const doc = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" }) as Doc;
+  doc.__sections = [];
+  doc.setProperties({
+    title: PROFILE.fullName + " - Curriculum Vitae",
+    subject: "Professional résumé with Office Management certificate and work history",
+    author: PROFILE.fullName,
+  });
   const pageW = doc.internal.pageSize.getWidth();
   const pageH = doc.internal.pageSize.getHeight();
   const margin = 11;
   const contentW = pageW - margin * 2;
-  const gutter = 5.5;
+  const gutter = 7.5;
   const colW = (contentW - gutter) / 2;
   const leftX = margin;
   const rightX = margin + colW + gutter;
-  const footerY = pageH - 8;
-  const maxY = footerY - 11; // ~0.43"
+  const footerY = pageH - 9;
 
-  let y = margin;
+  // PAGE 1 - Contact, profile, complete professional history and capabilities.
+  let y = 17;
   doc.setTextColor(...INK);
   doc.setFont("times", "bold");
   doc.setFontSize(22);
   doc.text(PROFILE.fullName, margin, y);
-  y += 5.8;
-
+  y += 7.2;
   doc.setFont("helvetica", "bold");
   doc.setFontSize(11.5);
   doc.setTextColor(...VIOLET);
-  doc.text(`${PROFILE.role}  ·  ${PROFILE.company}`, margin, y);
-  y += 4.6;
-
+  doc.text(clean(PROFILE.role + "  |  " + PROFILE.company), margin, y);
+  y += 5.5;
   doc.setFont("helvetica", "normal");
-  doc.setFontSize(11);
+  doc.setFontSize(10.7);
   doc.setTextColor(...MUTED);
-  doc.text(`${PROFILE.location}  ·  ${PROFILE.phone}  ·  ${PROFILE.email}`, margin, y);
-  y += 3.6;
+  doc.text(clean(PROFILE.location + "  |  " + PROFILE.phone + "  |  " + PROFILE.email), margin, y);
+  y += 4.5;
   doc.setDrawColor(...INK);
-  doc.setLineWidth(0.5);
+  doc.setLineWidth(0.4);
   doc.line(margin, y, pageW - margin, y);
-  y += 4.6;
+  y += 7.5;
 
-  doc.setFont("helvetica", "bold");
-  doc.setFontSize(12);
-  doc.setTextColor(...INK);
-  doc.text("PROFILE", margin, y);
-  y += 1.8;
-  doc.setDrawColor(...VIOLET);
-  doc.setLineWidth(0.5);
-  doc.line(margin, y, margin + 14, y);
-  doc.setDrawColor(...LINE);
-  doc.setLineWidth(0.22);
-  doc.line(margin + 16, y, pageW - margin, y);
-  y += 5;
-
-  doc.setFont("helvetica", "normal");
-  doc.setFontSize(11.8);
-  doc.setTextColor(...MUTED);
-  const summary = wrap(doc, PROFILE.summary, contentW);
-  doc.text(summary, margin, y);
-  y += summary.length * 4.9 + 2.4;
-
+  y = section(doc, 1, "full", "Professional profile", margin, y, contentW, (start) =>
+    paragraph(doc, PROFILE.summary, margin, start, contentW, {
+      size: 11.4, leading: 4.85, after: 2.3,
+    }),
+  );
   if (METRICS_PUBLIC) {
-    for (const m of METRICS) {
-      doc.text(`•  ${m.value} — ${m.caption}`, margin, y);
-      y += 4.6;
+    for (const item of METRICS) {
+      y = paragraph(doc, item.value + " - " + item.caption, margin, y, contentW, {
+        size: 10.3, leading: 4.5, after: 0.6,
+      });
     }
   }
+  const workTop = Math.max(66, y + 6);
 
-  let yL = y;
-  let yR = y;
+  let leftY = section(doc, 1, "left", "Professional experience", leftX, workTop, colW, (start) => {
+    let yy = start;
+    for (const item of EXPERIENCE.slice(0, 3)) yy = job(doc, item, leftX, yy, colW);
+    return yy;
+  });
+  let rightY = section(doc, 1, "right", "Earlier experience", rightX, workTop, colW, (start) => {
+    let yy = start;
+    for (const item of EXPERIENCE.slice(3)) yy = job(doc, item, rightX, yy, colW);
+    return yy;
+  });
 
-  // LEFT Skills — flowing chips at 11.5pt
-  yL = colTitle(doc, "Skills", leftX, yL, colW);
-  for (const group of SKILL_GROUPS) {
-    doc.setFont("helvetica", "bold");
-    doc.setFontSize(10.8);
-    doc.setTextColor(...VIOLET);
-    doc.text(group.label.toUpperCase(), leftX, yL);
-    yL += 4.8;
-    let cx = leftX;
-    const rowH = 5.5;
-    doc.setFont("helvetica", "normal");
-    doc.setFontSize(11.5);
-    for (let i = 0; i < group.items.length; i++) {
-      const item = group.items[i]!;
-      const rgb = TONE_RGB[item.tone];
-      const w = doc.getTextWidth(item.label) + 4.6 + (i < group.items.length - 1 ? 3 : 0);
-      if (cx + w > leftX + colW && cx > leftX) {
-        cx = leftX;
-        yL += rowH;
-      }
-      doc.setFillColor(rgb[0], rgb[1], rgb[2]);
-      doc.circle(cx + 1.2, yL - 1.15, 1.1, "F");
-      doc.setTextColor(...INK);
-      doc.text(item.label, cx + 3.5, yL);
-      cx += w;
+  // Skills are in the same row across the columns, so no text can intrude
+  // into a work-experience paragraph in the adjacent column.
+  const skillsTop = Math.max(leftY, rightY) + 5;
+  leftY = section(doc, 1, "left", "HR and sales skills", leftX, skillsTop, colW, (start) => {
+    let yy = start;
+    for (const group of SKILL_GROUPS.slice(0, 2)) {
+      yy = paragraph(doc, group.label, leftX, yy, colW, { size: 10.6, bold: true, color: VIOLET, leading: 4.5, after: 0.6 });
+      yy = paragraph(doc, group.items.map(item => item.label).join(" | "), leftX, yy, colW, {
+        size: 10.45, leading: 4.4, after: 2.0,
+      });
     }
-    yL += rowH + 1.8;
-  }
+    return yy;
+  });
+  rightY = section(doc, 1, "right", "Technology and marketing skills", rightX, skillsTop, colW, (start) => {
+    let yy = start;
+    for (const group of SKILL_GROUPS.slice(2, 4)) {
+      yy = paragraph(doc, group.label, rightX, yy, colW, { size: 10.6, bold: true, color: VIOLET, leading: 4.5, after: 0.6 });
+      yy = paragraph(doc, group.items.map(item => item.label).join(" | "), rightX, yy, colW, {
+        size: 10.45, leading: 4.4, after: 2.0,
+      });
+    }
+    return yy;
+  });
 
-  // LEFT Education
-  yL = colTitle(doc, "Education", leftX, yL, colW);
-  for (const ed of EDUCATION) {
-    doc.setFont("helvetica", "bold");
-    doc.setFontSize(11.5);
-    doc.setTextColor(...INK);
-    const titles = wrap(doc, ed.title, colW);
-    doc.text(titles, leftX, yL);
-    yL += titles.length * 4.5 + 0.4;
-    doc.setFont("helvetica", "normal");
-    doc.setFontSize(11);
-    doc.setTextColor(...VIOLET);
-    doc.text(`${ed.place}  ·  ${ed.note}`, leftX, yL);
-    yL += 4.3;
-    doc.setTextColor(...MUTED);
-    doc.setFontSize(11.2);
-    const detail = wrap(doc, ed.detail, colW);
-    doc.text(detail, leftX, yL);
-    yL += detail.length * 4.5 + 2.6;
-  }
-
-  // LEFT Languages
-  yL = colTitle(doc, "Languages", leftX, yL, colW);
-  for (const lang of LANGUAGES) {
-    doc.setFont("helvetica", "bold");
-    doc.setFontSize(11.5);
-    doc.setTextColor(...INK);
-    doc.text(`${lang.name} · ${lang.level}`, leftX, yL);
-    yL += 5.4;
-  }
-
-  // LEFT Original Brains College Office Management certificate (owner-supplied image).
-  yL += 0.6;
-  yL = colTitle(doc, "Course certificate", leftX, yL, colW);
-  doc.setFont("helvetica", "bold");
-  doc.setFontSize(10.8);
+  // PAGE 2 - Education, certificate, portfolio projects, interests and signature.
+  doc.addPage();
+  doc.setFont("times", "bold");
   doc.setTextColor(...INK);
-  const courseTitle = wrap(doc, COURSE_RECORD.title, colW);
-  doc.text(courseTitle, leftX, yL);
-  yL += courseTitle.length * 4.35 + 0.2;
-  doc.setFont("helvetica", "normal");
-  doc.setFontSize(10.1);
+  doc.setFontSize(20);
+  doc.text(PROFILE.fullName, margin, 17);
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(10.9);
   doc.setTextColor(...VIOLET);
-  const provider = wrap(doc, `${COURSE_RECORD.provider} | ${COURSE_RECORD.duration}`, colW);
-  doc.text(provider, leftX, yL);
-  yL += provider.length * 4.2 + 0.4;
-  doc.setTextColor(...MUTED);
-  doc.setFontSize(10.6);
-  const courseBody = wrap(doc, `Grade ${COURSE_RECORD.grade} | Date ${COURSE_RECORD.date} | Ref. ${COURSE_RECORD.reference} | Windows, Excel, Word, PowerPoint, Access, Inpage & hardware tips.`, colW);
-  doc.text(courseBody, leftX, yL);
-  yL += courseBody.length * 4.3 + 2;
+  doc.text("EDUCATION, CERTIFICATION & SELECTED WORK", margin, 23.8);
+  doc.setDrawColor(...LINE);
+  doc.setLineWidth(0.35);
+  doc.line(margin, 28.5, pageW - margin, 28.5);
 
-  // RIGHT Experience. Defer overflow instead of silently omitting earlier jobs.
-  const deferredJobs: (typeof EXPERIENCE)[number][] = [];
-  yR = colTitle(doc, "Experience", rightX, yR, colW);
-  for (const job of EXPERIENCE) {
-    const roles = wrap(doc, job.role, colW);
-    const shortBullets = job.current ? job.bullets.slice(0, 2) : job.bullets.slice(0, 1);
-    const bulletLines = shortBullets.flatMap((bullet) => wrap(doc, "- " + bullet, colW));
-    const requiredHeight = roles.length * 4.5 + 4.5 + bulletLines.length * 4.6 + 3.5;
-    if (yR + requiredHeight > maxY - 38 || deferredJobs.length > 0) {
-      deferredJobs.push(job);
-      continue;
-    }
-    doc.setFont("helvetica", "bold");
-    doc.setFontSize(11.5);
-    doc.setTextColor(...INK);
-    doc.text(roles, rightX, yR);
-    yR += roles.length * 4.5;
-    doc.setFontSize(10.8);
-    doc.setTextColor(...VIOLET);
-    doc.text(`${job.time}  -  ${job.company}`, rightX, yR);
-    yR += 4.5;
-    doc.setFont("helvetica", "normal");
-    doc.setFontSize(11.1);
-    doc.setTextColor(...MUTED);
-    for (const bullet of shortBullets) {
-      const lines = wrap(doc, "- " + bullet, colW);
-      doc.text(lines, rightX, yR);
-      yR += lines.length * 4.6 + 0.5;
-    }
-    yR += 2.2;
-  }
+  leftY = section(doc, 2, "left", "Education", leftX, 38, colW, (start) => {
+    let yy = start;
+    for (const item of EDUCATION) yy = education(doc, item, leftX, yy, colW);
+    return yy;
+  });
 
-  // Project section can flow to page 2 when needed, never silently omitted.
-  const deferredProjects: (typeof PROJECTS)[number][] = [];
-  const blurbs: Record<string, string> = {
-    compliance: "Fleet compliance workspace for driver documents, medical cards, drug tests, and renewal plans with expiry-aware alerts.",
-    admin: "Isolated HR desk for attendance, directory, expenses, and payroll workflows - separated from driver compliance.",
-  };
-  if (deferredJobs.length > 0 || yR > maxY - 86) {
-    deferredProjects.push(...PROJECTS);
-  } else {
-    yR = colTitle(doc, "Selected projects", rightX, yR, colW);
-    for (const project of PROJECTS) {
-      const body = wrap(doc, blurbs[project.id] ?? project.summary, colW);
-      const outLines = project.outcomes.flatMap((o) => wrap(doc, "- " + o, colW));
-      const height = 4.6 + body.length * 4.6 + outLines.length * 4.5 + 8;
-      if (yR + height > maxY - 3) {
-        deferredProjects.push(project);
-        continue;
-      }
-      doc.setFont("helvetica", "bold");
-      doc.setFontSize(11.2);
-      doc.setTextColor(...INK);
-      doc.text(project.name, rightX, yR);
-      yR += 4.6;
-      doc.setFont("helvetica", "normal");
-      doc.setFontSize(11);
-      doc.setTextColor(...MUTED);
-      doc.text(body, rightX, yR);
-      yR += body.length * 4.6 + 1;
-      for (const outcome of project.outcomes) {
-        const lines = wrap(doc, "- " + outcome, colW);
-        doc.text(lines, rightX, yR);
-        yR += lines.length * 4.5 + 0.45;
-      }
-      yR += 2.8;
-    }
-  }
+  leftY = section(doc, 2, "left", "Office Management certificate", leftX, leftY + 3, colW, (start) => {
+    let yy = start;
+    yy = paragraph(doc, COURSE_RECORD.title, leftX, yy, colW, {
+      size: 11.35, leading: 4.8, bold: true, color: INK, after: 0.8,
+    });
+    yy = paragraph(doc, COURSE_RECORD.provider, leftX, yy, colW, {
+      size: 10.2, leading: 4.3, color: VIOLET, after: 0.8,
+    });
+    yy = paragraph(doc, COURSE_RECORD.duration + " | Grade " + COURSE_RECORD.grade
+      + " | Date " + COURSE_RECORD.date + " | Ref. " + COURSE_RECORD.reference, leftX, yy, colW, {
+      size: 10.15, leading: 4.3, after: 0.9,
+    });
+    yy = paragraph(doc, "Course components: " + COURSE_RECORD.modules.join(", "), leftX, yy, colW, {
+      size: 10.55, leading: 4.45, after: 0.8,
+    });
+    yy = paragraph(doc, "Original certificate image can be viewed or downloaded from my CV portfolio.", leftX, yy, colW, {
+      size: 9.8, leading: 4.15, color: VIOLET, after: 1,
+    });
+    return yy;
+  });
 
-  // Fill shorter column with contact until ~maxY
-  const fillContact = (x: number, start: number) => {
-    let cy = start + 1;
-    if (cy + 14 > maxY) return start;
-    cy = colTitle(doc, "Contact", x, cy, colW);
-    doc.setFont("helvetica", "normal");
-    doc.setFontSize(11.2);
-    doc.setTextColor(...MUTED);
+  leftY = section(doc, 2, "left", "Languages", leftX, leftY + 4, colW, (start) => {
+    let yy = start;
+    for (const lang of LANGUAGES) {
+      yy = paragraph(doc, lang.name + " - " + lang.level, leftX, yy, colW, {
+        size: 10.8, leading: 4.4, bold: true, color: INK, after: 0.2,
+      });
+    }
+    return yy;
+  });
+
+  rightY = section(doc, 2, "right", "Selected projects", rightX, 38, colW, (start) => {
+    let yy = start;
+    for (const item of PROJECTS) yy = project(doc, item, rightX, yy, colW);
+    return yy;
+  }, 243);
+
+  rightY = section(doc, 2, "right", "Interests and learning", rightX, rightY + 3, colW, (start) => {
+    let yy = start;
+    for (const interest of INTERESTS) {
+      yy = paragraph(doc, interest.title, rightX, yy, colW, {
+        size: 10.8, leading: 4.5, color: INK, bold: true, after: 0.5, bottom: 246,
+      });
+      yy = paragraph(doc, interest.text, rightX, yy, colW, {
+        size: 10.45, leading: 4.36, after: 2.2, bottom: 246,
+      });
+    }
+    return yy;
+  }, 248);
+
+  rightY = section(doc, 2, "right", "Contact", rightX, rightY + 2, colW, (start) => {
+    let yy = start;
     for (const line of [
-      `${PROFILE.location}  ·  ${PROFILE.phone}`,
+      PROFILE.location + " | " + PROFILE.phone,
       PROFILE.email,
-      "Interactive portfolio at /cv (separate surface).",
-      "References available on request after owner confirmation.",
-      "Open to HR operations, compliance tooling, and sales-adjacent roles.",
+      "Portfolio: shaheen-hr.pages.dev/cv",
+      "References available on request.",
     ]) {
-      const w = wrap(doc, line, colW);
-      if (cy + w.length * 4.6 > maxY) break;
-      doc.text(w, x, cy);
-      cy += w.length * 4.6 + 1.2;
+      yy = paragraph(doc, line, rightX, yy, colW, {
+        size: 10.3, leading: 4.3, after: 0.4, bottom: 251,
+      });
     }
-    return cy;
-  };
+    return yy;
+  }, 251);
 
-  // Prefer filling the shorter column first so heights stay balanced
-  if (yL <= yR) {
-    yL = fillContact(leftX, yL);
-    if (yR < maxY - 14) yR = fillContact(rightX, yR);
-  } else {
-    yR = fillContact(rightX, yR);
-    if (yL < maxY - 14) yL = fillContact(leftX, yL);
+  if (rightY > SIGNATURE_TOP - 5.5) {
+    throw new Error("CV contact must not run into applicant signature");
   }
+  drawSignature(doc, 2, rightX, colW);
 
-  const fillNotes = (x: number, start: number) => {
-    let cy = start + 0.8;
-    if (cy + 12 > maxY) return start;
-    cy = colTitle(doc, "Notes", x, cy, colW);
-    doc.setFont("helvetica", "normal");
-    doc.setFontSize(11);
-    doc.setTextColor(...MUTED);
-    for (const line of [
-      "A4 résumé for applications — facts only from confirmed CV content.",
-      "Verified metrics remain gated until owner confirmation.",
-    ]) {
-      const w = wrap(doc, line, colW);
-      if (cy + w.length * 4.5 > maxY) break;
-      doc.text(w, x, cy);
-      cy += w.length * 4.5 + 1.1;
-    }
-    return cy;
-  };
-  // Pad whichever column is still short
-  if (yL < yR - 8 && yL < maxY - 14) yL = fillNotes(leftX, yL);
-  if (yR < yL - 8 && yR < maxY - 14) yR = fillNotes(rightX, yR);
-  if (yL < maxY - 14) yL = fillNotes(leftX, yL);
-  if (yR < maxY - 14) yR = fillNotes(rightX, yR);
-
-  // Optional continuation gives the 2020 hardware role and portfolio projects room.
-  // No additional page is created if everything fits comfortably on page one.
-  if (deferredJobs.length > 0 || deferredProjects.length > 0) {
-    doc.addPage();
-    doc.setTextColor(...INK);
-    doc.setFont("times", "bold");
-    doc.setFontSize(21);
-    doc.text(PROFILE.fullName, margin, 17);
-    doc.setTextColor(...VIOLET);
-    doc.setFont("helvetica", "bold");
-    doc.setFontSize(11);
-    doc.text("EXPERIENCE & SELECTED WORK - CONTINUED", margin, 24);
-    doc.setDrawColor(...LINE);
-    doc.line(margin, 28, pageW - margin, 28);
-
-    let pyL = colTitle(doc, "Earlier experience", leftX, 39, colW);
-    for (const job of deferredJobs) {
-      const jobTitle = wrap(doc, job.role, colW);
-      doc.setFont("helvetica", "bold");
-      doc.setFontSize(11.5);
-      doc.setTextColor(...INK);
-      doc.text(jobTitle, leftX, pyL);
-      pyL += jobTitle.length * 4.5;
-      doc.setFont("helvetica", "normal");
-      doc.setFontSize(10.8);
-      doc.setTextColor(...VIOLET);
-      const whenPlace = wrap(doc, `${job.time} - ${job.company}`, colW);
-      doc.text(whenPlace, leftX, pyL);
-      pyL += whenPlace.length * 4.4 + 1.2;
-      doc.setTextColor(...MUTED);
-      for (const bullet of job.bullets) {
-        const lines = wrap(doc, "- " + bullet, colW);
-        doc.text(lines, leftX, pyL);
-        pyL += lines.length * 4.6 + 1;
-      }
-      pyL += 4;
-    }
-    pyL = colTitle(doc, "Office Management certificate", leftX, pyL + 3, colW);
-    doc.setFont("helvetica", "bold");
-    doc.setFontSize(11);
-    doc.setTextColor(...INK);
-    doc.text(wrap(doc, COURSE_RECORD.title, colW), leftX, pyL);
-    pyL += 10;
-    doc.setFont("helvetica", "normal");
-    doc.setFontSize(10.6);
-    doc.setTextColor(...MUTED);
-    const courseDetails = [
-      `${COURSE_RECORD.provider} - ${COURSE_RECORD.duration}`,
-      `Grade ${COURSE_RECORD.grade}; issued ${COURSE_RECORD.date}; reference ${COURSE_RECORD.reference}`,
-      "Course components: " + COURSE_RECORD.modules.join(", "),
-      "Original certificate image available in the CV portfolio.",
-    ];
-    for (const line of courseDetails) {
-      const lines = wrap(doc, line, colW);
-      if (pyL + lines.length * 4.5 > maxY) break;
-      doc.text(lines, leftX, pyL);
-      pyL += lines.length * 4.5 + 1.8;
-    }
-
-    let pyR = colTitle(doc, "Selected projects", rightX, 39, colW);
-    for (const project of deferredProjects) {
-      if (pyR > maxY - 36) break;
-      doc.setFont("helvetica", "bold");
-      doc.setFontSize(11.5);
-      doc.setTextColor(...INK);
-      doc.text(project.name, rightX, pyR);
-      pyR += 5.2;
-      doc.setFont("helvetica", "normal");
-      doc.setFontSize(11);
-      doc.setTextColor(...MUTED);
-      const para = wrap(doc, blurbs[project.id] ?? project.summary, colW);
-      doc.text(para, rightX, pyR);
-      pyR += para.length * 4.6 + 1;
-      for (const o of project.outcomes) {
-        const lines = wrap(doc, "- " + o, colW);
-        doc.text(lines, rightX, pyR);
-        pyR += lines.length * 4.5 + 0.6;
-      }
-      pyR += 5;
-    }
-  }
-
-  // Footer on every page: name left; "Page X of Y" right only when multi-page
+  // Matching footer on both pages, outside the content-safe area.
   const pageCount = doc.getNumberOfPages();
   for (let p = 1; p <= pageCount; p++) {
     doc.setPage(p);
     doc.setDrawColor(...LINE);
     doc.setLineWidth(0.25);
-    doc.line(margin, footerY - 3, pageW - margin, footerY - 3);
-    doc.setFont("helvetica", "normal");
-    doc.setFontSize(8.5);
+    doc.line(margin, footerY - 3.4, pageW - margin, footerY - 3.4);
     doc.setTextColor(...MUTED);
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(8.6);
     doc.text(PROFILE.fullName, margin, footerY);
-    if (pageCount > 1) {
-      doc.text(`Page ${p} of ${pageCount}`, pageW - margin, footerY, { align: "right" });
-    }
+    doc.text("Page " + p + " of " + pageCount, pageW - margin, footerY, { align: "right" });
   }
-
-  doc.__y = Math.max(yL, yR);
+  doc.__y = Math.max(leftY, rightY);
   return doc;
 }
 
