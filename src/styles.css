@@ -1644,7 +1644,7 @@ body:not(:has(.admin-theme)):not(:has(.cv-theme)) {
   cursor: pointer;
 }
 /* Firefox provides its own calendar glyph; avoid doubling it. */
-@supports (-moz-appearance: none) {
+@supports selector(input::-moz-focus-inner) {
   .admin-theme input:is([type="date"], [type="month"], [type="datetime-local"]) {
     background-image: none;
     padding-inline-end: 0.75rem;
