@@ -19,15 +19,16 @@ import {
   type DrugTestEvent,
 } from "@/lib/driver-hr/drug-tests";
 
+/** Pair-status chips — borders + alert theme (Missing CCF/MRO red; review/incomplete amber; Matched green). */
 export const DRUG_STATUS_TONE: Record<DrugPairStatus, string> = {
-  matched: "bg-ok-soft text-ok",
-  missing_fd: "bg-warn-soft text-warn",
-  missing_mr: "bg-warn-soft text-warn",
-  review_needed: "bg-warn-soft text-warn",
-  duplicate_review: "bg-danger-soft text-danger",
-  specimen_mismatch: "bg-warn-soft text-warn",
-  reason_mismatch: "bg-warn-soft text-warn",
-  incomplete: "bg-muted text-muted-foreground",
+  matched: "border border-ok/40 bg-ok-soft text-ok",
+  missing_fd: "border border-danger/40 bg-danger-soft text-danger",
+  missing_mr: "border border-danger/40 bg-danger-soft text-danger",
+  review_needed: "border border-warn/40 bg-warn-soft text-warn",
+  duplicate_review: "border border-danger/40 bg-danger-soft text-danger",
+  specimen_mismatch: "border border-danger/50 bg-warn-soft text-danger",
+  reason_mismatch: "border border-danger/50 bg-warn-soft text-danger",
+  incomplete: "border border-warn/40 bg-warn-soft text-warn",
 };
 
 export type DrugEventDraft = Omit<DrugTestEvent, "id" | "driverId" | "createdAt" | "deletedAt">;
