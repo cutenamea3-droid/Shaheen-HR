@@ -36,7 +36,7 @@ describe("Admin calendar icon rendering", () => {
     expect(css).toMatch(/::-webkit-calendar-picker-indicator\s*\{[^}]*display:\s*block;/);
     expect(css).toMatch(/::-webkit-calendar-picker-indicator\s*\{[^}]*cursor:\s*pointer;/);
     expect(css).not.toMatch(/::-webkit-calendar-picker-indicator\s*\{[^}]*pointer-events:\s*none;/);
-    expect(css).toContain("@supports (-moz-appearance: none)");
+    expect(css).toContain("@supports selector(input::-moz-focus-inner)");
   });
 
   it("does not replace the actual date inputs or their change-handling code", () => {
