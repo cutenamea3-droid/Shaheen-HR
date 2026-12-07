@@ -59,11 +59,35 @@ describe("Final CV split: Framer portfolio + A4 PDF", () => {
     expect(pdfSrc).toMatch(/PROFILE\.fullName/);
     expect(pdfSrc).not.toMatch(/Curriculum Vitae/);
     expect(pdfSrc).not.toMatch(/"A4 résumé"/);
-    expect(pdfSrc).toMatch(/Page \$\{p\} of \$\{pageCount\}/);
+    expect(pdfSrc).toContain('"Page " + p + " of " + pageCount');
     const { buildResumePdf } = await import("@/cv/resume-pdf");
     const pages = buildResumePdf().getNumberOfPages();
-    expect(pages).toBeGreaterThanOrEqual(1);
-    expect(pages).toBeLessThanOrEqual(2);
+    expect(pages).toBe(2);
+    const pdf = buildResumePdf() as ReturnType<typeof buildResumePdf> & {
+      __sections: Array<{ page: number; column: string; title: string; top: number; bottom: number }>;
+    };
+    const sections = pdf.__sections;
+    expect(sections.length).toBeGreaterThan(5);
+    for (const item of sections) {
+      expect(item.top, item.title).toBeGreaterThanOrEqual(0);
+      expect(item.bottom, item.title).toBeLessThanOrEqual(274);
+      expect(item.bottom, item.title).toBeGreaterThan(item.top);
+    }
+    // Sections in a given page and column must not collide or cross the A4 footer.
+    for (const page of [1, 2]) {
+      for (const column of ["left", "right"]) {
+        const ordered = sections.filter((item) => item.page === page && item.column === column).sort((a, b) => a.top - b.top);
+        for (let i = 1; i < ordered.length; i++) {
+          expect(ordered[i]!.top, ordered[i]!.title).toBeGreaterThanOrEqual(ordered[i - 1]!.bottom);
+        }
+      }
+    }
+    expect(sections.filter((entry) => /certificate/i.test(entry.title))).toHaveLength(1);
+    const signature = sections.find((entry) => entry.title === "Typed applicant signature");
+    expect(signature).toBeDefined();
+    expect(signature?.page).toBe(2);
+    expect(signature?.top).toBeGreaterThanOrEqual(250);
+    expect(pdf.output("arraybuffer").byteLength).toBeGreaterThan(20000);
   });
 
   it("preserves YOUSAF facts and sanitized projects", () => {
