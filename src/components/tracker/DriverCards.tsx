@@ -25,8 +25,10 @@ import {
   complianceScore,
   matchesExpFilter,
   rowDriverStatus,
+  rowIssueSurfaceClass,
   statusExpiryCol,
   type ExpFilter,
+  type RowIssueBorderKind,
 } from "@/lib/alerts";
 import { suggestPlanForCell } from "@/lib/plan-dates";
 import { countTempNotes, listScopeOf, matchesListScope, type ListScope } from "@/lib/driver-meta";
@@ -78,7 +80,7 @@ interface Driver {
   active: boolean;
   status: DriverStatus;
   issues: number;
-  issueBorder: "expired" | "missing" | "other" | "none";
+  issueBorder: RowIssueBorderKind;
   phone: string;
   cdl: string;
   state: string;
@@ -433,7 +435,7 @@ export function DriverCards({
                   id={"driver-" + d.driverId}
                   className={cn(
                     "border-b border-foreground/15 align-top",
-                    d.issues > 0 ? "bg-danger-row" : "bg-card",
+                    rowIssueSurfaceClass(d.issueBorder),
                     (d.status === "leave" || d.status === "inactive") && "opacity-70",
                   )}
                 >
@@ -443,7 +445,9 @@ export function DriverCards({
                       "px-4 py-3",
                       d.issueBorder === "expired" && "border-l-[6px] border-l-danger",
                       d.issueBorder === "missing" && "border-l-4 border-l-danger",
-                      d.issueBorder === "other" && "border-l-4 border-l-warn",
+                      d.issueBorder === "warn" && "border-l-4 border-l-warn",
+                      d.issueBorder === "applied" && "border-l-4 border-l-info",
+                      d.issueBorder === "note" && "border-l-4 border-l-warn",
                     )}
                   >
                     <div className="flex items-center gap-3">

@@ -20,6 +20,8 @@ import {
   isExpiredIssue,
   rowIsActive,
   rowIssueBorderKind,
+  rowIssueDotClass,
+  rowIssueSurfaceClass,
   statusExpiryCol,
 } from "@/lib/alerts";
 import { suggestPlanForCell } from "@/lib/plan-dates";
@@ -973,6 +975,8 @@ export function DataTable({
                   </tr>
                 );
               const { row, cellTone, issues, active } = it.a;
+              const borderKind = rowIssueBorderKind(issues);
+              const surface = rowIssueSurfaceClass(borderKind);
               return (
                 <tr
                   key={row.id}
@@ -986,7 +990,7 @@ export function DataTable({
                 >
                   <td
                     onClick={() => setSel(sel === row.id ? null : row.id)}
-                    data-issue-border={rowIssueBorderKind(issues)}
+                    data-issue-border={borderKind}
                     title={
                       isNewDriver(data, row.driverId)
                         ? "New Driver (onboarding) — not in company lists until Move to Active"
@@ -996,13 +1000,12 @@ export function DataTable({
                     }
                     className={cn(
                       "sticky left-0 z-10 cursor-pointer select-none border-b border-r border-foreground/35 px-2 py-1.5 align-top text-sm font-bold text-foreground",
-                      issues.length > 0 ? "bg-danger-row" : "bg-card",
-                      rowIssueBorderKind(issues) === "expired" &&
-                        "border-l-[6px] border-l-danger text-danger",
-                      rowIssueBorderKind(issues) === "missing" &&
-                        "border-l-4 border-l-danger text-danger",
-                      rowIssueBorderKind(issues) === "other" &&
-                        "border-l-4 border-l-warn text-warn",
+                      surface,
+                      borderKind === "expired" && "border-l-[6px] border-l-danger text-danger",
+                      borderKind === "missing" && "border-l-4 border-l-danger text-danger",
+                      borderKind === "warn" && "border-l-4 border-l-warn text-warn",
+                      borderKind === "applied" && "border-l-4 border-l-info text-info",
+                      borderKind === "note" && "border-l-4 border-l-warn text-note",
                     )}
                   >
                     <div className="relative h-full">
@@ -1014,7 +1017,7 @@ export function DataTable({
                       )}
                       {issues.length > 0 && (
                         <span
-                          className="tracker-status-dot mt-1 block bg-danger"
+                          className={cn("tracker-status-dot mt-1 block", rowIssueDotClass(borderKind))}
                           title={issues.map((x) => x.label).join("\n")}
                           aria-label={`${issues.length} issue${issues.length > 1 ? "s" : ""}`}
                         />
@@ -1042,7 +1045,7 @@ export function DataTable({
                           key={ci}
                           className={cn(
                             "border-b border-r border-foreground/35 px-2 py-1.5 align-top text-foreground",
-                            issues.length > 0 ? "bg-danger-row" : "bg-card",
+                            surface,
                             flagged && "tracker-cell-flag",
                             ci === 0 && "freeze-edge sticky left-[70px] z-10",
                           )}
@@ -1140,7 +1143,7 @@ export function DataTable({
                   <td
                     className={cn(
                       "border-b border-foreground/35 px-2 py-3 align-top",
-                      issues.length > 0 ? "bg-danger-row" : "bg-card",
+                      surface,
                     )}
                   >
                     {!view && (

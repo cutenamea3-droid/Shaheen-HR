@@ -11,16 +11,17 @@ test("styles.css locks enterprise brand hex tokens", () => {
   expect(css).toMatch(/--brand-soft-white:\s*#F7F8FA/i);
   expect(css).toMatch(/--brand-green:\s*#16845B/i);
   expect(css).toMatch(/--brand-blue:\s*#2563EB/i);
-  expect(css).toMatch(/--brand-red:\s*#CF3540/i);
+  expect(css).toMatch(/--brand-red:\s*#C62828/i);
 });
 
-test("styles.css keeps temp notes neutral and alerts on brand red", () => {
+test("styles.css keeps notes amber and alerts on urgent red", () => {
   const css = readFileSync(stylesPath, "utf8");
-  // Temp notes must not reuse danger/warn as their base token in :root
-  expect(css).toMatch(/\/\* Temp notes: neutral slate/);
-  expect(css).toMatch(/--danger:\s*var\(--brand-red/);
+  // Normal notes = amber attention; temp notes stay on info badge (never danger)
+  expect(css).toMatch(/\/\* Normal Notes attention: clear amber\/gold/);
+  expect(css).toMatch(/--danger:\s*#C62828/i);
   expect(css).toMatch(/--ok:\s*var\(--brand-green/);
   expect(css).toMatch(/--info:\s*var\(--brand-blue/);
+  expect(css).toMatch(/tracker-tempnote-badge/);
 });
 
 test("styles.css does not reintroduce soft-text GPU / blur traps", () => {

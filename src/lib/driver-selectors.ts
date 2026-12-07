@@ -155,8 +155,8 @@ export type DriverCardModel = {
   scope: ListScope;
   /** Issue count from primary rows only (duplicate empty rows ignored). */
   issues: number;
-  /** Left-border cue: expired vs missing vs other issues. */
-  issueBorder: "expired" | "missing" | "other" | "none";
+  /** Left-border cue: expired / missing / warn / applied / note. */
+  issueBorder: "expired" | "missing" | "warn" | "applied" | "note" | "none";
   statusTarget?: { sectionId: string; rowId: string; col: number };
   hasMultiRows: boolean;
 };
