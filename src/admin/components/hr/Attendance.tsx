@@ -22,6 +22,7 @@ import {
   useHrReminders,
 } from "@/admin/lib/hr-reminders";
 import { shiftIsoDay, useAdminDateHotkeys } from "@/admin/lib/admin-date-nav";
+import { useCompanyOffStore } from "@/admin/lib/company-off-store";
 import { useDensity, setDensity } from "@/lib/density";
 import { loadAttendancePrefs, saveAttendancePrefs } from "@/lib/uiprefs";
 import { SectionTitle, TimeInput, Toggle, Tone, todayStr } from "./common";
@@ -122,6 +123,14 @@ export function Attendance() {
     addLog,
   } = useApp();
   const recordAudit = useHrAuditHistory((s) => s.record);
+  const companyOffEvents = useCompanyOffStore((s) => s.events);
+  const isCompanyOffDay = useMemo(
+    () =>
+      (Array.isArray(companyOffEvents) ? companyOffEvents : []).some(
+        (ev) => asText(ev.date) === asText(date),
+      ),
+    [companyOffEvents, date],
+  );
   const machineTz = normalizeMachineTimeZone(settings.machineTimeZone ?? DEFAULT_MACHINE_TZ);
   // Soft-deleted (inactive) stay in app_state for history, but not in daily punch entry.
   const employees = useMemo(
@@ -235,11 +244,36 @@ export function Attendance() {
     return n;
   };
 
+  const emptyPresentCount = () =>
+    employees.filter((e) => {
+      const r = day[e.id];
+      if (!r) return false;
+      if (r.status !== "present" && r.status !== "half") return false;
+      return r.in == null && r.out == null && r.bin == null && r.bout == null;
+    }).length;
+
+  const companyOffPresentConflictCount = () => {
+    if (!isCompanyOffDay) return 0;
+    return employees.filter((e) => {
+      const r = day[e.id];
+      if (!r) return false;
+      if (r.status !== "present" && r.status !== "half") return false;
+      return !r.extraMarked && !r.doubleShift;
+    }).length;
+  };
+
   const save = async () => {
     const missingNow = employees.filter((e) => !day[e.id]).length;
     if (missingNow > 0) {
       const ok = confirm(
         `Save anyway? ${missingNow} still missing for ${prettyDate(date)}.`,
+      );
+      if (!ok) return;
+    }
+    const emptyPresent = emptyPresentCount();
+    if (emptyPresent > 0) {
+      const ok = confirm(
+        `${emptyPresent} Present/Half row(s) have no punches for ${prettyDate(date)}. Save anyway?`,
       );
       if (!ok) return;
     }
@@ -259,6 +293,65 @@ export function Attendance() {
     } else {
       setSaveMsg(result.message || "Save failed, try again");
     }
+  };
+
+  const bulkMarkAbsentMissing = () => {
+    if (monthClosed) return;
+    const targets = employees.filter((e) => !day[e.id]);
+    if (!targets.length) {
+      alert(`No Missing rows on ${prettyDate(date)}.`);
+      return;
+    }
+    const ok = confirm(
+      `Mark Absent for ${targets.length} remaining Missing employee(s) on ${prettyDate(date)}?\n\nThis writes Absent status only — no punches invented.`,
+    );
+    if (!ok) return;
+    for (const e of targets) {
+      setRec(date, e.id, { status: "absent", note: "Bulk Absent for remaining Missing" });
+    }
+    recordAudit({
+      who: hrActor(),
+      kind: "attendance_bulk_absent",
+      detail: `Bulk Absent ${targets.length} Missing on ${date}`,
+      month: month,
+    });
+    setAttFocus("inactive");
+    setSaveMsg(`Marked Absent for ${targets.length} — click Save to sync`);
+  };
+
+  const copyYesterdayLeave = () => {
+    if (monthClosed) return;
+    const yday = shiftIsoDay(date, -1);
+    const ymap = records[yday] ?? {};
+    const targets = employees.filter((e) => {
+      if (day[e.id]) return false;
+      const y = ymap[e.id];
+      return !!y && y.status === "leave";
+    });
+    if (!targets.length) {
+      alert(`No Missing employees who were on leave yesterday (${prettyDate(yday)}).`);
+      return;
+    }
+    const ok = confirm(
+      `Apply leave for ${targets.length} employee(s) still Missing today who were on leave ${prettyDate(yday)}?`,
+    );
+    if (!ok) return;
+    for (const e of targets) {
+      const y = ymap[e.id]!;
+      setRec(date, e.id, {
+        status: "leave",
+        leavePaid: y.leavePaid !== false,
+        note: y.note ? `Copied leave · ${y.note}` : "Copied leave from yesterday",
+      });
+    }
+    recordAudit({
+      who: hrActor(),
+      kind: "attendance_copy_leave",
+      detail: `Copied yesterday leave for ${targets.length} on ${date}`,
+      month,
+    });
+    setAttFocus("leave");
+    setSaveMsg(`Applied leave for ${targets.length} — click Save to sync`);
   };
 
   /** Fill dept start/end for active employees whose punch in & out are empty that day; then sync.
@@ -553,6 +646,26 @@ export function Attendance() {
             >
               Export this day
             </button>
+            <button
+              type="button"
+              className="btn-ghost"
+              disabled={monthClosed || missingCount === 0}
+              title="Mark Absent for remaining Missing rows"
+              onClick={bulkMarkAbsentMissing}
+              data-testid="att-bulk-absent-missing"
+            >
+              Bulk Absent Missing
+            </button>
+            <button
+              type="button"
+              className="btn-ghost"
+              disabled={monthClosed}
+              title="Apply leave for Missing employees who were on leave yesterday"
+              onClick={copyYesterdayLeave}
+              data-testid="att-copy-yesterday-leave"
+            >
+              Copy yesterday leave
+            </button>
             <button type="button" className="btn-ghost" onClick={() => void fillStandardTimes()}>
               Fill Standard Times
             </button>
@@ -628,6 +741,22 @@ export function Attendance() {
             onClick={() => setAttFocus("missing")}
           >
             Show Missing only
+          </button>
+        </div>
+      )}
+
+      {companyOffPresentConflictCount() > 0 && (
+        <div className="panel text-sm" role="status" data-testid="att-company-off-present-hint">
+          <span className="font-semibold">
+            Company Paid Off day: {companyOffPresentConflictCount()} Present/Half without Additional
+            Day — review before treating as normal pay (no auto-change).
+          </span>{" "}
+          <button
+            type="button"
+            className="font-semibold text-primary underline"
+            onClick={() => setAttFocus("review")}
+          >
+            Open Review
           </button>
         </div>
       )}
