@@ -8,7 +8,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { Link, useLocation, useRouter, useRouterState } from "@tanstack/react-router";
+import { Link, useLocation, useNavigate, useRouter, useRouterState } from "@tanstack/react-router";
 import {
   LayoutDashboard,
   FileText,
@@ -61,6 +61,7 @@ import {
   useLoaded,
   useSyncStatus,
 } from "@/lib/store";
+import { saveDriverCardsPrefs } from "@/lib/uiprefs";
 import { AlertsBell } from "./AlertsDrawer";
 import { QuickFind } from "./QuickFind";
 
@@ -187,7 +188,26 @@ function AppShellInner({ children }: { children: ReactNode }) {
   // Rehydrate density → documentElement dataset (local UI pref only).
   useDensity();
   const fileRef = useRef<HTMLInputElement>(null);
+  const navigate = useNavigate();
   useEffect(() => loadFromStorage(), []);
+  // Keyboard: E → Expired Driver Cards (ignore when typing in inputs).
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.key !== "e" && e.key !== "E") return;
+      const t = e.target as HTMLElement | null;
+      if (!t) return;
+      const tag = t.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || t.isContentEditable) {
+        return;
+      }
+      e.preventDefault();
+      saveDriverCardsPrefs({ exp: "expired", listScope: "company", tempNotesOnly: false });
+      void navigate({ to: "/drivers", search: { exp: "expired", scope: "company" } });
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [navigate]);
   const crumbs = useMemo(() => driverCrumbs(loc.pathname, title), [loc.pathname, title]);
 
   const counts = useMemo(() => {
