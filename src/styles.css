@@ -1518,15 +1518,19 @@ textarea {
 .text-note {
   color: var(--note);
 }
-/* Light mode — pin urgent reds to semantic danger tokens */
+/* Light mode — pin urgent reds (never self-referential var(--danger)) */
 html:not(.dark) .bg-danger,
 html:not(.dark) .text-danger,
 html:not(.dark) .bg-danger-soft,
 html:not(.dark) .bg-danger-row,
 html:not(.dark) .border-danger,
 html:not(.dark) .border-l-danger {
-  --danger: var(--danger, #C62828);
+  --danger: #C62828;
   --brand-red: #C62828;
+}
+html:not(.dark) .bg-danger {
+  background-color: #C62828;
+  color: #ffffff;
 }
 html:not(.dark) .text-danger {
   color: var(--danger-text, #991B1B);
