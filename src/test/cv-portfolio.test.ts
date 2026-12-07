@@ -83,37 +83,42 @@ describe("User-reported 2020 hardware work and training evidence", () => {
     expect(role?.role).toMatch(/Computer & Laptop Hardware Repair/);
   });
 
-  it("represents the Brains course as self-reported, never an issuer credential", () => {
-    expect(COURSE_RECORD.provider).toContain("Queen's Road");
-    expect(COURSE_RECORD.duration).toBe("3 months");
-    expect(COURSE_RECORD.modules.join(" ")).toMatch(/SEO|Search engine optimization/i);
-    expect(COURSE_RECORD.modules.join(" ")).toMatch(/Facebook/);
-    expect(COURSE_RECORD.modules.join(" ")).toMatch(/Instagram/);
-    expect(COURSE_RECORD.modules.join(" ")).toMatch(/Excel/);
-    expect(COURSE_RECORD.recordLabel).toMatch(/not an official/i);
-    expect(COURSE_RECORD.collegeContactUrl).toMatch(/^https:\/\/brainscollege\.edu\.pk\//);
+  it("records only the details shown on the uploaded original Office Management certificate", () => {
+    expect(COURSE_RECORD.title).toBe("Certificate in Office Management");
+    expect(COURSE_RECORD.provider).toContain("The Brains College");
+    expect(COURSE_RECORD.duration).toBe("Three (3) months");
+    expect(COURSE_RECORD.date).toBe("10/09/2023");
+    expect(COURSE_RECORD.grade).toBe("A");
+    expect(COURSE_RECORD.reference).toBe("23793");
+    expect(COURSE_RECORD.rollNumber).toBe("E-0012");
+    expect(COURSE_RECORD.modules).toEqual([
+      "Windows", "Internet", "Excel", "Power Point", "MS Word",
+      "Switch Max", "Microsoft Access", "Inpage", "Hardware Tips",
+    ]);
+    expect(JSON.stringify(COURSE_RECORD)).not.toMatch(/SEO|Facebook|Instagram|verification link|collegeContactUrl/i);
   });
 
-  it("has functioning view/download PDF actions, and issuer disclaimer", async () => {
+  it("uses original unedited certificate image with working View and Download actions", () => {
     const portfolio = readFileSync(resolve(process.cwd(), "src/cv/CvPortfolio.tsx"), "utf8");
-    const pdfSource = readFileSync(resolve(process.cwd(), "src/cv/personal-learning-record.ts"), "utf8");
-    expect(portfolio).toContain("viewPersonalLearningRecordPdf");
-    expect(portfolio).toContain("downloadPersonalLearningRecordPdf");
-    expect(portfolio).toContain("View record");
-    expect(portfolio).toContain("Download PDF");
-    expect(portfolio).toMatch(/Not an official or verified certificate/);
-    expect(pdfSource).toContain("buildPersonalLearningRecordPdf");
-    expect(pdfSource).toContain("pdf.output(\"blob\")");
-    expect(pdfSource).toContain("window.open(url");
-    expect(pdfSource).toMatch(/NOT AN OFFICIAL CERTIFICATE/);
-    const { buildPersonalLearningRecordPdf } = await import("@/cv/personal-learning-record");
-    const pdf = buildPersonalLearningRecordPdf();
-    expect(pdf.getNumberOfPages()).toBe(1);
-    expect(pdf.output("arraybuffer").byteLength).toBeGreaterThan(3000);
+    const pdfSource = readFileSync(resolve(process.cwd(), "src/cv/resume-pdf.ts"), "utf8");
+    expect(portfolio).toContain("View Certificate");
+    expect(portfolio).toContain("Download Certificate");
+    expect(portfolio).toContain('href={COURSE_RECORD.imageUrl}');
+    expect(portfolio).toContain('download={COURSE_RECORD.imageFilename}');
+    expect(portfolio).not.toMatch(/viewPersonalLearningRecordPdf|downloadPersonalLearningRecordPdf|Request an official certificate directly/);
+    expect(pdfSource).toContain("COURSE_RECORD.date");
+    expect(pdfSource).not.toContain("Self-reported training; NOT a verified or college-issued certificate.");
+    for (const publicRoot of ["public", "cv-site/public"]) {
+      const file = resolve(process.cwd(), publicRoot, "cv/brains-office-management-certificate.png");
+      expect(existsSync(file)).toBe(true);
+      const bytes = readFileSync(file);
+      expect(bytes.length).toBeGreaterThan(1_000_000);
+      expect(Array.from(bytes.subarray(0, 8))).toEqual([137, 80, 78, 71, 13, 10, 26, 10]);
+    }
   });
 
   it("both embedded and standalone CV surfaces have identical content, report and PDF generator", () => {
-    for (const file of ["content.ts", "CvPortfolio.tsx", "cv-portfolio.css", "resume-pdf.ts", "personal-learning-record.ts"]) {
+    for (const file of ["content.ts", "CvPortfolio.tsx", "cv-portfolio.css", "resume-pdf.ts"]) {
       const embedded = readFileSync(resolve(process.cwd(), "src/cv", file), "utf8");
       const standalone = readFileSync(resolve(process.cwd(), "cv-site/src", file), "utf8");
       expect(standalone, `CV copies differ: ${file}`).toBe(embedded);
