@@ -20,7 +20,7 @@ describe("Final CV split: Framer portfolio + A4 PDF", () => {
     expect(tsx).toMatch(/\/cv\/portrait\.(webp|jpg)/);
     expect(tsx).not.toMatch(/cv-now/);
     const resumeSrc = readFileSync(resolve(process.cwd(), "src/cv/resume-pdf.ts"), "utf8");
-    expect(resumeSrc).not.toMatch(/addImage|\/cv\/portrait/);
+    expect(resumeSrc).not.toMatch(/\/cv\/portrait/); // signature artwork is allowed, profile photo is not
     // Prior desktop hero scale; mobile override keeps narrow widths safe
     expect(css).toMatch(/clamp\(3\.6em,\s*7\.2vw,\s*5\.5em\)/);
     expect(css).toMatch(/clamp\(2\.55em,\s*11vw,\s*3\.6em\)/);
