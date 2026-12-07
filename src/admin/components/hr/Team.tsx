@@ -2,6 +2,7 @@ import { useMemo, useRef, useState } from "react";
 import { normalizeDept, normalizeEmployee, useApp } from "@/admin/lib/store";
 import { fmtTime, leaveBalance } from "@/admin/lib/calc";
 import { normalizeAssignments } from "@/admin/lib/shift-assignment";
+import { buildBankToAccountingReminder, useHrReminders } from "@/admin/lib/hr-reminders";
 import type { Dept, Employee } from "@/admin/lib/types";
 import { SectionTitle, Toggle, todayStr } from "./common";
 
@@ -37,6 +38,7 @@ export function Team() {
   const [deptId, setDeptId] = useState(depts[0]?.id ?? "");
   const [after, setAfter] = useState(false);
   const [deptEffectiveFrom, setDeptEffectiveFrom] = useState(todayStr());
+  const addSystemReminder = useHrReminders((s) => s.addSystem);
 
   return (
     <div className="space-y-4">
@@ -57,6 +59,16 @@ export function Team() {
             joinMonth: todayStr().slice(0, 7),
             openingLeave: 0,
           });
+          const created = useApp.getState().employees.at(-1);
+          if (created?.id) {
+            addSystemReminder(
+              buildBankToAccountingReminder({
+                employeeId: created.id,
+                employeeName: created.name,
+                due: todayStr(),
+              }),
+            );
+          }
           setName("");
           setAfter(false);
         }}
