@@ -1612,6 +1612,45 @@ body:not(:has(.admin-theme)):not(:has(.cv-theme)) {
 .admin-theme .field {
   border-radius: 0.65rem;
 }
+/* HR & Attendance native date controls — always show a clear calendar symbol.
+   Keep the browser's real picker hit area (invisible native glyph), so clicking the
+   calendar still opens the native date picker. Never affects Driver Compliance. */
+.admin-theme input:is([type="date"], [type="month"], [type="datetime-local"]) {
+  position: relative;
+  box-sizing: border-box;
+  padding-inline-end: 2.5rem;
+  background-image: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2224%22%20height%3D%2224%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22%23475569%22%20stroke-width%3D%222%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Crect%20x%3D%223%22%20y%3D%225%22%20width%3D%2218%22%20height%3D%2216%22%20rx%3D%222%22%2F%3E%3Cpath%20d%3D%22M7%203v4M17%203v4M3%2010h18%22%2F%3E%3Cpath%20d%3D%22M8%2015h3M15%2015h1%22%2F%3E%3C%2Fsvg%3E");
+  background-repeat: no-repeat;
+  background-position: right 0.85rem center;
+  background-size: 1.125rem 1.125rem;
+}
+.dark .admin-theme input:is([type="date"], [type="month"], [type="datetime-local"]) {
+  background-image: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2224%22%20height%3D%2224%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22%23cbd5e1%22%20stroke-width%3D%222%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Crect%20x%3D%223%22%20y%3D%225%22%20width%3D%2218%22%20height%3D%2216%22%20rx%3D%222%22%2F%3E%3Cpath%20d%3D%22M7%203v4M17%203v4M3%2010h18%22%2F%3E%3Cpath%20d%3D%22M8%2015h3M15%2015h1%22%2F%3E%3C%2Fsvg%3E");
+}
+/* Native Chromium calendar indicator stays as a clickable hit target over the
+   visible calendar artwork instead of relying on OS/browser glyph rendering. */
+.admin-theme input:is([type="date"], [type="month"], [type="datetime-local"])::-webkit-calendar-picker-indicator {
+  display: block;
+  position: absolute;
+  right: 0.55rem;
+  top: 50%;
+  transform: translateY(-50%);
+  box-sizing: border-box;
+  width: 1.65rem;
+  height: 1.65rem;
+  margin: 0;
+  padding: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+/* Firefox provides its own calendar glyph; avoid doubling it. */
+@supports (-moz-appearance: none) {
+  .admin-theme input:is([type="date"], [type="month"], [type="datetime-local"]) {
+    background-image: none;
+    padding-inline-end: 0.75rem;
+  }
+}
+
 /* Avoid residual glow blur regression */
 .ui-glow::before,
 .panel::before {
