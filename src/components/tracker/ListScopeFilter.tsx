@@ -29,13 +29,14 @@ export function ListScopeFilter({
             key={s}
             type="button"
             onClick={() => onChange(s)}
+            onDoubleClick={() => onChange("company")}
             aria-pressed={value === s}
             title={
               s === "company"
                 ? "Company drivers (excludes New and Owner Operators)"
                 : s === "owner_operator"
-                  ? "Owner Operators — management class, not Inactive"
-                  : "New Drivers — onboarding only until moved to Active"
+                  ? "Owner Operators — management class, not Inactive · double-click any chip to reset to Company"
+                  : "New Drivers — onboarding only until moved to Active · double-click any chip to reset to Company"
             }
             className={cn("tracker-filter-btn", value === s && "tracker-filter-btn-on")}
           >

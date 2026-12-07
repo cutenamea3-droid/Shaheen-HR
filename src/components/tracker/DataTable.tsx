@@ -11,7 +11,10 @@ import {
   Bell,
   UserPlus,
   RotateCcw,
+  FileDown,
+  Printer,
 } from "lucide-react";
+import { toast } from "sonner";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
 import {
@@ -41,11 +44,16 @@ import {
   rowHasMultipleActive,
   type ClearinghouseQueryFilter,
 } from "@/lib/clearinghouse-queries";
-import { cellsOf, headersOf, rowsOf, sectionById } from "@/lib/sections";
+import {
+  downloadNeedsReviewAnnualCsv,
+  printDmvEnrollmentRoster,
+} from "@/lib/driver-print-exports";
+import { cellsOf, headersOf, rowsOf, sectionById, type QueryType } from "@/lib/sections";
 import {
   addRowForDriver,
   deleteDriver,
   patchSection,
+  setAnnualQueryTypeBatch,
   setCell,
   setRowHeight,
   useData,
@@ -143,6 +151,12 @@ export function DataTable({
   const [alertsOnly, setAlertsOnlyState] = useState(() => defaultAlertsOnly());
   /** Subtoggle under Only Issues — expired-date rows only (not Missing/Applied/notes). */
   const [expiredOnly, setExpiredOnly] = useState(false);
+  /** Only Issues: drop fixed rows immediately instead of waiting for Refresh (#27). */
+  const [autoCollapseFixed, setAutoCollapseFixed] = useState(
+    () => Boolean(loadDataTablePrefs(sectionId).autoCollapseFixed),
+  );
+  /** Queries batch selection for Annual type mark (#39). */
+  const [batchIds, setBatchIds] = useState<Set<string>>(() => new Set());
   useEffect(() => {
     resetComplianceDefaultFilterStorage();
     const p = loadDataTablePrefs(sectionId);
@@ -156,6 +170,8 @@ export function DataTable({
     );
     setAlertsOnlyState(defaultAlertsOnly());
     setExpiredOnly(false);
+    setAutoCollapseFixed(Boolean(p.autoCollapseFixed));
+    setBatchIds(new Set());
   }, [sectionId]);
   const setFilter = (v: Filter) => {
     // In-section only — do not persist Employment (re-entry restores Active).
@@ -284,9 +300,15 @@ export function DataTable({
         const hasExpired = a.issues.some(isExpiredIssue);
         if (expiredOnly) {
           if (hasExpired) keepRef.current.add(a.row.id);
-          else if (!keepRef.current.has(a.row.id)) return false;
+          else if (autoCollapseFixed) {
+            keepRef.current.delete(a.row.id);
+            return false;
+          } else if (!keepRef.current.has(a.row.id)) return false;
         } else if (hasIssues) {
           keepRef.current.add(a.row.id);
+        } else if (autoCollapseFixed) {
+          keepRef.current.delete(a.row.id);
+          return false;
         } else if (!keepRef.current.has(a.row.id)) {
           return false;
         }
@@ -538,7 +560,9 @@ export function DataTable({
                     key={f}
                     type="button"
                     onClick={() => setFilter(f)}
+                    onDoubleClick={() => setFilter(defaultDataTableEmployment(sectionId))}
                     aria-pressed={filter === f}
+                    title="Double-click any chip to reset Employment to default"
                     className={cn(
                       "tracker-filter-btn capitalize",
                       filter === f && "tracker-filter-btn-on",
@@ -559,7 +583,9 @@ export function DataTable({
               <button
                 type="button"
                 onClick={() => setAlertsOnly(false)}
+                onDoubleClick={() => setAlertsOnly(false)}
                 aria-pressed={!alertsOnly}
+                title="Double-click Issues chips to clear back to Show All"
                 className={cn(
                   "tracker-filter-btn",
                   !alertsOnly ? "bg-ink text-ink-foreground" : "",
@@ -570,8 +596,9 @@ export function DataTable({
               <button
                 type="button"
                 onClick={() => setAlertsOnly(true)}
+                onDoubleClick={() => setAlertsOnly(false)}
                 aria-pressed={alertsOnly && !expiredOnly}
-                title="Show only drivers with expired, expiring, missing, applied or note items"
+                title="Show only drivers with expired, expiring, missing, applied or note items · double-click to clear"
                 className={cn(
                   "tracker-filter-btn inline-flex items-center gap-1",
                   alertsOnly && !expiredOnly ? "bg-danger text-primary-foreground" : "text-danger",
@@ -586,9 +613,10 @@ export function DataTable({
                     keepRef.current = new Set();
                     setExpiredOnly((v) => !v);
                   }}
+                  onDoubleClick={() => setAlertsOnly(false)}
                   aria-pressed={expiredOnly}
                   data-expired-only
-                  title="Narrow Only Issues to expired dates only"
+                  title="Narrow Only Issues to expired dates only · double-click to clear Issues"
                   className={cn(
                     "tracker-filter-btn inline-flex items-center gap-1",
                     expiredOnly ? "bg-danger text-primary-foreground" : "text-danger",
@@ -607,12 +635,13 @@ export function DataTable({
                     key={f.id}
                     type="button"
                     onClick={() => setEnrollmentFilter(f.id)}
+                    onDoubleClick={() => setEnrollmentFilter("all")}
                     aria-pressed={enrollmentFilter === f.id}
                     data-enrollment-filter={f.id}
                     title={
                       f.id === "enrolled_only"
-                        ? "Audit: Enrolled ON without DEL completed"
-                        : f.label
+                        ? "Audit: Enrolled ON without DEL completed · double-click to clear"
+                        : `${f.label} · double-click to clear Enrollment filter`
                     }
                     className={cn(
                       "tracker-filter-btn",
@@ -635,6 +664,21 @@ export function DataTable({
                 >
                   Open first DEL-needed
                 </button>
+                <button
+                  type="button"
+                  data-print-enrollment-roster
+                  onClick={() => {
+                    if (printDmvEnrollmentRoster(data)) {
+                      toast.success("DMV enrollment roster opened for print");
+                    } else {
+                      toast.error("Could not open print window — allow pop-ups");
+                    }
+                  }}
+                  className="tracker-filter-btn inline-flex items-center gap-1 text-xs"
+                  title="Print DMV DEL / Enrolled roster for audit day"
+                >
+                  <Printer className={work ? "size-3" : "size-3.5"} /> Print roster
+                </button>
               </div>
             </FilterGroup>
           )}
@@ -653,16 +697,17 @@ export function DataTable({
                       setChQueryFilter(f.id);
                       if (f.id === "annual_due_soon") jumpToRow(annualDueSoonFirstId);
                     }}
+                    onDoubleClick={() => setChQueryFilter("all")}
                     aria-pressed={chQueryFilter === f.id}
                     data-ch-filter={f.id}
                     title={
                       f.id === "needs_review"
-                        ? `${f.label} (${needsReviewCount}) — Annual type unset or review flags`
+                        ? `${f.label} (${needsReviewCount}) — Annual type unset or review flags · double-click to clear`
                         : f.id === "annual_due_soon"
-                          ? "Jump to first Annual Due Soon row"
+                          ? "Jump to first Annual Due Soon row · double-click to clear"
                           : f.id === "multiple_active"
-                            ? `Multiple Active (${multiActiveCount})`
-                            : f.label
+                            ? `Multiple Active (${multiActiveCount}) · double-click to clear`
+                            : `${f.label} · double-click to clear`
                     }
                     className={cn(
                       "tracker-filter-btn",
@@ -682,6 +727,22 @@ export function DataTable({
                     )}
                   </button>
                 ))}
+                <button
+                  type="button"
+                  data-export-needs-review-csv
+                  onClick={() => {
+                    const n = downloadNeedsReviewAnnualCsv(data);
+                    toast.success(
+                      n
+                        ? `Needs Review Annual CSV downloaded (${n})`
+                        : "Needs Review Annual CSV downloaded (empty)",
+                    );
+                  }}
+                  className="tracker-filter-btn inline-flex items-center gap-1 text-xs"
+                  title="Export CSV of Needs Review Annual types for morning FMCSA session"
+                >
+                  <FileDown className={work ? "size-3" : "size-3.5"} /> Review CSV
+                </button>
               </div>
             </FilterGroup>
           )}
@@ -691,7 +752,32 @@ export function DataTable({
             </FilterGroup>
           )}
         </FilterRack>
-        {alertsOnly && fixedIds.size > 0 && (
+        {alertsOnly && (
+          <button
+            type="button"
+            data-auto-collapse-fixed
+            aria-pressed={autoCollapseFixed}
+            onClick={() => {
+              const next = !autoCollapseFixed;
+              setAutoCollapseFixed(next);
+              saveDataTablePrefs(sectionId, { autoCollapseFixed: next });
+              if (next) {
+                keepRef.current = new Set();
+                setKeepTick((t) => t + 1);
+              }
+            }}
+            title="When on, fixed Only Issues rows drop off immediately (optional)"
+            className={cn(
+              "inline-flex items-center gap-1.5 rounded-xl border-2 px-3 py-1.5 text-sm font-bold",
+              autoCollapseFixed
+                ? "border-ok/40 bg-ok-soft text-ok"
+                : "border-border bg-card text-muted-foreground hover:border-primary",
+            )}
+          >
+            Auto-collapse {autoCollapseFixed ? "ON" : "OFF"}
+          </button>
+        )}
+        {alertsOnly && fixedIds.size > 0 && !autoCollapseFixed && (
           <button
             type="button"
             onClick={() => {
@@ -703,6 +789,38 @@ export function DataTable({
           >
             <Check className="size-4" /> {fixedIds.size} fixed — Refresh list
           </button>
+        )}
+        {sectionId === "queries" && batchIds.size > 0 && !view && (
+          <div
+            data-batch-annual-bar
+            className="inline-flex flex-wrap items-center gap-1.5 rounded-xl border-2 border-primary/30 bg-accent/40 px-2 py-1"
+          >
+            <span className="px-1 text-xs font-bold">{batchIds.size} selected</span>
+            {(["limited", "full"] as QueryType[]).map((t) => (
+              <button
+                key={t}
+                type="button"
+                data-batch-annual={t}
+                onClick={() => {
+                  setAnnualQueryTypeBatch([...batchIds], t);
+                  toast.success(
+                    `Marked ${batchIds.size} row${batchIds.size === 1 ? "" : "s"} Annual ${t === "full" ? "Full" : "Limited"}`,
+                  );
+                  setBatchIds(new Set());
+                }}
+                className="tracker-filter-btn capitalize"
+              >
+                Mark {t}
+              </button>
+            ))}
+            <button
+              type="button"
+              onClick={() => setBatchIds(new Set())}
+              className="tracker-filter-btn text-xs"
+            >
+              Clear selection
+            </button>
+          </div>
         )}
         <button
           type="button"
@@ -779,6 +897,42 @@ export function DataTable({
           </button>
         )}
       </div>
+      {!filtersAtDefaults && (
+        <div
+          data-filter-mini-bar
+          className="sticky top-0 z-20 flex flex-wrap items-center gap-2 rounded-xl border-2 border-primary/20 bg-card/95 px-3 py-2 text-sm shadow-card backdrop-blur-sm"
+        >
+          <span className="font-bold text-muted-foreground">Active filters:</span>
+          <span className="font-semibold" data-filter-summary>
+            {[
+              listScope === "company"
+                ? "Company"
+                : listScope === "owner_operator"
+                  ? "Owner Op"
+                  : "New",
+              filter === "all" ? "Show all" : filter === "active" ? "Active" : "Inactive",
+              alertsOnly ? (expiredOnly ? "Expired only" : "Only Issues") : null,
+              sectionId === "dmv" && enrollmentFilter !== "all"
+                ? `Enrollment: ${ENROLLMENT_FILTERS.find((f) => f.id === enrollmentFilter)?.label ?? enrollmentFilter}`
+                : null,
+              sectionId === "queries" && chQueryFilter !== "all"
+                ? `CH: ${CLEARINGHOUSE_QUERY_FILTERS.find((f) => f.id === chQueryFilter)?.label ?? chQueryFilter}`
+                : null,
+              asText(q).trim() ? `Search “${asText(q).trim()}”` : null,
+            ]
+              .filter(Boolean)
+              .join(" · ")}
+          </span>
+          <button
+            type="button"
+            onClick={resetFilters}
+            data-reset-filters-mini
+            className="ml-auto inline-flex items-center gap-1.5 rounded-lg border-2 bg-card px-3 py-1 text-xs font-bold hover:border-primary"
+          >
+            <RotateCcw className="size-3.5" /> Reset
+          </button>
+        </div>
+      )}
       {!work && (
         <p className="-mt-1 text-sm text-muted-foreground">
           Showing <b className="text-foreground">{rows.length}</b> of {safeRows.length} rows · drag
@@ -809,7 +963,7 @@ export function DataTable({
           aria-label={`${asText(def.title)} driver rows`}
         >
           <colgroup>
-            <col style={{ width: 70 }} />
+            <col style={{ width: sectionId === "queries" && !view ? 92 : 70 }} />
             {order.map((i) => visible[i] && <col key={i} style={{ width: widths[i] }} />)}
             <col style={{ width: 60 }} />
           </colgroup>
@@ -819,7 +973,29 @@ export function DataTable({
                 scope="col"
                 className="sticky left-0 z-30 bg-brand px-2.5 py-2 text-left text-base font-extrabold"
               >
-                #
+                {sectionId === "queries" && !view ? (
+                  <span className="inline-flex items-center gap-1.5" title="Select rows to batch-mark Annual type">
+                    <input
+                      type="checkbox"
+                      data-batch-select-all
+                      aria-label="Select all visible rows for batch Annual mark"
+                      checked={
+                        rows.length > 0 && rows.every((a) => batchIds.has(a.row.id))
+                      }
+                      onChange={(e) => {
+                        if (e.target.checked) {
+                          setBatchIds(new Set(rows.map((a) => a.row.id)));
+                        } else {
+                          setBatchIds(new Set());
+                        }
+                      }}
+                      className="size-4 accent-primary"
+                    />
+                    #
+                  </span>
+                ) : (
+                  "#"
+                )}
               </th>
               {order
                 .map((i) => [safeHeaders[i], i] as const)
@@ -1009,7 +1185,27 @@ export function DataTable({
                     )}
                   >
                     <div className="relative h-full">
-                      {ri + 1}
+                      <span className="inline-flex items-center gap-1.5">
+                        {sectionId === "queries" && !view && (
+                          <input
+                            type="checkbox"
+                            data-batch-select-row={row.id}
+                            aria-label={`Select ${canon(row) || "row"} for batch Annual mark`}
+                            checked={batchIds.has(row.id)}
+                            onClick={(e) => e.stopPropagation()}
+                            onChange={(e) => {
+                              setBatchIds((prev) => {
+                                const next = new Set(prev);
+                                if (e.target.checked) next.add(row.id);
+                                else next.delete(row.id);
+                                return next;
+                              });
+                            }}
+                            className="size-4 accent-primary"
+                          />
+                        )}
+                        {ri + 1}
+                      </span>
                       {isNewDriver(data, row.driverId) && (
                         <span className="mt-1 block rounded bg-info/15 px-1 text-[10px] font-bold text-info">
                           NEW
