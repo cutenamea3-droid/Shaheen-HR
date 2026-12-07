@@ -12,6 +12,12 @@ import { usePerfFollowUps } from "@/admin/lib/perf-followups";
 import { SectionTitle, todayStr } from "./common";
 
 const asText = (v: unknown) => (v == null ? "" : typeof v === "string" ? v : String(v));
+const shiftIsoDay = (iso: string, days: number) => {
+  const d = new Date(`${iso}T00:00:00`);
+  if (Number.isNaN(d.getTime())) return iso;
+  d.setDate(d.getDate() + days);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+};
 
 const KIND_LABEL: Record<HrTodayIssueKind, string> = {
   missing: "Missing attendance",
@@ -135,6 +141,42 @@ export function MyHrToday(_props: { localOnly?: boolean } = {}) {
     { label: "HR reminders due", value: dueReminders.length },
     { label: "Perf follow-ups", value: openPerfFu.length, tab: "performance" },
   ];
+  const addReminderFromForm = () => {
+    const emp = employees.find((e) => e.id === remEmp);
+    const nextTitle = (asText(remTitle).trim() || remTitleRef.current?.value || "").trim();
+    const empName = emp ? asText(emp.name) : "";
+    const dupOpen = reminders.some(
+      (r) =>
+        r.status === "open" &&
+        asText(r.title).trim().toLowerCase() === nextTitle.toLowerCase() &&
+        asText(r.due) === asText(remDue) &&
+        asText(r.employeeId) === asText(remEmp),
+    );
+    if (dupOpen) {
+      setRemMsg("Open reminder already exists with same title/date.");
+      return;
+    }
+    const r = addReminder({
+      title: nextTitle,
+      due: remDue,
+      ...(remEmp ? { employeeId: remEmp } : {}),
+      ...(empName ? { employeeName: empName } : {}),
+    });
+    if ("error" in r) {
+      setRemMsg(r.error);
+      return;
+    }
+    recordAudit({
+      who: "HR",
+      kind: "reminder_add",
+      detail: `Reminder “${asText(r.title)}” due ${asText(r.due)}`,
+      month: (remDue == null ? "" : typeof remDue === "string" ? remDue : String(remDue)).slice(0, 7),
+      ...(r.employeeId ? { employeeId: r.employeeId } : {}),
+    });
+    setRemTitle("");
+    setRemEmp("");
+    setRemMsg("Reminder added.");
+  };
 
   return (
     <div className="space-y-4">
@@ -143,6 +185,12 @@ export function MyHrToday(_props: { localOnly?: boolean } = {}) {
         sub={`${prettyDate(date)} · Daily work center for attendance, leave, and bank completeness.`}
         right={
           <div className="admin-toolbar gap-2">
+            <button type="button" className="btn-ghost" onClick={() => setDate(shiftIsoDay(date, -1))}>
+              Yesterday
+            </button>
+            <button type="button" className="btn-ghost" onClick={() => setDate(todayStr())}>
+              Today
+            </button>
             <input
               type="date"
               className="field w-auto"
@@ -201,6 +249,12 @@ export function MyHrToday(_props: { localOnly?: boolean } = {}) {
             value={asText(remTitle)}
             onChange={(e) => setRemTitle(e.target.value)}
             onInput={(e) => setRemTitle((e.target as HTMLInputElement).value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                addReminderFromForm();
+              }
+            }}
             aria-label="Reminder title"
           />
           <input type="date" className="field w-auto" value={asText(remDue)} onChange={(e) => e.target.value && setRemDue(e.target.value)} aria-label="Reminder due" />
@@ -215,33 +269,7 @@ export function MyHrToday(_props: { localOnly?: boolean } = {}) {
           <button
             type="button"
             className="btn-primary"
-            onClick={() => {
-              const emp = employees.find((e) => e.id === remEmp);
-              const nextTitle = (asText(remTitle).trim() || remTitleRef.current?.value || "").trim();
-              const empName = emp ? asText(emp.name) : "";
-              const r = addReminder({
-                title: nextTitle,
-                due: remDue,
-                ...(remEmp ? { employeeId: remEmp } : {}),
-                ...(empName ? { employeeName: empName } : {}),
-              });
-              if ("error" in r) {
-                setRemMsg(r.error);
-                return;
-              }
-              recordAudit({
-                who: "HR",
-                kind: "reminder_add",
-                detail: `Reminder “${asText(r.title)}” due ${asText(r.due)}`,
-                month: (remDue == null ? "" : typeof remDue === "string" ? remDue : String(remDue)).slice(
-                  0,
-                  7,
-                ),
-                ...(r.employeeId ? { employeeId: r.employeeId } : {}),
-              });
-              setRemTitle("");
-              setRemMsg("Reminder added.");
-            }}
+            onClick={addReminderFromForm}
           >
             Add reminder
           </button>
