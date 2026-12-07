@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Link } from "@tanstack/react-router";
+import { Link, useNavigate } from "@tanstack/react-router";
 import { ArrowLeft, ChevronDown, ChevronRight, RotateCcw, Search } from "lucide-react";
 import { toast } from "sonner";
 import {
@@ -7,11 +7,13 @@ import {
   collectWorkCenterItems,
   filterWorkCenterItems,
   groupWorkCenterByDriver,
+  healWorkCenterFilter,
   sectionStatusOptions,
   workCenterCounts,
   type WorkCenterFilter,
   type WorkCenterItem,
 } from "@/lib/alerts-work-center";
+import { Route as AlertsRoute } from "@/routes/alerts";
 import { setCell, useData } from "@/lib/store";
 import { SECTIONS, cellsOf, rowsOf } from "@/lib/sections";
 import { futurePlanHighlightForCell, suggestPlanForCell } from "@/lib/plan-dates";
@@ -473,10 +475,40 @@ const QUICK_FILTERS: WorkCenterFilter[] = ["all", "expired", "expiring_soon", "t
 
 export function AlertsWorkCenter() {
   const data = useData();
+  const navigate = useNavigate();
+  const searchParams = AlertsRoute.useSearch();
   const [tab, setTab] = useState<WorkCenterTab>("today");
-  const [filter, setFilter] = useState<WorkCenterFilter>("all");
-  const [search, setSearch] = useState("");
+  const [filter, setFilter] = useState<WorkCenterFilter>(() =>
+    healWorkCenterFilter(searchParams.filter),
+  );
+  const [search, setSearch] = useState(() =>
+    searchParams.q == null ? "" : typeof searchParams.q === "string" ? searchParams.q : String(searchParams.q),
+  );
   const [detailMode, setDetailMode] = useState<"compact" | "detailed">(readDetailMode);
+
+  // Deep-link `/alerts?filter=&q=` — keep URL and local triage chips in sync.
+  useEffect(() => {
+    setFilter(healWorkCenterFilter(searchParams.filter));
+    setSearch(
+      searchParams.q == null
+        ? ""
+        : typeof searchParams.q === "string"
+          ? searchParams.q
+          : String(searchParams.q),
+    );
+  }, [searchParams.filter, searchParams.q]);
+
+  const syncAlertsSearch = (next: { filter: WorkCenterFilter; q: string }) => {
+    const q = asText(next.q).trim();
+    void navigate({
+      to: "/alerts",
+      search: {
+        ...(next.filter !== "all" ? { filter: next.filter } : {}),
+        ...(q ? { q } : {}),
+      },
+      replace: true,
+    });
+  };
 
   const items = useMemo(() => collectWorkCenterItems(data), [data]);
   const filtered = useMemo(
@@ -490,6 +522,12 @@ export function AlertsWorkCenter() {
   const resetFilters = () => {
     setFilter("all");
     setSearch("");
+    syncAlertsSearch({ filter: "all", q: "" });
+  };
+
+  const setFilterAndSync = (id: WorkCenterFilter) => {
+    setFilter(id);
+    syncAlertsSearch({ filter: id, q: search });
   };
 
   const setMode = (next: "compact" | "detailed") => {
@@ -559,7 +597,7 @@ export function AlertsWorkCenter() {
                 <button
                   key={id}
                   type="button"
-                  onClick={() => setFilter(id)}
+                  onClick={() => setFilterAndSync(id)}
                   aria-pressed={on}
                   data-quick-filter={id}
                   className={cn(
@@ -581,7 +619,7 @@ export function AlertsWorkCenter() {
               <span className="sr-only">Filter alerts</span>
               <select
                 value={filter}
-                onChange={(e) => setFilter(e.target.value as WorkCenterFilter)}
+                onChange={(e) => setFilterAndSync(e.target.value as WorkCenterFilter)}
                 className="h-9 w-full rounded-md border border-border bg-card px-2 text-sm font-medium text-foreground outline-none focus:border-primary"
                 aria-label="Filter alerts"
               >
@@ -596,7 +634,11 @@ export function AlertsWorkCenter() {
               <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
               <input
                 value={search}
-                onChange={(e) => setSearch(e.target.value)}
+                onChange={(e) => {
+                  const q = e.target.value;
+                  setSearch(q);
+                  syncAlertsSearch({ filter, q });
+                }}
                 placeholder="Search driver or document…"
                 className="h-9 w-full rounded-md border border-border bg-card py-1.5 pr-3 pl-9 text-sm outline-none focus:border-primary"
                 aria-label="Search alerts"
@@ -655,7 +697,7 @@ export function AlertsWorkCenter() {
               {filter !== "expired" && counts.expired > 0 && (
                 <button
                   type="button"
-                  onClick={() => setFilter("expired")}
+                  onClick={() => setFilterAndSync("expired")}
                   className="mt-3 inline-flex items-center gap-1.5 rounded-md border border-danger/40 bg-danger-soft px-3 py-1.5 text-sm font-bold text-danger"
                   data-jump-expired
                 >

@@ -10,6 +10,7 @@ import {
   type SectionDef,
 } from "./sections";
 import { isNewDriver, isOwnerOperator } from "./driver-meta";
+import { isEnrolled } from "./dmv-enrollment";
 
 export type { DriverStatus };
 export { formatDriverStatus, parseDriverStatus };
@@ -20,6 +21,71 @@ export interface Issue {
   tone: Tone;
   label: string;
   col: number;
+}
+
+/** True when the issue is an expired-date (overdue) alert — not Missing/Invalid. */
+export function isExpiredIssue(i: Issue): boolean {
+  return i.tone === "danger" && /expired/i.test(i.label);
+}
+
+/** Missing / Invalid / Sign Missing danger path (excludes expired labels). */
+export function isMissingIssue(i: Issue): boolean {
+  return (i.tone === "danger" && !/expired/i.test(i.label)) || i.tone === "sign";
+}
+
+/**
+ * Worst-first chip/order rank: expired → missing → soon → applied → note → other.
+ * Lower = more urgent.
+ */
+export function issueUrgencyRank(i: Issue): number {
+  if (isExpiredIssue(i)) return 0;
+  if (isMissingIssue(i)) return 1;
+  if (i.tone === "warn") return 2;
+  if (/applied/i.test(i.label)) return 3;
+  if (i.tone === "note") return 4;
+  return 5;
+}
+
+/** Stable worst-first sort for dashboard/card issue chips. */
+export function sortIssuesWorstFirst(issues: Issue[]): Issue[] {
+  const list = Array.isArray(issues) ? [...issues] : [];
+  return list.sort((a, b) => {
+    const ra = issueUrgencyRank(a);
+    const rb = issueUrgencyRank(b);
+    if (ra !== rb) return ra - rb;
+    const la = a.label == null ? "" : typeof a.label === "string" ? a.label : String(a.label);
+    const lb = b.label == null ? "" : typeof b.label === "string" ? b.label : String(b.label);
+    return la.localeCompare(lb, undefined, { sensitivity: "base" });
+  });
+}
+
+/**
+ * Left-border cue for issue rows: expired stays solid urgent red;
+ * missing uses a thinner danger bar so the two are distinguishable.
+ */
+export function rowIssueBorderKind(issues: Issue[]): "expired" | "missing" | "other" | "none" {
+  const list = Array.isArray(issues) ? issues : [];
+  if (!list.length) return "none";
+  if (list.some(isExpiredIssue)) return "expired";
+  if (list.some(isMissingIssue)) return "missing";
+  return "other";
+}
+
+/** Fleet overdue = expired-date issue count (same matcher as Daily Summary Expired). */
+export function fleetExpiredIssueCount(data: AppData): number {
+  let n = 0;
+  for (const def of SECTIONS) {
+    if (def.id === "inactive") continue;
+    const sec = data.sections[def.id];
+    if (!sec || !Array.isArray(sec.rows)) continue;
+    for (const r of sec.rows) {
+      if (rowOrdinaryComplianceMuted(def, r, data)) continue;
+      for (const i of analyzeRow(def, headersOf(sec), r).issues) {
+        if (isExpiredIssue(i)) n++;
+      }
+    }
+  }
+  return n;
 }
 
 const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
@@ -311,6 +377,17 @@ export function analyzeRow(def: SectionDef, headers: string[], row: Row) {
       // computeFuturePlanHighlight) — keeps pink rows / Only Issues = document status only.
       push(statusIssue(c[2], 2, "DMV Pull Notice", c[3]));
       push(dateIssue(c[3], dmvDays(c[8]), 3, "DMV"));
+      // Enrolled ON + expired Pull Notice — operational warn (does not invent enrollment state).
+      if (isEnrolled(row)) {
+        const pull = parseISO(c[3]);
+        if (pull && daysUntil(pull) < 0) {
+          push({
+            tone: "warn",
+            label: "Enrolled ON — Pull Notice expired",
+            col: 3,
+          });
+        }
+      }
       const rep = (c[4] ?? "").trim().toUpperCase();
       if (rep && rep !== "NONE" && normStatus(c[4]) !== "Applied") push({ tone: "note", label: `Report: ${(c[4] ?? "").trim()}`, col: 4 });
       else if (normStatus(c[4]) === "Applied") push({ tone: "info", label: "Report: Applied", col: 4 });
@@ -766,7 +843,8 @@ export function smartAlertCounts(data: AppData) {
   const critical = list.filter((a) => a.group === "critical").length;
   const upcoming = list.filter((a) => a.group === "upcoming").length;
   const incomplete = list.filter((a) => a.group === "incomplete").length;
-  return { critical, upcoming, incomplete, total: list.length };
+  const expired = list.filter((a) => a.daysLeft != null && a.daysLeft < 0).length;
+  return { critical, upcoming, incomplete, expired, total: list.length };
 }
 
 /** Active drivers with a fully clean file (notes not counted) — fleet compliance %. Leave/inactive excluded. */

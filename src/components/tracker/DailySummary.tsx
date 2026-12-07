@@ -15,7 +15,7 @@ type Chip = {
 };
 
 const CHIPS: Chip[] = [
-  { id: "expired", label: "Expired", hint: "Open Driver Cards · Expired filter", tone: "bg-danger text-primary-foreground", icon: AlertTriangle },
+  { id: "expired", label: "Expired", hint: "Open My Compliance Today · Expired filter", tone: "bg-danger text-primary-foreground", icon: AlertTriangle },
   { id: "soon", label: "Soon", hint: "Open Driver Cards · Expiring in 30 days", tone: "bg-warn text-primary-foreground", icon: Clock3 },
   { id: "applied", label: "Applied pending", hint: "Filter dashboard alerts to Applied", tone: "bg-info text-primary-foreground", icon: FileCheck },
   { id: "tempNotes", label: "Temp notes", hint: "Reminders only — never counted as issues", tone: "bg-muted text-foreground", icon: StickyNote },
@@ -44,8 +44,8 @@ export function DailySummary({
       return;
     }
     if (id === "expired") {
-      saveDriverCardsPrefs({ exp: "expired", listScope: "company", tempNotesOnly: false });
-      void navigate({ to: "/drivers", search: { exp: "expired", scope: "company" } });
+      // Deep-link Today Expired so `/alerts?filter=expired` is a working handoff path.
+      void navigate({ to: "/alerts", search: { filter: "expired" } });
       return;
     }
     if (id === "soon") {

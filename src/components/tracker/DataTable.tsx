@@ -14,11 +14,20 @@ import {
 } from "lucide-react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
-import { analyzeRow, complianceScore, rowIsActive, statusExpiryCol } from "@/lib/alerts";
+import {
+  analyzeRow,
+  complianceScore,
+  isExpiredIssue,
+  rowIsActive,
+  rowIssueBorderKind,
+  statusExpiryCol,
+} from "@/lib/alerts";
 import { suggestPlanForCell } from "@/lib/plan-dates";
 import { isNewDriver, listScopeOf, matchesListScope, type ListScope } from "@/lib/driver-meta";
 import {
   healEnrollmentFilter,
+  isDelCompleted,
+  isEnrolled,
   matchesEnrollmentFilter,
   type EnrollmentFilterId,
 } from "@/lib/dmv-enrollment";
@@ -126,6 +135,8 @@ export function DataTable({
         : "all",
   );
   const [alertsOnly, setAlertsOnlyState] = useState(() => defaultAlertsOnly());
+  /** Subtoggle under Only Issues — expired-date rows only (not Missing/Applied/notes). */
+  const [expiredOnly, setExpiredOnly] = useState(false);
   useEffect(() => {
     resetComplianceDefaultFilterStorage();
     const p = loadDataTablePrefs(sectionId);
@@ -138,6 +149,7 @@ export function DataTable({
       sectionId === "queries" ? (p.clearinghouseQueryFilter ?? "all") : "all",
     );
     setAlertsOnlyState(defaultAlertsOnly());
+    setExpiredOnly(false);
   }, [sectionId]);
   const setFilter = (v: Filter) => {
     // In-section only — do not persist Employment (re-entry restores Active).
@@ -167,11 +179,13 @@ export function DataTable({
     // In-section only — do not persist Issues (re-entry restores Show All).
     keepRef.current = new Set();
     setAlertsOnlyState(v);
+    if (!v) setExpiredOnly(false);
   };
   const filtersAtDefaults =
     filter === defaultDataTableEmployment(sectionId) &&
     listScope === "company" &&
     !alertsOnly &&
+    !expiredOnly &&
     enrollmentFilter === "all" &&
     chQueryFilter === "all" &&
     !asText(q).trim();
@@ -181,6 +195,7 @@ export function DataTable({
     setEnrollmentFilterState("all");
     setChQueryFilterState("all");
     setAlertsOnlyState(false);
+    setExpiredOnly(false);
     keepRef.current = new Set();
     setQ("");
     saveDataTablePrefs(sectionId, {
@@ -259,8 +274,16 @@ export function DataTable({
         return false;
       }
       if (alertsOnly) {
-        if (a.issues.length) keepRef.current.add(a.row.id);
-        else if (!keepRef.current.has(a.row.id)) return false;
+        const hasIssues = a.issues.length > 0;
+        const hasExpired = a.issues.some(isExpiredIssue);
+        if (expiredOnly) {
+          if (hasExpired) keepRef.current.add(a.row.id);
+          else if (!keepRef.current.has(a.row.id)) return false;
+        } else if (hasIssues) {
+          keepRef.current.add(a.row.id);
+        } else if (!keepRef.current.has(a.row.id)) {
+          return false;
+        }
       }
       if (asText(q).trim()) {
         const s = asText(q).toLowerCase();
@@ -313,6 +336,31 @@ export function DataTable({
   const alertCount = analyzed.filter(
     (a) => a.active && a.issues.length && matchesListScope(data, a.row.driverId, "company"),
   ).length;
+  const expiredAlertCount = analyzed.filter(
+    (a) =>
+      a.active &&
+      a.issues.some(isExpiredIssue) &&
+      matchesListScope(data, a.row.driverId, "company"),
+  ).length;
+  const enrollmentCounts = useMemo(() => {
+    const c = { all: 0, del: 0, enrolled: 0 };
+    if (sectionId !== "dmv") return c;
+    for (const a of analyzed) {
+      if (!matchesListScope(data, a.row.driverId, listScope)) continue;
+      c.all++;
+      if (isDelCompleted(a.row)) c.del++;
+      if (isEnrolled(a.row)) c.enrolled++;
+    }
+    return c;
+  }, [analyzed, data, listScope, sectionId]);
+  const needsReviewCount = useMemo(() => {
+    if (sectionId !== "queries") return 0;
+    return analyzed.filter(
+      (a) =>
+        matchesListScope(data, a.row.driverId, listScope) &&
+        matchesClearinghouseQueryFilter(a.row, "needs_review"),
+    ).length;
+  }, [analyzed, data, listScope, sectionId]);
 
   useEffect(() => {
     if (!focusRow) return;
@@ -482,15 +530,33 @@ export function DataTable({
               <button
                 type="button"
                 onClick={() => setAlertsOnly(true)}
-                aria-pressed={alertsOnly}
+                aria-pressed={alertsOnly && !expiredOnly}
                 title="Show only drivers with expired, expiring, missing, applied or note items"
                 className={cn(
                   "tracker-filter-btn inline-flex items-center gap-1",
-                  alertsOnly ? "bg-danger text-primary-foreground" : "text-danger",
+                  alertsOnly && !expiredOnly ? "bg-danger text-primary-foreground" : "text-danger",
                 )}
               >
                 <Bell className={work ? "size-3" : "size-4"} /> Only Issues ({alertCount})
               </button>
+              {alertsOnly && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    keepRef.current = new Set();
+                    setExpiredOnly((v) => !v);
+                  }}
+                  aria-pressed={expiredOnly}
+                  data-expired-only
+                  title="Narrow Only Issues to expired dates only"
+                  className={cn(
+                    "tracker-filter-btn inline-flex items-center gap-1",
+                    expiredOnly ? "bg-danger text-primary-foreground" : "text-danger",
+                  )}
+                >
+                  Expired only ({expiredAlertCount})
+                </button>
+              )}
             </div>
           </FilterGroup>
           {sectionId === "dmv" && (
@@ -502,12 +568,16 @@ export function DataTable({
                     type="button"
                     onClick={() => setEnrollmentFilter(f.id)}
                     aria-pressed={enrollmentFilter === f.id}
+                    data-enrollment-filter={f.id}
                     className={cn(
                       "tracker-filter-btn",
                       enrollmentFilter === f.id && "tracker-filter-btn-on",
                     )}
                   >
-                    {f.label}
+                    {f.label}{" "}
+                    <span className="opacity-75" data-enrollment-count={f.id}>
+                      {enrollmentCounts[f.id]}
+                    </span>
                   </button>
                 ))}
               </div>
@@ -527,13 +597,22 @@ export function DataTable({
                     onClick={() => setChQueryFilter(f.id)}
                     aria-pressed={chQueryFilter === f.id}
                     data-ch-filter={f.id}
-                    title={f.label}
+                    title={
+                      f.id === "needs_review"
+                        ? `${f.label} (${needsReviewCount}) — Annual type unset or review flags`
+                        : f.label
+                    }
                     className={cn(
                       "tracker-filter-btn",
                       chQueryFilter === f.id && "tracker-filter-btn-on",
                     )}
                   >
                     {work ? (CH_FILTER_SHORT[f.id] ?? f.label) : f.label}
+                    {f.id === "needs_review" && (
+                      <span className="ml-1 opacity-75" data-needs-review-count>
+                        {needsReviewCount}
+                      </span>
+                    )}
                   </button>
                 ))}
               </div>
@@ -842,15 +921,23 @@ export function DataTable({
                 >
                   <td
                     onClick={() => setSel(sel === row.id ? null : row.id)}
+                    data-issue-border={rowIssueBorderKind(issues)}
                     title={
                       isNewDriver(data, row.driverId)
                         ? "New Driver (onboarding) — not in company lists until Move to Active"
-                        : "Click to select this driver's row"
+                        : issues.length
+                          ? issues.map((x) => x.label).join("\n")
+                          : "Click to select this driver's row"
                     }
                     className={cn(
                       "sticky left-0 z-10 cursor-pointer select-none border-b border-r border-foreground/35 px-2 py-1.5 align-top text-sm font-bold text-foreground",
                       issues.length > 0 ? "bg-danger-row" : "bg-card",
-                      issues.length > 0 && "border-l-4 border-l-danger text-danger",
+                      rowIssueBorderKind(issues) === "expired" &&
+                        "border-l-[6px] border-l-danger text-danger",
+                      rowIssueBorderKind(issues) === "missing" &&
+                        "border-l-4 border-l-danger text-danger",
+                      rowIssueBorderKind(issues) === "other" &&
+                        "border-l-4 border-l-warn text-warn",
                     )}
                   >
                     <div className="relative h-full">

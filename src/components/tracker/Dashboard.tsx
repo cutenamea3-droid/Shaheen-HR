@@ -28,6 +28,7 @@ import {
   rowAlertsMuted,
   rowOrdinaryComplianceMuted,
   rowIsActive,
+  sortIssuesWorstFirst,
   today,
   type ExpFilter,
   type HorizonDoc,
@@ -505,8 +506,10 @@ function SectionAlerts({
                 {asText(cellsOf(row)[0]).trim()}
               </div>
               <div className="mt-1.5 flex flex-wrap gap-1.5">
-                {dedupe(issues).map((i, k) => (
+                {sortIssuesWorstFirst(dedupe(issues)).map((i, k) => (
                   <Chip key={k} tone={i.tone}>
+                    <span data-section-short={def.short}>{asText(def.short)}</span>
+                    {" · "}
                     {asText(i.label)}
                   </Chip>
                 ))}

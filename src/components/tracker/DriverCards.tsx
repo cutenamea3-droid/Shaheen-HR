@@ -78,6 +78,7 @@ interface Driver {
   active: boolean;
   status: DriverStatus;
   issues: number;
+  issueBorder: "expired" | "missing" | "other" | "none";
   phone: string;
   cdl: string;
   state: string;
@@ -239,6 +240,7 @@ export function DriverCards({
           active: m.active,
           status: m.status,
           issues: m.issues,
+          issueBorder: m.issueBorder,
           phone: m.phone,
           cdl: m.cdl,
           state: m.state,
@@ -435,7 +437,15 @@ export function DriverCards({
                     (d.status === "leave" || d.status === "inactive") && "opacity-70",
                   )}
                 >
-                  <td className={cn("px-4 py-3", d.issues > 0 && "border-l-4 border-l-danger")}>
+                  <td
+                    data-issue-border={d.issueBorder}
+                    className={cn(
+                      "px-4 py-3",
+                      d.issueBorder === "expired" && "border-l-[6px] border-l-danger",
+                      d.issueBorder === "missing" && "border-l-4 border-l-danger",
+                      d.issueBorder === "other" && "border-l-4 border-l-warn",
+                    )}
+                  >
                     <div className="flex items-center gap-3">
                       <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-brand font-display font-extrabold text-primary-foreground">
                         {(d.name == null
