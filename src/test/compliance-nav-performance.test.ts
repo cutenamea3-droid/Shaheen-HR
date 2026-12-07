@@ -77,6 +77,36 @@ describe("compliance nav architecture", () => {
   });
 });
 
+describe("Driver-only top toolbar focus mode", () => {
+  it("has visible Hide / Show controls and persists the choice across Driver routes and refresh", () => {
+    const shell = readFileSync(resolve(process.cwd(), "src/components/tracker/AppShell.tsx"), "utf8");
+    expect(shell).toContain('shaheen-driver-top-toolbar-collapsed-v1');
+    expect(shell).toContain("window.localStorage.getItem(DRIVER_TOP_TOOLBAR_PREFERENCE_KEY)");
+    expect(shell).toContain("window.localStorage.setItem(DRIVER_TOP_TOOLBAR_PREFERENCE_KEY");
+    expect(shell).toContain('data-testid="driver-top-toolbar-hide"');
+    expect(shell).toContain('data-testid="driver-top-toolbar-show"');
+    expect(shell).toContain('aria-label="Hide top toolbar"');
+    expect(shell).toContain('aria-label="Show top toolbar"');
+    expect(shell).toContain('topToolbarCollapsed ? "h-12 px-3 sm:px-4" : "px-5 py-3"');
+    expect(shell).toContain('topToolbarCollapsed ? "hidden" : "flex"');
+    expect(shell).toContain('topToolbarCollapsed ? "flex" : "hidden"');
+    // State lives in persistent Driver shell, not in individual pages or record filters.
+    expect(shell).toMatch(/export function PersistentDriverShell[\\s\\S]*?<AppShellInner>/);
+    expect(shell).not.toMatch(/setTopToolbarCollapsed\(false\).*loc\.pathname/);
+  });
+
+  it("keeps running backup controls mounted and real cloud-save errors visible when collapsed", () => {
+    const shell = readFileSync(resolve(process.cwd(), "src/components/tracker/AppShell.tsx"), "utf8");
+    expect(shell).toContain('id="driver-top-toolbar-actions"');
+    expect(shell).toContain('<ComplianceDrBackupControls />');
+    expect(shell).toContain('<DriverCloudStatus sync={sync} compact />');
+    expect(shell).toContain('<DriverCloudStatus sync={sync} />');
+    expect(shell).toContain('onClick={() => retrySync()}');
+    expect(shell).toContain('<AlertsBell />');
+    expect(shell).toContain('id="main-content"');
+  });
+});
+
 describe("cloud save path preserved during nav work", () => {
   it("does not alter sync/save entry points in the store", async () => {
     const store = readFileSync(resolve(process.cwd(), "src/lib/store.ts"), "utf8");
