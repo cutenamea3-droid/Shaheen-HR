@@ -1,23 +1,22 @@
 /**
- * Daily / off-site scheduler — preparatory code only.
+ * Daily / off-site / continuous scheduler — preparatory code only.
  * Does NOT fake operational scheduled backups or upload anywhere.
  * Stops for credentials/billing/off-site approvals.
  */
 
-import {
-  DR_SCHEDULE_KEY,
-  type DrScheduleStatus,
-  type DrVerificationStatus,
-} from "./types";
+import { DR_SCHEDULE_KEY, type DrScheduleStatus, type DrVerificationStatus } from "./types";
 
 const OFF_SITE_BLOCKED =
-  "Off-site scheduled archives require owner approval for private storage credentials/billing. No public GitHub or public bucket uploads.";
+  "Off-site scheduled archives require owner approval for private storage credentials/billing. No public GitHub or public bucket uploads. Server-side scheduler remains inactive until approved.";
 
 export const DR_APPROVALS_NEEDED = [
   "Private off-site object storage credentials (S3/R2/GCS) — not public",
   "Billing confirmation if a paid bucket/plan is required",
+  "Deploy / schedule Edge Function compliance-dr-snapshot (cron) with service credentials",
+  "Encryption key custody procedure (passphrase / KMS) separate from archive destination",
   "Optional: Supabase PITR / Dashboard backup policy review for okzcwctsgurumnnzuxgg",
   "Optional: service_role export of driver_sensitive_audit_log (deny-all from client)",
+  "Optional: VITE_DRIVER_RATE_CARD_SECURE=1 + VITE_DRIVER_DRUG_TESTS_SECURE=1 on Pages if not already set",
 ] as const;
 
 export function defaultScheduleStatus(): DrScheduleStatus {
@@ -28,6 +27,7 @@ export function defaultScheduleStatus(): DrScheduleStatus {
     lastAttemptAt: null,
     lastVerification: null,
     offSiteConfigured: false,
+    schedulerActive: false,
     offSiteBlockedReason: OFF_SITE_BLOCKED,
     approvalsNeeded: [...DR_APPROVALS_NEEDED],
   };
@@ -42,8 +42,9 @@ export function readScheduleStatus(): DrScheduleStatus {
     return {
       ...defaultScheduleStatus(),
       ...parsed,
-      // Hard invariants — never claim off-site is live from client alone
+      // Hard invariants — never claim off-site / scheduler is live from client alone
       offSiteConfigured: false,
+      schedulerActive: false,
       offSiteBlockedReason: OFF_SITE_BLOCKED,
       approvalsNeeded: [...DR_APPROVALS_NEEDED],
     };
@@ -55,6 +56,7 @@ export function readScheduleStatus(): DrScheduleStatus {
 export function writeScheduleStatus(patch: Partial<DrScheduleStatus>): DrScheduleStatus {
   const next = { ...readScheduleStatus(), ...patch };
   next.offSiteConfigured = false;
+  next.schedulerActive = false;
   next.offSiteBlockedReason = OFF_SITE_BLOCKED;
   next.approvalsNeeded = [...DR_APPROVALS_NEEDED];
   if (typeof localStorage !== "undefined") {
@@ -85,7 +87,10 @@ export function disableLocalDailyReminder(): DrScheduleStatus {
   });
 }
 
-export function recordBackupAttempt(verification: DrVerificationStatus, ok: boolean): DrScheduleStatus {
+export function recordBackupAttempt(
+  verification: DrVerificationStatus,
+  ok: boolean,
+): DrScheduleStatus {
   const now = new Date().toISOString();
   return writeScheduleStatus({
     lastAttemptAt: now,
@@ -113,10 +118,14 @@ export function offSiteApprovalStop(): {
   stopped: true;
   reason: string;
   approvalsNeeded: string[];
+  schedulerActive: false;
+  offSiteConfigured: false;
 } {
   return {
     stopped: true,
     reason: OFF_SITE_BLOCKED,
     approvalsNeeded: [...DR_APPROVALS_NEEDED],
+    schedulerActive: false,
+    offSiteConfigured: false,
   };
 }

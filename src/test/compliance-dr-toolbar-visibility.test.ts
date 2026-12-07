@@ -6,10 +6,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
-const controlsPath = resolve(
-  __dirname,
-  "../components/tracker/ComplianceDrBackupControls.tsx",
-);
+const controlsPath = resolve(__dirname, "../components/tracker/ComplianceDrBackupControls.tsx");
 
 describe("Compliance DR toolbar visibility (SHRP-162)", () => {
   const src = readFileSync(controlsPath, "utf8");
