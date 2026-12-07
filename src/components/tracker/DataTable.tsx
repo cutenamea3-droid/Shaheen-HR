@@ -1177,11 +1177,8 @@ export function DataTable({
                     className={cn(
                       "sticky left-0 z-10 cursor-pointer select-none border-b border-r border-foreground/35 px-2 py-1.5 align-top text-sm font-bold text-foreground",
                       surface,
-                      borderKind === "expired" && "border-l-[6px] border-l-danger text-danger",
-                      borderKind === "missing" && "border-l-4 border-l-danger text-danger",
-                      borderKind === "warn" && "border-l-4 border-l-warn text-warn",
-                      borderKind === "applied" && "border-l-4 border-l-info text-info",
-                      borderKind === "note" && "border-l-4 border-l-warn text-note",
+                      borderKind !== "none" && "border-l-4 border-l-danger text-danger",
+                      borderKind === "expired" && "border-l-[6px]",
                     )}
                   >
                     <div className="relative h-full">
