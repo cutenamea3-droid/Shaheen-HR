@@ -115,12 +115,19 @@ const snapshot = () => {
 
 export type HrSync = HrSyncUi;
 let status: HrSync = "connecting";
+/** Epoch ms of last successful cloud upsert (or quiet Prefer-cloud absorb). */
+let lastSuccessfulSaveAt: number | null = null;
 const listeners = new Set<() => void>();
 const setStatus = (s: HrSync) => {
   status = s;
   listeners.forEach((l) => l());
 };
+const noteSuccessfulSave = () => {
+  lastSuccessfulSaveAt = Date.now();
+  listeners.forEach((l) => l());
+};
 export const getSyncStatus = () => status;
+export const getLastSuccessfulSaveAt = () => lastSuccessfulSaveAt;
 export const subscribeSync = (l: () => void) => {
   listeners.add(l);
   return () => listeners.delete(l);
@@ -176,6 +183,7 @@ async function push(userId: string, attempt = 0): Promise<boolean> {
       }
       clearHrPendingUnsynced();
       setStatus("synced");
+      noteSuccessfulSave();
       return false;
     }
   }
@@ -191,6 +199,7 @@ async function push(userId: string, attempt = 0): Promise<boolean> {
       clearHrPendingUnsynced();
       lastStamp = stamp;
       setStatus("synced");
+      noteSuccessfulSave();
       return true;
     }
     console.error("[HR cloud] save failed:", error.message);

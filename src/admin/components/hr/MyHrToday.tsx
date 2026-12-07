@@ -12,6 +12,7 @@ import {
   useHrReminders,
 } from "@/admin/lib/hr-reminders";
 import { previousIsoDay, shiftIsoDay, useAdminDateHotkeys } from "@/admin/lib/admin-date-nav";
+import { useWorkDate } from "@/admin/lib/workdate";
 import { useHrAuditHistory } from "@/admin/lib/hr-audit-history";
 import { usePerfFollowUps } from "@/admin/lib/perf-followups";
 import { SectionTitle, todayStr } from "./common";
@@ -45,8 +46,9 @@ const FILTERS: { id: "all" | HrTodayIssueKind; label: string }[] = [
  * Sync status lives only in the Admin shell (SyncBadge / CloudReconnectBanner) — no duplicate chip.
  */
 export function MyHrToday(_props: { localOnly?: boolean } = {}) {
-  const [date, setDate] = useState(todayStr());
+  const { date, setDate } = useWorkDate();
   const [filter, setFilter] = useState<"all" | HrTodayIssueKind>("all");
+  const missingBootDate = useRef("");
   const [remTitle, setRemTitle] = useState("");
   const remTitleRef = useRef<HTMLInputElement>(null);
   const [remDue, setRemDue] = useState(todayStr());
@@ -144,6 +146,14 @@ export function MyHrToday(_props: { localOnly?: boolean } = {}) {
       }),
     [date, employees, depts, records, settings, bankMissingIds],
   );
+
+  // Default to Missing filter when the work date opens with Missing > 0 (desk-first).
+  useEffect(() => {
+    if (missingBootDate.current === date) return;
+    missingBootDate.current = date;
+    if (summary.missing > 0) setFilter("missing");
+    else setFilter("all");
+  }, [date, summary.missing]);
 
   const prevDaySummary = useMemo(
     () =>
@@ -280,7 +290,7 @@ export function MyHrToday(_props: { localOnly?: boolean } = {}) {
                       className="btn-ghost"
                       onClick={() => {
                         setDate(prevDay);
-                        requestAttendance("missing");
+                        requestAttendance("missing", { expandIncomplete: true });
                       }}
                     >
                       Open {prettyDate(prevDay)} Missing
@@ -330,10 +340,10 @@ export function MyHrToday(_props: { localOnly?: boolean } = {}) {
               className="font-semibold text-primary underline"
               onClick={() => {
                 setDate(prevDay);
-                requestAttendance("missing");
+                requestAttendance("missing", { expandIncomplete: true });
               }}
             >
-              {prevDaySummary.missing} still missing — finish yesterday
+              {prevDaySummary.missing} still missing — Finish yesterday
             </button>
           </p>
         )}

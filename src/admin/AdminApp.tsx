@@ -42,6 +42,7 @@ import { useApp } from "@/admin/lib/store";
 import { supabase } from "@/admin/integrations/supabase/client";
 import {
   getConflictCloud,
+  getLastSuccessfulSaveAt,
   getSyncStatus,
   hasOpenHrConflict,
   hrSyncStatusLabel,
@@ -54,6 +55,7 @@ import {
   stopSync,
   subscribeSync,
 } from "@/admin/lib/cloud-sync";
+import { hasHrPendingUnsynced } from "@/admin/lib/hr-local-pending";
 import {
   hrAttendanceEntryCount,
   isHrPayloadEmpty,
@@ -188,6 +190,12 @@ function ConflictChooser() {
 
 function SyncBadge() {
   const s = useSyncExternalStore(subscribeSync, getSyncStatus, () => "connecting" as const);
+  const lastSaveAt = useSyncExternalStore(
+    subscribeSync,
+    getLastSuccessfulSaveAt,
+    () => null as number | null,
+  );
+  const pendingLocal = hasHrPendingUnsynced() ? 1 : 0;
   const conflict = s === "conflict" || hasOpenHrConflict();
   const label = hrSyncStatusLabel(s);
   const tone =
@@ -198,37 +206,54 @@ function SyncBadge() {
         : s === "connecting"
           ? "muted"
           : "primary";
+  const lastSaveTitle =
+    lastSaveAt != null
+      ? `Last successful cloud save: ${new Date(lastSaveAt).toLocaleString()}`
+      : "No successful cloud save yet this session";
   return (
     <div className="mb-3 space-y-2" data-testid="admin-sync-badge">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <BackupButtons />
-        {s === "error" ? (
-          <button
-            type="button"
-            onClick={() => void saveNow()}
-            className="inline-flex items-center gap-2 rounded-lg bg-destructive/10 px-3 py-1.5 text-sm font-bold text-destructive"
-          >
-            <span className="h-2 w-2 animate-pulse rounded-full bg-destructive" /> {label} — Try
-            again
-          </button>
-        ) : (
-          <span
-            className={`inline-flex items-center gap-2 rounded-lg px-3 py-1.5 text-sm font-bold ${
-              tone === "destructive"
-                ? "bg-destructive/10 text-destructive"
-                : tone === "warn"
-                  ? "bg-warn-soft text-warn"
-                  : tone === "muted"
-                    ? "bg-muted text-muted-foreground"
-                    : "bg-primary/10 text-primary"
-            }`}
-          >
+        <div className="flex flex-wrap items-center gap-2">
+          {pendingLocal > 0 && (
             <span
-              className={`h-2 w-2 rounded-full bg-current ${s !== "synced" ? "animate-pulse" : ""}`}
-            />
-            {label}
-          </span>
-        )}
+              className="inline-flex items-center gap-1 rounded-lg bg-warn-soft px-2.5 py-1 text-xs font-bold text-warn"
+              title="Local attendance edits waiting for cloud sync"
+              data-testid="admin-sync-pending-count"
+            >
+              Local pending {pendingLocal}
+            </span>
+          )}
+          {s === "error" ? (
+            <button
+              type="button"
+              onClick={() => void saveNow()}
+              title={lastSaveTitle}
+              className="inline-flex items-center gap-2 rounded-lg bg-destructive/10 px-3 py-1.5 text-sm font-bold text-destructive"
+            >
+              <span className="h-2 w-2 animate-pulse rounded-full bg-destructive" /> {label} — Try
+              again
+            </button>
+          ) : (
+            <span
+              title={lastSaveTitle}
+              className={`inline-flex items-center gap-2 rounded-lg px-3 py-1.5 text-sm font-bold ${
+                tone === "destructive"
+                  ? "bg-destructive/10 text-destructive"
+                  : tone === "warn"
+                    ? "bg-warn-soft text-warn"
+                    : tone === "muted"
+                      ? "bg-muted text-muted-foreground"
+                      : "bg-primary/10 text-primary"
+              }`}
+            >
+              <span
+                className={`h-2 w-2 rounded-full bg-current ${s !== "synced" ? "animate-pulse" : ""}`}
+              />
+              {label}
+            </span>
+          )}
+        </div>
       </div>
       {conflict && (
         <AdminIslandBoundary label="sync conflict">

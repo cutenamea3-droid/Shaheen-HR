@@ -12,18 +12,27 @@ export const useAdminNav = create<{
   attFocus: AttFocus;
   /** Directory side-card focus (employee id). Cleared after Directory consumes it. */
   focusEmployeeId: string | null;
-  requestAttendance: (focus?: AttFocus) => void;
+  /** One-shot: Attendance should expand incomplete / missing rows (Finish yesterday). */
+  expandIncompleteOnce: boolean;
+  requestAttendance: (focus?: AttFocus, opts?: { expandIncomplete?: boolean }) => void;
   requestTab: (tab: string, focus?: AttFocus) => void;
   /** Open Employee Directory with a specific employee side card selected. */
   requestEmployeeCard: (employeeId: string) => void;
   clearTabRequest: () => void;
   clearFocusEmployee: () => void;
+  clearExpandIncomplete: () => void;
   setAttFocus: (f: AttFocus) => void;
 }>((set) => ({
   tabRequest: null,
   attFocus: "all",
   focusEmployeeId: null,
-  requestAttendance: (focus = "all") => set({ tabRequest: "attendance", attFocus: focus }),
+  expandIncompleteOnce: false,
+  requestAttendance: (focus = "all", opts) =>
+    set({
+      tabRequest: "attendance",
+      attFocus: focus,
+      expandIncompleteOnce: opts?.expandIncomplete === true,
+    }),
   requestTab: (tab, focus) =>
     set((s) => ({
       tabRequest: tab,
@@ -36,5 +45,6 @@ export const useAdminNav = create<{
     }),
   clearTabRequest: () => set({ tabRequest: null }),
   clearFocusEmployee: () => set({ focusEmployeeId: null }),
+  clearExpandIncomplete: () => set({ expandIncompleteOnce: false }),
   setAttFocus: (attFocus) => set({ attFocus }),
 }));

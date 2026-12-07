@@ -3,12 +3,16 @@ import { ChevronDown, ChevronRight } from "lucide-react";
 import { normalizeDept, normalizeEmployee, useApp } from "@/admin/lib/store";
 import { saveNow } from "@/admin/lib/cloud-sync";
 import { calcDay, fmtHours, fmtTime, leaveBalance, monthDays, prettyDate } from "@/admin/lib/calc";
-import { downloadPayrollCsv } from "@/admin/lib/reports";
+import { dailyAttendance, downloadCsv, downloadPayrollCsv } from "@/admin/lib/reports";
 import { resolveDeptAsOf } from "@/admin/lib/shift-assignment";
 import { shiftVariance } from "@/admin/lib/shift-variance";
 import { isDateInClosedMonth, useMonthClosing } from "@/admin/lib/month-closing";
 import { emptyRec, type DayRec, type Dept, type Employee, type Status } from "@/admin/lib/types";
 import { useAdminNav, type AttFocus } from "@/admin/lib/admin-nav";
+import {
+  missPunchReviewPriority,
+  sortReviewRowsByMissPunchFirst,
+} from "@/admin/lib/attendance-review-order";
 import { shouldShowFinanceMockUi } from "@/admin/lib/employee-finance-mode";
 import { useEmployeeFinanceMock } from "@/admin/lib/employee-finance-mock";
 import { useEmployeeFinanceLive } from "@/admin/lib/employee-finance-live";
@@ -99,6 +103,9 @@ const FOCUS_CHIPS: { id: AttFocus; label: string }[] = [
 export function Attendance() {
   const { date, setDate } = useWorkDate();
   const [saveMsg, setSaveMsg] = useState("");
+  const [postSaveChip, setPostSaveChip] = useState<{ missing: number; review: number } | null>(
+    null,
+  );
   const month = (date == null ? "" : typeof date === "string" ? date : String(date)).slice(0, 7);
   const monthSpan = useMemo(() => monthDays(month), [month]);
   const [rangeFrom, setRangeFrom] = useState(monthSpan[0] ?? `${month}-01`);
@@ -142,6 +149,8 @@ export function Attendance() {
   const attFocus = useAdminNav((s) => s.attFocus);
   const setAttFocus = useAdminNav((s) => s.setAttFocus);
   const requestTab = useAdminNav((s) => s.requestTab);
+  const expandIncompleteOnce = useAdminNav((s) => s.expandIncompleteOnce);
+  const clearExpandIncomplete = useAdminNav((s) => s.clearExpandIncomplete);
   const showMockUi = shouldShowFinanceMockUi();
   useEmployeeFinanceMock((s) => s.banking);
   useEmployeeFinanceLive((s) => s.banking);
@@ -213,11 +222,36 @@ export function Attendance() {
     setSavedFp(next);
   };
 
+  const reviewCountForDay = () => {
+    let n = 0;
+    for (const e of employees) {
+      const rec = day[e.id];
+      if (!rec) continue;
+      const dept = resolveDeptAsOf(e, depts, date);
+      const c = calcDay(e, dept, date, rec, settings);
+      const variance = shiftVariance(dept, rec, { grace: settings.grace, date, employee: e });
+      if (needsReview(e, rec, c, variance.earlyStartMin)) n += 1;
+    }
+    return n;
+  };
+
   const save = async () => {
+    const missingNow = employees.filter((e) => !day[e.id]).length;
+    if (missingNow > 0) {
+      const ok = confirm(
+        `Save anyway? ${missingNow} still missing for ${prettyDate(date)}.`,
+      );
+      if (!ok) return;
+    }
     setSaveMsg("Saving…");
+    setPostSaveChip(null);
     const result = await saveNow();
     if (result.ok) {
       captureSavedFingerprints();
+      const reviewNow = reviewCountForDay();
+      const stillMissing = employees.filter((e) => !(useApp.getState().records[date] ?? {})[e.id])
+        .length;
+      setPostSaveChip({ missing: stillMissing, review: reviewNow });
       setSaveMsg(
         result.cloud ? `✓ Cloud Saved — ${prettyDate(date)} is now in reports` : result.message,
       );
@@ -295,7 +329,13 @@ export function Attendance() {
 
   const saveBtn = (
     <div className="admin-toolbar gap-3">
-      <button type="button" className="btn-primary px-6" onClick={() => void save()}>
+      <button
+        type="button"
+        className="btn-primary px-6"
+        disabled={monthClosed}
+        title={monthClosed ? "Month closed — reopen from CEO Reports" : "Ctrl/Cmd+S"}
+        onClick={() => void save()}
+      >
         Save attendance
       </button>
       {saveMsg && (
@@ -335,7 +375,7 @@ export function Attendance() {
     [rowStatuses],
   );
 
-  const visible = employees.filter((e) => {
+  const visibleFiltered = employees.filter((e) => {
     const rec = day[e.id];
     const r = rec ?? emptyRec();
     const dept = resolveDeptAsOf(e, depts, date);
@@ -351,6 +391,54 @@ export function Attendance() {
     if (attFocus === "review") return !!rec && needsReview(e, r, c, variance.earlyStartMin);
     return true;
   });
+
+  /** Review focus: miss-punch / missing clock-out first so HR closes those before late notes. */
+  const visible =
+    attFocus === "review"
+      ? sortReviewRowsByMissPunchFirst(visibleFiltered, (e) => {
+          const rec = day[e.id];
+          if (!rec) return 1;
+          const dept = resolveDeptAsOf(e, depts, date);
+          const c = calcDay(e, dept, date, rec, settings);
+          return missPunchReviewPriority({
+            missPunch: !!c.missPunch,
+            inMissingOut: rec.in != null && rec.out == null,
+          });
+        })
+      : visibleFiltered;
+
+  useEffect(() => {
+    if (!expandIncompleteOnce) return;
+    setExpanded((prev) => {
+      const safe =
+        prev && typeof prev === "object" && !Array.isArray(prev)
+          ? prev
+          : ({} as Record<string, boolean>);
+      const next = { ...safe };
+      for (const e of employees) {
+        const rec = day[e.id];
+        if (!rec) {
+          next[e.id] = true;
+          continue;
+        }
+        const dept = resolveDeptAsOf(e, depts, date);
+        const c = calcDay(e, dept, date, rec, settings);
+        const variance = shiftVariance(dept, rec, { grace: settings.grace, date, employee: e });
+        if (needsReview(e, rec, c, variance.earlyStartMin)) next[e.id] = true;
+      }
+      saveAttendancePrefs({ expanded: next });
+      return next;
+    });
+    clearExpandIncomplete();
+  }, [
+    expandIncompleteOnce,
+    clearExpandIncomplete,
+    employees,
+    day,
+    depts,
+    date,
+    settings,
+  ]);
 
   const bankMissingEmployees = useMemo(
     () => employees.filter((e) => !currentBanking(e.id)),
@@ -393,6 +481,9 @@ export function Attendance() {
           : String(rangeFrom)
       ).slice(0, 7),
     );
+
+  const exportThisDay = () =>
+    downloadCsv([dailyAttendance(data, date)], `attendance-${date}.csv`);
 
   useAdminDateHotkeys({
     date,
@@ -453,10 +544,25 @@ export function Attendance() {
             <button type="button" className="btn-ghost" title="Ctrl/Cmd+E" onClick={exportPayroll}>
               Export Payroll CSV
             </button>
+            <button
+              type="button"
+              className="btn-ghost"
+              title="CSV of current work date only"
+              onClick={exportThisDay}
+              data-testid="att-export-this-day"
+            >
+              Export this day
+            </button>
             <button type="button" className="btn-ghost" onClick={() => void fillStandardTimes()}>
               Fill Standard Times
             </button>
-            <button type="button" className="btn-primary" onClick={() => void save()}>
+            <button
+              type="button"
+              className="btn-primary"
+              disabled={monthClosed}
+              title={monthClosed ? "Month closed — reopen from CEO Reports" : "Ctrl/Cmd+S"}
+              onClick={() => void save()}
+            >
               Save
             </button>
             <button
@@ -474,9 +580,40 @@ export function Attendance() {
 
       {monthClosed && (
         <p className="panel text-sm font-semibold text-destructive">
-          Month {month} is closed. Reopen from CEO Reports before editing. Closing ≠ Paid (salary
-          status unchanged).
+          Month {month} is closed.{" "}
+          <button
+            type="button"
+            className="underline"
+            onClick={() => requestTab("reports")}
+          >
+            Reopen from CEO Reports
+          </button>{" "}
+          before editing. Closing ≠ Paid (salary status unchanged).
         </p>
+      )}
+
+      {postSaveChip && (
+        <div className="panel text-sm" role="status" data-testid="att-post-save-chip">
+          <span className="font-semibold text-primary">
+            Saved · {postSaveChip.missing} missing · {postSaveChip.review} review
+          </span>
+          <span className="mx-2 text-muted-foreground">·</span>
+          <button
+            type="button"
+            className="font-semibold text-primary underline"
+            onClick={() => setAttFocus("missing")}
+          >
+            Open Missing
+          </button>
+          <span className="mx-1 text-muted-foreground">·</span>
+          <button
+            type="button"
+            className="font-semibold text-primary underline"
+            onClick={() => setAttFocus("review")}
+          >
+            Open Review
+          </button>
+        </div>
       )}
 
       {missingCount > 0 && (
