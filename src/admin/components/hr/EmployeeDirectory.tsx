@@ -268,6 +268,21 @@ export function EmployeeDirectory() {
         )}
       </p>
 
+      {counts.bankMissing > 0 && (
+        <div className="panel text-sm" role="status" data-testid="directory-bank-missing-banner">
+          <span className="font-semibold text-destructive">
+            {counts.bankMissing} employee{counts.bankMissing === 1 ? "" : "s"} missing bank details.
+          </span>{" "}
+          <button
+            type="button"
+            className="font-semibold text-primary underline"
+            onClick={() => setBankFilter("missing")}
+          >
+            Show bank missing
+          </button>
+        </div>
+      )}
+
       <div className="admin-toolbar flex-wrap gap-2">
         <input
           className="field w-48"
@@ -282,8 +297,13 @@ export function EmployeeDirectory() {
             type="button"
             className={statusFilter === f ? "btn-primary" : "btn-ghost"}
             onClick={() => setStatusFilter(f)}
+            title={f === "inactive" ? "Show inactive employees (Directory only)" : undefined}
           >
-            {f === "all" ? `All (${counts.all})` : `${EMPLOYMENT_STATUS_LABEL[f]} (${counts[f]})`}
+            {f === "all"
+              ? `All (${counts.all})`
+              : f === "inactive"
+                ? `Show inactive (${counts.inactive})`
+                : `${EMPLOYMENT_STATUS_LABEL[f]} (${counts[f]})`}
           </button>
         ))}
         {(["all", "complete", "missing"] as const).map((f) => (
@@ -554,19 +574,49 @@ export function EmployeeDirectory() {
                       <div className="font-mono text-xs">
                         {maskedRef(current, revealAccountIds.has(current.id) ? getRevealedPlaintext(current.id) : undefined)}
                       </div>
-                      <button
-                        type="button"
-                        className="btn-ghost mt-2 h-8 px-2 text-xs"
-                        onClick={() => toggleReveal(current.id)}
-                        disabled={!getRevealedPlaintext(current.id) && !revealAccountIds.has(current.id)}
-                        title={
-                          getRevealedPlaintext(current.id)
-                            ? "Toggle full account for this session"
-                            : "Full account available only until this browser session ends"
-                        }
-                      >
-                        {revealAccountIds.has(current.id) ? "Hide" : "Reveal"} account
-                      </button>
+                      <div className="mt-2 flex flex-wrap gap-2">
+                        <button
+                          type="button"
+                          className="btn-ghost h-8 px-2 text-xs"
+                          onClick={() => toggleReveal(current.id)}
+                          disabled={!getRevealedPlaintext(current.id) && !revealAccountIds.has(current.id)}
+                          title={
+                            getRevealedPlaintext(current.id)
+                              ? "Toggle full account for this session"
+                              : "Full account available only until this browser session ends"
+                          }
+                        >
+                          {revealAccountIds.has(current.id) ? "Hide" : "Reveal"} account
+                        </button>
+                        <button
+                          type="button"
+                          className="btn-ghost h-8 px-2 text-xs"
+                          data-testid="directory-copy-bank"
+                          title="Copy masked bank line for accounting handoff"
+                          onClick={async () => {
+                            const revealed = revealAccountIds.has(current.id)
+                              ? getRevealedPlaintext(current.id)
+                              : undefined;
+                            const line = [
+                              asText(selected?.name),
+                              institutionDisplayLabel(current.institutionId, current.otherLabel),
+                              asText(current.accountTitle),
+                              maskedRef(current, revealed),
+                            ]
+                              .filter(Boolean)
+                              .join(" · ");
+                            try {
+                              await navigator.clipboard.writeText(line);
+                              setContactSaved("Bank details copied");
+                              setTimeout(() => setContactSaved(""), 2500);
+                            } catch {
+                              setBankErr("Clipboard copy failed — copy manually from the card.");
+                            }
+                          }}
+                        >
+                          Copy bank details
+                        </button>
+                      </div>
                     </div>
                   ) : (
                     <p className="text-sm text-muted-foreground">No current account — add one below.</p>

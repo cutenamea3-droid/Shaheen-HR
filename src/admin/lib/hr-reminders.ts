@@ -5,7 +5,7 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 
-export type HrReminderStatus = "open" | "done";
+export type HrReminderStatus = "open" | "done" | "snoozed";
 
 export type HrReminder = {
   id: string;
@@ -21,12 +21,39 @@ export type HrReminder = {
   systemKey?: string;
   /** Optional mission category for UI/audit filtering. */
   systemKind?: "attendance_prev_day" | "bank_to_accounting";
+  /** Pin to top of My HR Today missions (max 3). */
+  pinned?: boolean;
 };
 
 export const HR_REMINDERS_STORAGE_KEY = "hr-reminders-v1";
 
 const uid = () => Math.random().toString(36).slice(2, 10);
 const asText = (v: unknown) => (v == null ? "" : typeof v === "string" ? v : String(v));
+
+function toDateOnly(value: string): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(asText(value).trim());
+  if (!m) return "";
+  return `${m[1]}-${m[2]}-${m[3]}`;
+}
+
+/** Previous calendar day in local time (not UTC ISO — avoids TZ day slip). */
+function previousDate(date: string): string {
+  const safe = toDateOnly(date);
+  if (!safe) return "";
+  const dt = new Date(`${safe}T12:00:00`);
+  if (!Number.isFinite(dt.getTime())) return "";
+  dt.setDate(dt.getDate() - 1);
+  return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, "0")}-${String(dt.getDate()).padStart(2, "0")}`;
+}
+
+function nextDate(date: string): string {
+  const safe = toDateOnly(date);
+  if (!safe) return "";
+  const dt = new Date(`${safe}T12:00:00`);
+  if (!Number.isFinite(dt.getTime())) return "";
+  dt.setDate(dt.getDate() + 1);
+  return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, "0")}-${String(dt.getDate()).padStart(2, "0")}`;
+}
 
 /** Coerce reminder scalars from corrupt local persist before due/title compares. */
 export function normalizeHrReminder(raw: unknown): HrReminder | null {
@@ -35,7 +62,8 @@ export function normalizeHrReminder(raw: unknown): HrReminder | null {
   const id = asText(r.id).trim() || uid();
   const due = asText(r.due).trim();
   if (!/^\d{4}-\d{2}-\d{2}$/.test(due)) return null;
-  const status: HrReminderStatus = r.status === "done" ? "done" : "open";
+  const status: HrReminderStatus =
+    r.status === "done" ? "done" : r.status === "snoozed" ? "snoozed" : "open";
   const createdAt =
     typeof r.createdAt === "number" && Number.isFinite(r.createdAt)
       ? r.createdAt
@@ -60,6 +88,7 @@ export function normalizeHrReminder(raw: unknown): HrReminder | null {
     note: asText(r.note),
     createdAt,
     completedAt: status === "done" ? completedAt : null,
+    pinned: r.pinned === true,
     ...(asText(r.systemKey).trim() ? { systemKey: asText(r.systemKey).trim() } : {}),
     ...(r.systemKind === "attendance_prev_day" || r.systemKind === "bank_to_accounting"
       ? { systemKind: r.systemKind }
@@ -90,6 +119,10 @@ type State = {
   completeBySystemKey: (systemKey: string) => number;
   reopen: (id: string) => void;
   remove: (id: string) => void;
+  /** Snooze to tomorrow — keeps history, status snoozed until due. */
+  snoozeUntilTomorrow: (id: string, fromDate: string) => { ok: true } | { error: string };
+  /** Pin/unpin (max 3 pinned open/snoozed missions). */
+  setPinned: (id: string, pinned: boolean) => { ok: true } | { error: string };
   dueOnOrBefore: (date: string) => HrReminder[];
   openCount: (date: string) => number;
 };
@@ -124,6 +157,7 @@ export const useHrReminders = create<State>()(
           note: asText(input.note).trim(),
           createdAt: Date.now(),
           completedAt: null,
+          pinned: false,
         };
         set({ reminders: [r, ...prev] });
         return r;
@@ -150,6 +184,7 @@ export const useHrReminders = create<State>()(
           completedAt: null,
           systemKey,
           systemKind: input.systemKind,
+          pinned: false,
         };
         set({ reminders: [next, ...prev] });
         return next;
@@ -159,7 +194,7 @@ export const useHrReminders = create<State>()(
           const list = Array.isArray(s.reminders) ? s.reminders : [];
           return {
             reminders: list.map((r) =>
-              r.id === id ? { ...r, status: "done", completedAt: Date.now() } : r,
+              r.id === id ? { ...r, status: "done", completedAt: Date.now(), pinned: false } : r,
             ),
           };
         }),
@@ -171,9 +206,9 @@ export const useHrReminders = create<State>()(
           const list = Array.isArray(s.reminders) ? s.reminders : [];
           return {
             reminders: list.map((r) => {
-              if (r.status !== "open" || asText(r.systemKey) !== key) return r;
+              if (r.status === "done" || asText(r.systemKey) !== key) return r;
               n += 1;
-              return { ...r, status: "done" as const, completedAt: Date.now() };
+              return { ...r, status: "done" as const, completedAt: Date.now(), pinned: false };
             }),
           };
         });
@@ -193,10 +228,53 @@ export const useHrReminders = create<State>()(
           const list = Array.isArray(s.reminders) ? s.reminders : [];
           return { reminders: list.filter((r) => r.id !== id) };
         }),
+      snoozeUntilTomorrow: (id, fromDate) => {
+        const tomorrow = nextDate(fromDate);
+        if (!tomorrow) return { error: "Invalid date" };
+        const list = Array.isArray(get().reminders) ? get().reminders : [];
+        const row = list.find((r) => r.id === id);
+        if (!row) return { error: "Reminder not found" };
+        if (row.status === "done") return { error: "Already done" };
+        set({
+          reminders: list.map((r) =>
+            r.id === id
+              ? {
+                  ...r,
+                  status: "snoozed" as const,
+                  due: tomorrow,
+                  completedAt: null,
+                  note: r.note
+                    ? `${r.note} · Snoozed to ${tomorrow}`
+                    : `Snoozed to ${tomorrow}`,
+                }
+              : r,
+          ),
+        });
+        return { ok: true };
+      },
+      setPinned: (id, pinned) => {
+        const list = Array.isArray(get().reminders) ? get().reminders : [];
+        const row = list.find((r) => r.id === id);
+        if (!row) return { error: "Reminder not found" };
+        if (pinned) {
+          const pinnedCount = list.filter((r) => r.pinned && r.status !== "done" && r.id !== id)
+            .length;
+          if (pinnedCount >= 3) return { error: "Pin limit is 3 missions" };
+        }
+        set({
+          reminders: list.map((r) => (r.id === id ? { ...r, pinned: pinned === true } : r)),
+        });
+        return { ok: true };
+      },
       dueOnOrBefore: (date) => {
         const list = Array.isArray(get().reminders) ? get().reminders : [];
         const day = asText(date);
-        return list.filter((r) => r.status === "open" && asText(r.due) <= day);
+        return list.filter((r) => {
+          if (r.status === "done") return false;
+          // Snoozed rows stay hidden until their due day arrives.
+          if (r.status === "snoozed" && asText(r.due) > day) return false;
+          return asText(r.due) <= day;
+        });
       },
       openCount: (date) => get().dueOnOrBefore(date).length,
     }),
@@ -220,22 +298,6 @@ export const useHrReminders = create<State>()(
   ),
 );
 
-function toDateOnly(value: string): string {
-  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(asText(value).trim());
-  if (!m) return "";
-  return `${m[1]}-${m[2]}-${m[3]}`;
-}
-
-/** Previous calendar day in local time (not UTC ISO — avoids TZ day slip). */
-function previousDate(date: string): string {
-  const safe = toDateOnly(date);
-  if (!safe) return "";
-  const dt = new Date(`${safe}T12:00:00`);
-  if (!Number.isFinite(dt.getTime())) return "";
-  dt.setDate(dt.getDate() - 1);
-  return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, "0")}-${String(dt.getDate()).padStart(2, "0")}`;
-}
-
 /** Complete bank-to-accounting missions for employees who now have bank profiles. */
 export function completeBankMissionsForEmployees(completeEmployeeIds: Iterable<string>): number {
   const done = new Set(Array.from(completeEmployeeIds, (id) => asText(id).trim()).filter(Boolean));
@@ -244,7 +306,7 @@ export function completeBankMissionsForEmployees(completeEmployeeIds: Iterable<s
   let n = 0;
   for (const r of Array.isArray(state.reminders) ? state.reminders : []) {
     if (
-      r.status === "open" &&
+      r.status !== "done" &&
       r.systemKind === "bank_to_accounting" &&
       done.has(asText(r.employeeId).trim())
     ) {
@@ -284,5 +346,16 @@ export function buildBankToAccountingReminder(input: {
     systemKey: `bank-to-accounting:${employeeId}`,
     systemKind: "bank_to_accounting" as const,
     note: `${employeeName} was added / still missing bank details. Complete bank profile and send details to accounting.`,
+  };
+}
+
+/** Month-close unpaid leave balance check template. */
+export function buildMonthCloseLeaveReminder(month: string) {
+  const ym = asText(month).trim().slice(0, 7);
+  const due = /^\d{4}-\d{2}$/.test(ym) ? `${ym}-28` : toDateOnly(month);
+  return {
+    title: `Remind me at month close: unpaid leave balances (${ym || "month"})`,
+    due: due || toDateOnly(new Date().toISOString().slice(0, 10)),
+    note: "Template: review unpaid leave balances before salary close.",
   };
 }

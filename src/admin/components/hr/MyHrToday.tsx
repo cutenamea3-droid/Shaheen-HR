@@ -8,6 +8,7 @@ import { shouldShowFinanceMockUi } from "@/admin/lib/employee-finance-mode";
 import { useAdminNav, type AttFocus } from "@/admin/lib/admin-nav";
 import {
   buildDailyAttendanceReminder,
+  buildMonthCloseLeaveReminder,
   completeBankMissionsForEmployees,
   useHrReminders,
 } from "@/admin/lib/hr-reminders";
@@ -84,6 +85,9 @@ export function MyHrToday(_props: { localOnly?: boolean } = {}) {
   const addSystemReminder = useHrReminders((s) => s.addSystem);
   const completeReminder = useHrReminders((s) => s.complete);
   const completeBySystemKey = useHrReminders((s) => s.completeBySystemKey);
+  const snoozeUntilTomorrow = useHrReminders((s) => s.snoozeUntilTomorrow);
+  const setPinned = useHrReminders((s) => s.setPinned);
+  const [remFilter, setRemFilter] = useState<"open" | "done" | "missions">("open");
   const recordAudit = useHrAuditHistory((s) => s.record);
   const followUpsRaw = usePerfFollowUps((s) => s.followUps);
   const followUps = Array.isArray(followUpsRaw) ? followUpsRaw : [];
@@ -95,18 +99,39 @@ export function MyHrToday(_props: { localOnly?: boolean } = {}) {
 
   useAdminDateHotkeys({ date, setDate });
 
+  // Filter in render — never call dueOnOrBefore inside the zustand selector (React #185).
   const dueReminders = useMemo(
-    () => reminders.filter((r) => r.status === "open" && r.due <= date),
+    () =>
+      reminders.filter((r) => {
+        if (r.status === "done") return false;
+        if (r.status === "snoozed" && asText(r.due) > date) return false;
+        return asText(r.due) <= date;
+      }),
+    [reminders, date],
+  );
+  const doneReminders = useMemo(
+    () =>
+      reminders
+        .filter((r) => r.status === "done" && asText(r.due) <= date)
+        .slice()
+        .sort((a, b) => (b.completedAt ?? 0) - (a.completedAt ?? 0)),
     [reminders, date],
   );
   const openPerfFu = useMemo(
     () => followUps.filter((f) => f.status === "open" && f.due <= date),
     [followUps, date],
   );
-  const openMissions = useMemo(
-    () => dueReminders.filter((r) => !!r.systemKind),
-    [dueReminders],
-  );
+  const openMissions = useMemo(() => {
+    const list = dueReminders.filter((r) => !!r.systemKind);
+    return list.slice().sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned));
+  }, [dueReminders]);
+  const filteredReminders = useMemo(() => {
+    if (remFilter === "done") return doneReminders;
+    if (remFilter === "missions") return openMissions;
+    return dueReminders
+      .slice()
+      .sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned));
+  }, [remFilter, doneReminders, openMissions, dueReminders]);
 
   useEffect(() => {
     const mission = buildDailyAttendanceReminder(date);
@@ -181,6 +206,24 @@ export function MyHrToday(_props: { localOnly?: boolean } = {}) {
 
   const issues = filter === "all" ? summary.issues : summary.issues.filter((i) => i.kind === filter);
 
+  const printTodayIssues = () => {
+    const lines = [
+      `My HR Today — ${prettyDate(date)}`,
+      `Missing ${summary.missing} · Review ${summary.needsReview} · Bank ${summary.bankMissing}`,
+      "",
+      ...summary.issues.map(
+        (i) => `- ${KIND_LABEL[i.kind]} · ${asText(i.name)} · ${asText(i.detail)}`,
+      ),
+    ];
+    if (!summary.issues.length) lines.push("- No issues for this date.");
+    const blob = new Blob([lines.join("\n")], { type: "text/plain;charset=utf-8" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = `hr-today-issues-${date}.txt`;
+    a.click();
+    URL.revokeObjectURL(a.href);
+  };
+
   const chips: { label: string; value: number; focus?: AttFocus; tab?: string }[] = [
     { label: "Entered", value: summary.entered, focus: "all" },
     { label: "Missing", value: summary.missing, focus: "missing" },
@@ -249,6 +292,15 @@ export function MyHrToday(_props: { localOnly?: boolean } = {}) {
               value={asText(date)}
               onChange={(e) => e.target.value && setDate(e.target.value)}
             />
+            <button
+              type="button"
+              className="btn-ghost"
+              title="Download today’s issues as a desk handoff list"
+              onClick={printTodayIssues}
+              data-testid="hr-today-print-issues"
+            >
+              Print today’s issues
+            </button>
           </div>
         }
       />
@@ -277,6 +329,9 @@ export function MyHrToday(_props: { localOnly?: boolean } = {}) {
             {openMissions.map((r) => (
               <li key={r.id} className="flex flex-wrap items-center justify-between gap-2">
                 <span>
+                  {r.pinned ? (
+                    <span className="chip mr-1 bg-primary/10 text-primary">Pinned</span>
+                  ) : null}
                   <strong>{asText(r.title)}</strong>
                   {r.employeeName ? ` · ${asText(r.employeeName)}` : ""}
                   {r.note ? (
@@ -309,6 +364,28 @@ export function MyHrToday(_props: { localOnly?: boolean } = {}) {
                       Open Directory
                     </button>
                   ) : null}
+                  <button
+                    type="button"
+                    className="btn-ghost"
+                    title={r.pinned ? "Unpin" : "Pin (max 3)"}
+                    onClick={() => {
+                      const res = setPinned(r.id, !r.pinned);
+                      if ("error" in res) setRemMsg(res.error);
+                    }}
+                  >
+                    {r.pinned ? "Unpin" : "Pin"}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-ghost"
+                    onClick={() => {
+                      const res = snoozeUntilTomorrow(r.id, date);
+                      if ("error" in res) setRemMsg(res.error);
+                      else setRemMsg(`Snoozed to tomorrow`);
+                    }}
+                  >
+                    Snooze
+                  </button>
                   <button
                     type="button"
                     className="btn-ghost"
@@ -387,6 +464,24 @@ export function MyHrToday(_props: { localOnly?: boolean } = {}) {
       <section className="panel space-y-3" aria-label="HR reminders">
         <h3 className="text-sm font-extrabold tracking-wide uppercase text-muted-foreground">HR Reminders</h3>
         <p className="text-sm text-muted-foreground">Desk reminders for My HR Today — not push or email.</p>
+        <div className="flex flex-wrap gap-2" role="group" aria-label="Reminder filters">
+          {(
+            [
+              ["open", "Open"],
+              ["done", "Done"],
+              ["missions", "Missions only"],
+            ] as const
+          ).map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              className={`tracker-filter-btn ${remFilter === id ? "tracker-filter-btn-on" : ""}`}
+              onClick={() => setRemFilter(id)}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
         <div className="admin-toolbar flex-wrap">
           <input
             ref={remTitleRef}
@@ -420,36 +515,87 @@ export function MyHrToday(_props: { localOnly?: boolean } = {}) {
           >
             Add reminder
           </button>
+          <button
+            type="button"
+            className="btn-ghost"
+            title="Add month-close unpaid leave balance check"
+            onClick={() => {
+              const t = buildMonthCloseLeaveReminder(date.slice(0, 7));
+              const r = addReminder(t);
+              if ("error" in r) setRemMsg(r.error);
+              else {
+                setRemMsg("Month-close leave template added");
+                setRemFilter("open");
+              }
+            }}
+          >
+            Month-close leave template
+          </button>
         </div>
         {remMsg && <p className="text-sm text-primary">{remMsg}</p>}
         <ul className="space-y-2 text-sm">
-          {dueReminders.map((r) => (
+          {filteredReminders.map((r) => (
             <li key={r.id} className="flex flex-wrap items-center justify-between gap-2">
               <span>
+                {r.pinned ? <span className="chip mr-1 bg-primary/10 text-primary">Pinned</span> : null}
+                {r.status === "snoozed" ? (
+                  <span className="chip mr-1 bg-muted text-muted-foreground">Snoozed</span>
+                ) : null}
                 <strong>{asText(r.title)}</strong>
                 {r.employeeName ? ` · ${asText(r.employeeName)}` : ""} · due {asText(r.due)}
               </span>
-              <button
-                type="button"
-                className="btn-ghost"
-                onClick={() => {
-                  completeReminder(r.id);
-                  const due =
-                    r.due == null ? "" : typeof r.due === "string" ? r.due : String(r.due);
-                  recordAudit({
-                    who: "HR",
-                    kind: "reminder_done",
-                    detail: `Completed reminder “${asText(r.title)}”`,
-                    month: due.slice(0, 7),
-                    ...(r.employeeId ? { employeeId: r.employeeId } : {}),
-                  });
-                }}
-              >
-                Done
-              </button>
+              {r.status !== "done" ? (
+                <span className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    className="btn-ghost"
+                    onClick={() => {
+                      const res = setPinned(r.id, !r.pinned);
+                      if ("error" in res) setRemMsg(res.error);
+                    }}
+                  >
+                    {r.pinned ? "Unpin" : "Pin"}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-ghost"
+                    onClick={() => {
+                      const res = snoozeUntilTomorrow(r.id, date);
+                      if ("error" in res) setRemMsg(res.error);
+                      else setRemMsg("Snoozed to tomorrow");
+                    }}
+                  >
+                    Snooze
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-ghost"
+                    onClick={() => {
+                      completeReminder(r.id);
+                      const due =
+                        r.due == null ? "" : typeof r.due === "string" ? r.due : String(r.due);
+                      recordAudit({
+                        who: "HR",
+                        kind: "reminder_done",
+                        detail: `Completed reminder “${asText(r.title)}”`,
+                        month: due.slice(0, 7),
+                        ...(r.employeeId ? { employeeId: r.employeeId } : {}),
+                      });
+                    }}
+                  >
+                    Done
+                  </button>
+                </span>
+              ) : (
+                <span className="text-muted-foreground">Done</span>
+              )}
             </li>
           ))}
-          {!dueReminders.length && <li className="text-muted-foreground">No open reminders due on or before {prettyDate(date)}.</li>}
+          {!filteredReminders.length && (
+            <li className="text-muted-foreground">
+              No {remFilter} reminders for {prettyDate(date)}.
+            </li>
+          )}
         </ul>
         {openPerfFu.length > 0 && (
           <p className="text-sm">
