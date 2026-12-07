@@ -47,15 +47,13 @@ test("rowIssueBorderKind distinguishes expired / missing / warn / applied / note
   expect(rowIssueBorderKind([])).toBe("none");
 });
 
-test("notes never surface as danger-row; expired/missing stay danger-row", () => {
-  expect(rowIssueSurfaceClass("expired")).toBe("bg-danger-row");
-  expect(rowIssueSurfaceClass("missing")).toBe("bg-danger-row");
-  expect(rowIssueSurfaceClass("warn")).toBe("bg-warn-soft");
-  expect(rowIssueSurfaceClass("applied")).toBe("bg-info-soft");
-  expect(rowIssueSurfaceClass("note")).toBe("bg-note-soft");
+test("all attention rows use familiar red wash and red indicator dot", () => {
+  for (const kind of ["expired", "missing", "warn", "applied", "note"] as const) {
+    expect(rowIssueSurfaceClass(kind)).toBe("bg-danger-row");
+    expect(rowIssueDotClass(kind)).toBe("bg-danger");
+  }
   expect(rowIssueSurfaceClass("none")).toBe("bg-card");
-  expect(rowIssueDotClass("note")).toBe("bg-gold");
-  expect(rowIssueDotClass("expired")).toBe("bg-danger");
+  expect(rowIssueDotClass("none")).toBe("bg-muted-foreground");
 });
 
 test("filled normal note is analyzeRow note tone; empty note is not an issue", () => {
@@ -171,7 +169,7 @@ test("styles lock stronger alert reds and amber note tokens", () => {
   expect(css).toMatch(/--danger:\s*#C62828/i);
   expect(css).toMatch(/--danger-border:\s*#DC2626/i);
   expect(css).toMatch(/--danger-soft:\s*#FDE8E8/i);
-  expect(css).toMatch(/--danger-row:\s*#FDE8E8/i);
+  expect(css).toMatch(/--danger-row:\s*#FAD5D9/i);
   expect(css).toMatch(/--danger-text:\s*#991B1B/i);
   expect(css).toMatch(/--warn:\s*#B45309/i);
   expect(css).toMatch(/--warn-soft:\s*#FFF1D6/i);
@@ -183,6 +181,14 @@ test("styles lock stronger alert reds and amber note tokens", () => {
   // Dark mode must not strip danger chip borders to transparent
   expect(css).not.toMatch(/\.dark td \.border-danger \{ border-color: transparent; \}/);
   expect(css).toMatch(/tracker-tempnote-badge/);
+  expect(css).toContain("tr.row-selected:has(> td.bg-danger-row)");
+  expect(css).toContain("--sel-fill: var(--danger-row)");
+});
+
+test("sidebar alert badges always stay red with white text, even when active", () => {
+  const shell = readFileSync(resolve(process.cwd(), "src/components/tracker/AppShell.tsx"), "utf8");
+  expect(shell).toContain("rounded-full bg-danger px-2");
+  expect(shell).not.toContain('active ? "bg-white/95 text-primary');
 });
 
 test("cells TONE_BOX note uses amber note tokens; danger border is solid", () => {
@@ -191,7 +197,7 @@ test("cells TONE_BOX note uses amber note tokens; danger border is solid", () =>
   expect(src).toMatch(/danger:\s*"bg-danger-soft border-danger text-danger"/);
 });
 
-test("DataTable / DriverCards use rowIssueSurfaceClass (not blanket danger-row)", () => {
+test("DataTable / DriverCards use shared red row-surface helper", () => {
   const table = readFileSync(
     resolve(process.cwd(), "src/components/tracker/DataTable.tsx"),
     "utf8",

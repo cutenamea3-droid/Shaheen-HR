@@ -22,7 +22,7 @@ test("dark accent is neutral (no orange surface wash)", () => {
   expect(darkBlock).toMatch(/--accent:\s*#243040/);
   expect(darkBlock).not.toMatch(/--accent:\s*color-mix\(in srgb,\s*var\(--brand-orange\)/);
   // Soft status chips stay readable mixes (danger-row strengthened for scan)
-  expect(darkBlock).toMatch(/--danger-row:\s*color-mix\(in srgb,\s*#f07178\s+16%/);
+  expect(darkBlock).toMatch(/--danger-row:\s*color-mix\(in srgb,\s*#f07178\s+22%/);
   expect(darkBlock).toMatch(/--ok-soft:\s*color-mix\(in srgb,\s*#4adea8\s+14%/);
 });
 

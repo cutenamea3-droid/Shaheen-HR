@@ -444,11 +444,8 @@ export function DriverCards({
                     data-issue-border={d.issueBorder}
                     className={cn(
                       "px-4 py-3",
-                      d.issueBorder === "expired" && "border-l-[6px] border-l-danger",
-                      d.issueBorder === "missing" && "border-l-4 border-l-danger",
-                      d.issueBorder === "warn" && "border-l-4 border-l-warn",
-                      d.issueBorder === "applied" && "border-l-4 border-l-info",
-                      d.issueBorder === "note" && "border-l-4 border-l-warn",
+                      d.issueBorder !== "none" && "border-l-4 border-l-danger",
+                      d.issueBorder === "expired" && "border-l-[6px]",
                     )}
                   >
                     <div className="flex items-center gap-3">
