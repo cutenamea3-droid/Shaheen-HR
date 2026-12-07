@@ -221,6 +221,13 @@ export function Performance() {
                         <li key={`${st.source}-${i}`}>
                           <span className="text-muted-foreground">[{asText(st.source)}] </span>
                           {asText(st.text)}
+                          {st.source === "performance_note" &&
+                            c.satTargetMiss &&
+                            /Saturday target missed\s*\(\s*\d+(?:\.\d+)?\s+of\s+\d+(?:\.\d+)?\s*h\s*\)/i.test(asText(st.text)) && (
+                              <span className="ml-1 font-semibold text-amber-700 dark:text-amber-300">
+                                · Calculated shortfall: {c.shortMin} min
+                              </span>
+                            )}
                         </li>
                       ))}
                     </ul>
