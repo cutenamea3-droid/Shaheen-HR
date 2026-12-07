@@ -621,10 +621,7 @@ function NavItem({
       {!collapsed && <span className="flex-1 truncate leading-tight tracking-tight">{label}</span>}
       {!collapsed && !!count && (
         <span
-          className={cn(
-            "shrink-0 rounded-full px-2 py-0.5 text-[11px] font-extrabold tabular-nums leading-none",
-            active ? "bg-white/95 text-primary shadow-sm" : "bg-danger text-primary-foreground",
-          )}
+          className="shrink-0 rounded-full bg-danger px-2 py-0.5 text-[11px] font-extrabold tabular-nums leading-none text-white shadow-sm"
         >
           {count}
         </span>
