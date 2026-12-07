@@ -6,18 +6,17 @@ import { useEmployeeFinanceMock } from "@/admin/lib/employee-finance-mock";
 import { useEmployeeFinanceLive } from "@/admin/lib/employee-finance-live";
 import { shouldShowFinanceMockUi } from "@/admin/lib/employee-finance-mode";
 import { useAdminNav, type AttFocus } from "@/admin/lib/admin-nav";
-import { buildDailyAttendanceReminder, useHrReminders } from "@/admin/lib/hr-reminders";
+import {
+  buildDailyAttendanceReminder,
+  completeBankMissionsForEmployees,
+  useHrReminders,
+} from "@/admin/lib/hr-reminders";
+import { previousIsoDay, shiftIsoDay, useAdminDateHotkeys } from "@/admin/lib/admin-date-nav";
 import { useHrAuditHistory } from "@/admin/lib/hr-audit-history";
 import { usePerfFollowUps } from "@/admin/lib/perf-followups";
 import { SectionTitle, todayStr } from "./common";
 
 const asText = (v: unknown) => (v == null ? "" : typeof v === "string" ? v : String(v));
-const shiftIsoDay = (iso: string, days: number) => {
-  const d = new Date(`${iso}T00:00:00`);
-  if (Number.isNaN(d.getTime())) return iso;
-  d.setDate(d.getDate() + days);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-};
 
 const KIND_LABEL: Record<HrTodayIssueKind, string> = {
   missing: "Missing attendance",
@@ -82,13 +81,17 @@ export function MyHrToday(_props: { localOnly?: boolean } = {}) {
   const addReminder = useHrReminders((s) => s.add);
   const addSystemReminder = useHrReminders((s) => s.addSystem);
   const completeReminder = useHrReminders((s) => s.complete);
+  const completeBySystemKey = useHrReminders((s) => s.completeBySystemKey);
   const recordAudit = useHrAuditHistory((s) => s.record);
   const followUpsRaw = usePerfFollowUps((s) => s.followUps);
   const followUps = Array.isArray(followUpsRaw) ? followUpsRaw : [];
+  const prevDay = previousIsoDay(date);
 
   useEffect(() => {
     for (const e of employees) ensureMeta(e.id);
   }, [employees, ensureMeta]);
+
+  useAdminDateHotkeys({ date, setDate });
 
   const dueReminders = useMemo(
     () => reminders.filter((r) => r.status === "open" && r.due <= date),
@@ -97,6 +100,10 @@ export function MyHrToday(_props: { localOnly?: boolean } = {}) {
   const openPerfFu = useMemo(
     () => followUps.filter((f) => f.status === "open" && f.due <= date),
     [followUps, date],
+  );
+  const openMissions = useMemo(
+    () => dueReminders.filter((r) => !!r.systemKind),
+    [dueReminders],
   );
 
   useEffect(() => {
@@ -113,6 +120,18 @@ export function MyHrToday(_props: { localOnly?: boolean } = {}) {
     return ids;
   }, [employees, currentBanking]);
 
+  const bankCompleteIds = useMemo(() => {
+    const ids: string[] = [];
+    for (const e of employees) {
+      if (currentBanking(e.id)) ids.push(e.id);
+    }
+    return ids;
+  }, [employees, currentBanking]);
+
+  useEffect(() => {
+    completeBankMissionsForEmployees(bankCompleteIds);
+  }, [bankCompleteIds]);
+
   const summary = useMemo(
     () =>
       buildHrToday({
@@ -125,6 +144,28 @@ export function MyHrToday(_props: { localOnly?: boolean } = {}) {
       }),
     [date, employees, depts, records, settings, bankMissingIds],
   );
+
+  const prevDaySummary = useMemo(
+    () =>
+      prevDay
+        ? buildHrToday({
+            date: prevDay,
+            employees,
+            depts,
+            records,
+            settings,
+            bankMissingIds: [],
+          })
+        : null,
+    [prevDay, employees, depts, records, settings],
+  );
+
+  useEffect(() => {
+    if (!prevDay || !prevDaySummary) return;
+    if (prevDaySummary.missing === 0 && employees.length > 0) {
+      completeBySystemKey(`attendance-prev-day:${date}`);
+    }
+  }, [prevDay, prevDaySummary, employees.length, date, completeBySystemKey]);
 
   const dueTasks = useMemo(() => openTasksDue(tasks, date), [tasks, date]);
 
@@ -182,7 +223,7 @@ export function MyHrToday(_props: { localOnly?: boolean } = {}) {
     <div className="space-y-4">
       <SectionTitle
         title="My HR Today"
-        sub={`${prettyDate(date)} · Daily work center for attendance, leave, and bank completeness.`}
+        sub={`${prettyDate(date)} · Daily work center · Alt+Y / Alt+T date shortcuts`}
         right={
           <div className="admin-toolbar gap-2">
             <button type="button" className="btn-ghost" onClick={() => setDate(shiftIsoDay(date, -1))}>
@@ -201,6 +242,102 @@ export function MyHrToday(_props: { localOnly?: boolean } = {}) {
           </div>
         }
       />
+
+      {summary.missing > 0 && (
+        <div className="panel text-sm" role="status">
+          <span className="font-semibold text-destructive">
+            {summary.missing} still missing attendance for {prettyDate(date)}.
+          </span>{" "}
+          <button
+            type="button"
+            className="font-semibold text-primary underline"
+            onClick={() => requestAttendance("missing")}
+          >
+            Open Missing in Attendance
+          </button>
+        </div>
+      )}
+
+      <section className="panel space-y-2" aria-label="Active missions">
+        <h3 className="text-sm font-extrabold tracking-wide uppercase text-muted-foreground">
+          Missions
+        </h3>
+        {openMissions.length ? (
+          <ul className="space-y-2 text-sm">
+            {openMissions.map((r) => (
+              <li key={r.id} className="flex flex-wrap items-center justify-between gap-2">
+                <span>
+                  <strong>{asText(r.title)}</strong>
+                  {r.employeeName ? ` · ${asText(r.employeeName)}` : ""}
+                  {r.note ? (
+                    <span className="block text-muted-foreground">{asText(r.note)}</span>
+                  ) : null}
+                </span>
+                <span className="flex flex-wrap gap-2">
+                  {r.systemKind === "attendance_prev_day" && prevDay ? (
+                    <button
+                      type="button"
+                      className="btn-ghost"
+                      onClick={() => {
+                        setDate(prevDay);
+                        requestAttendance("missing");
+                      }}
+                    >
+                      Open {prettyDate(prevDay)} Missing
+                    </button>
+                  ) : null}
+                  {r.systemKind === "bank_to_accounting" ? (
+                    <button
+                      type="button"
+                      className="btn-ghost"
+                      onClick={() =>
+                        r.employeeId
+                          ? useAdminNav.getState().requestEmployeeCard(r.employeeId)
+                          : requestTab("directory")
+                      }
+                    >
+                      Open Directory
+                    </button>
+                  ) : null}
+                  <button
+                    type="button"
+                    className="btn-ghost"
+                    onClick={() => {
+                      completeReminder(r.id);
+                      recordAudit({
+                        who: "HR",
+                        kind: "reminder_done",
+                        detail: `Completed mission “${asText(r.title)}”`,
+                        month: asText(r.due).slice(0, 7),
+                        ...(r.employeeId ? { employeeId: r.employeeId } : {}),
+                      });
+                    }}
+                  >
+                    Done
+                  </button>
+                </span>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="text-sm text-muted-foreground">No open system missions for this date.</p>
+        )}
+        {prevDaySummary && prevDaySummary.missing > 0 && (
+          <p className="text-sm">
+            Previous day ({prettyDate(prevDay)}):{" "}
+            <button
+              type="button"
+              className="font-semibold text-primary underline"
+              onClick={() => {
+                setDate(prevDay);
+                requestAttendance("missing");
+              }}
+            >
+              {prevDaySummary.missing} still missing — finish yesterday
+            </button>
+          </p>
+        )}
+      </section>
 
       <section className="panel space-y-2" aria-label="HR today summary">
         <h3 className="text-sm font-extrabold tracking-wide uppercase text-muted-foreground">Summary</h3>

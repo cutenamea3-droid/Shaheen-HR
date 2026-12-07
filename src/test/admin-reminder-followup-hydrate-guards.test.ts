@@ -87,4 +87,32 @@ describe("Admin reminder / perf-followup hydrate guards", () => {
     expect(first.id).toBe(second.id);
     expect(first.systemKey).toBe("bank-to-accounting:emp-22");
   });
+
+  it("guards duplicate open manual reminders in the store", () => {
+    const a = useHrReminders.getState().add({
+      title: "Call accounting",
+      due: "2026-12-07",
+      employeeId: "e9",
+    });
+    const b = useHrReminders.getState().add({
+      title: "Call accounting",
+      due: "2026-12-07",
+      employeeId: "e9",
+    });
+    expect("error" in a).toBe(false);
+    expect("error" in b).toBe(true);
+    if ("error" in b) expect(b.error).toMatch(/already exists/i);
+  });
+
+  it("completes system missions by key", () => {
+    const mission = buildDailyAttendanceReminder("2026-12-07");
+    const added = useHrReminders.getState().addSystem(mission);
+    expect("error" in added).toBe(false);
+    const n = useHrReminders.getState().completeBySystemKey(mission.systemKey);
+    expect(n).toBe(1);
+    const row = useHrReminders
+      .getState()
+      .reminders.find((r) => r.systemKey === mission.systemKey);
+    expect(row?.status).toBe("done");
+  });
 });

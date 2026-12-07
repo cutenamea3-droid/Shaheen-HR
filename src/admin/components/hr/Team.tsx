@@ -38,13 +38,14 @@ export function Team() {
   const [deptId, setDeptId] = useState(depts[0]?.id ?? "");
   const [after, setAfter] = useState(false);
   const [deptEffectiveFrom, setDeptEffectiveFrom] = useState(todayStr());
+  const [createMsg, setCreateMsg] = useState("");
   const addSystemReminder = useHrReminders((s) => s.addSystem);
 
   return (
     <div className="space-y-4">
       <SectionTitle
         title="Team"
-        sub="Employee profiles — order here is the order in every report. Department changes keep historical shift effective dates for Late/Early."
+        sub="Employee profiles — order here is the order in every report. Department changes keep historical shift effective dates for Late/Early. New hires create a bank-to-accounting mission."
       />
       <form
         className="admin-emp-card mb-1 grid gap-3 md:grid-cols-[1fr_1fr_auto_auto] md:items-end"
@@ -52,6 +53,16 @@ export function Team() {
           e.preventDefault();
           const nextName = (asText(name).trim() || nameRef.current?.value || "").trim();
           if (!nextName) return;
+          const norm = nextName.toLowerCase().replace(/\s+/g, " ");
+          const dupActive = employees.some(
+            (emp) =>
+              !emp.inactive &&
+              asText(emp.name).trim().toLowerCase().replace(/\s+/g, " ") === norm,
+          );
+          if (dupActive && !confirm(`An active employee named “${nextName}” already exists. Add anyway?`)) {
+            setCreateMsg("Create cancelled — duplicate name.");
+            return;
+          }
           addEmployee({
             name: nextName,
             deptId,
@@ -68,11 +79,15 @@ export function Team() {
                 due: todayStr(),
               }),
             );
+            setCreateMsg(`Added ${created.name}. Bank mission created — complete Directory bank details.`);
+          } else {
+            setCreateMsg("");
           }
           setName("");
           setAfter(false);
         }}
       >
+        {createMsg ? <p className="text-sm text-primary md:col-span-full">{createMsg}</p> : null}
         <label>
           <span className="lbl">Name</span>
           <input
