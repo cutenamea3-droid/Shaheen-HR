@@ -48,6 +48,7 @@ import {
 import { useWorkMode } from "@/lib/workmode";
 import { Chip } from "./cells";
 import { DailySummary } from "./DailySummary";
+import { MorningTriage } from "./MorningTriage";
 import { DensityToggle } from "./DensityToggle";
 import { ExpirationFilter } from "./ExpirationFilter";
 import { FilterGroup, FilterRack } from "./FilterRack";
@@ -192,6 +193,8 @@ export function Dashboard() {
         />
       </div>
 
+      <MorningTriage onApplied={setAppliedFocus} />
+
       <DailySummary onApplied={setAppliedFocus} />
 
       <div className={cn("tracker-toolbar", work && "tracker-toolbar-work")}>
@@ -286,17 +289,28 @@ export function Dashboard() {
       <FuturePlans />
 
       <div className="grid gap-5 2xl:grid-cols-2">
-        {SECTIONS.filter((s) => s.id !== "inactive").map((def) => (
-          <SectionAlerts
-            key={def.id}
-            def={def}
-            af={af}
-            q={q}
-            exp={exp}
-            focusCat={focusCat}
-            onCat={setFocusCat}
-          />
-        ))}
+        {SECTIONS.filter((s) => s.id !== "inactive")
+          // Owner scan path: Medical + Queries first, then remaining sections.
+          .slice()
+          .sort((a, b) => {
+            const rank = (id: string) =>
+              id === "medical" ? 0 : id === "queries" ? 1 : 2;
+            const ra = rank(a.id);
+            const rb = rank(b.id);
+            if (ra !== rb) return ra - rb;
+            return 0;
+          })
+          .map((def) => (
+            <SectionAlerts
+              key={def.id}
+              def={def}
+              af={af}
+              q={q}
+              exp={exp}
+              focusCat={focusCat}
+              onCat={setFocusCat}
+            />
+          ))}
       </div>
     </div>
   );

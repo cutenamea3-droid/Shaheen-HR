@@ -898,6 +898,8 @@ export function buildSafetyDigest(data: AppData) {
     `Total drivers: ${totalDrivers}`,
     `Fleet compliance: ${compliance}%`,
     "",
+    "Note: Leave drivers are muted from company morning alert counters and this digest (same rule as Dashboard / Today).",
+    "",
     `CRITICAL (<7 days or expired) — ${critical.length}`,
     ...(critical.length ? critical.map(line) : ["· None"]),
     "",
