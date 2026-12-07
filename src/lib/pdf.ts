@@ -1,50 +1,66 @@
-import { jsPDF } from "jspdf";
-import autoTable from "jspdf-autotable";
-import { fmtDate, today } from "./alerts";
+/**
+ * Fleet / section Compliance PDF downloads — shared premium design system.
+ */
+import {
+  asPdfText,
+  complianceAutoTable,
+  createCompliancePdfDoc,
+  drawComplianceHeader,
+  finalizeCompliancePdf,
+  isoDateStamp,
+  sanitizePdfFilenamePart,
+  setComplianceLogoCacheForTests,
+} from "./compliance-pdf";
 
+export { setComplianceLogoCacheForTests };
+
+/**
+ * Landscape US Letter report with branded header, bordered wrapping table,
+ * repeated headers, page X of Y, and confidentiality footer.
+ */
 export function downloadReportPdf(
   title: unknown,
   subtitle: unknown,
   head: unknown,
   body: unknown,
+  opts?: { filename?: string; logoDataUrl?: string | null },
 ) {
-  const safeTitle = title == null ? "Report" : typeof title === "string" ? title : String(title);
-  const safeSubtitle =
-    subtitle == null ? "" : typeof subtitle === "string" ? subtitle : String(subtitle);
+  const safeTitle = asPdfText(title) || "Report";
+  const safeSubtitle = asPdfText(subtitle);
   const safeHead = Array.isArray(head)
-    ? head.map((h) => (h == null ? "" : typeof h === "string" ? h : String(h)))
+    ? head.map((h) => asPdfText(h))
     : [];
   const safeBody = Array.isArray(body)
     ? body.map((row) =>
-        Array.isArray(row)
-          ? row.map((c) => (c == null ? "" : typeof c === "string" ? c : String(c)))
-          : [],
+        Array.isArray(row) ? row.map((c) => asPdfText(c)) : [],
       )
     : [];
-  const doc = new jsPDF({ orientation: "landscape", unit: "pt", format: "letter" });
-  const w = doc.internal.pageSize.getWidth();
-  doc.setFillColor(217, 113, 31);
-  doc.rect(0, 0, w, 64, "F");
-  doc.setTextColor(255, 255, 255);
-  doc.setFont("helvetica", "bold");
-  doc.setFontSize(18);
-  doc.text("Shaheen Transport LLC — " + safeTitle, 32, 32);
-  doc.setFont("helvetica", "normal");
-  doc.setFontSize(11);
-  doc.text(`${safeSubtitle} · Generated ${fmtDate(today())}`, 32, 50);
-  autoTable(doc, {
-    startY: 80,
-    head: [safeHead],
+
+  const doc = createCompliancePdfDoc({ orientation: "landscape" });
+  const startY = drawComplianceHeader(doc, {
+    title: safeTitle,
+    subtitle: safeSubtitle,
+    logoDataUrl: opts?.logoDataUrl ?? null,
+  });
+
+  complianceAutoTable(doc, {
+    startY,
+    head: [safeHead.length ? safeHead : ["Driver", "Details"]],
     body: safeBody.length
       ? safeBody
-      : [safeHead.map((_, i) => (i === 0 ? "No records" : ""))],
-    styles: { fontSize: 10.5, cellPadding: 6, overflow: "linebreak", valign: "top" },
-    headStyles: { fillColor: [52, 40, 30], textColor: 255, fontStyle: "bold" },
-    alternateRowStyles: { fillColor: [253, 246, 236] },
-    columnStyles: { 0: { fontStyle: "bold", cellWidth: 170 } },
-    margin: { left: 32, right: 32 },
+      : [[safeHead[0] ? "No records match this filter." : "No records", ...safeHead.slice(1).map(() => "")]],
+    columnStyles: {
+      0: { fontStyle: "bold", cellWidth: 150 },
+    },
   });
-  doc.save(
-    `${safeTitle.replace(/[^a-z0-9]+/gi, "-")}-${safeSubtitle.replace(/[^a-z0-9]+/gi, "-")}.pdf`,
-  );
+
+  finalizeCompliancePdf(doc, {
+    leftNote: `${safeTitle}${safeSubtitle ? ` · ${safeSubtitle}` : ""}`,
+  });
+
+  const fname =
+    opts?.filename ??
+    `Shaheen_${sanitizePdfFilenamePart(safeTitle)}_${sanitizePdfFilenamePart(safeSubtitle || "Report")}_${isoDateStamp()}.pdf`;
+  doc.save(fname);
+  return doc;
 }

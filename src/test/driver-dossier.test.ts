@@ -1,6 +1,8 @@
 import { afterEach, expect, test, vi } from "vitest";
 import {
   buildDriverDossier,
+  buildDriverDossierPdfDoc,
+  downloadDriverDossierPdf,
   printDriverDossier,
   renderDriverDossierHtml,
 } from "@/lib/driver-dossier";
@@ -178,41 +180,67 @@ test("buildDriverDossier keeps Applied + Expiration and only this driver’s dat
 
   const dmv = a.lines.find((l) => l.label === "DMV Pull Notice")!;
   expect(dmv.status).toBe("Applied + 10 Days Remaining");
+  expect(dmv.wordStatus).toBe("APPLIED");
   expect(dmv.expiry).not.toBe("—");
   expect(dmv.notes).toContain("DMV note A");
   expect(dmv.notes).not.toContain("DMV note B");
 
   const annual = a.lines.find((l) => l.label === "Annual Query")!;
   expect(annual.status).toBe("Applied + 14 Days Remaining");
+  expect(annual.wordStatus).toBe("APPLIED");
   expect(annual.section).toBe("Clearinghouse");
 
   const pre = a.lines.find((l) => l.label === "Pre-Employment Query")!;
   expect(pre.status).toBe("Expired + Applied");
+  expect(pre.wordStatus).toBe("APPLIED+EXPIRED");
+
+  expect(a.overview.totalTracked).toBeGreaterThan(0);
+  expect(a.overview.applied + a.overview.appliedExpired).toBeGreaterThan(0);
+  expect(a.criticalIssues.length).toBeGreaterThan(0);
+  expect(a.criticalIssues[0].wordStatus).toBeTruthy();
 
   expect(a.lines.some((l) => /Bravo|Other med|Other CH|Docs note B/i.test(`${l.status}${l.notes}`))).toBe(false);
   expect(a.otherDocs.every((d) => !/Docs note B/i.test(d.notes))).toBe(true);
+  expect(a.otherDocs.every((d) => d.wordStatus)).toBe(true);
+  // Skip-blank: Sign Missing / Missing still shown; empty skipped
   expect(a.records).toHaveLength(1);
   expect(a.records[0].document).toBe("Hazmat Cert");
   expect(a.records[0].notes).toContain("Extra A");
+  // isoOffset(30) is within the 30-day soon window → EXPIRING SOON (not inventing Valid).
+  expect(a.records[0].wordStatus).toBe("EXPIRING SOON");
 });
 
 test("renderDriverDossierHtml brands Shaheen and hides chrome for print", () => {
   const html = renderDriverDossierHtml(mockData(), "d_print_a", { logoUrl: "https://example.test/logo.jpg" });
   expect(html).toContain("Shaheen Transport LLC");
+  expect(html).toContain("DRIVER DOSSIER");
   expect(html).toContain("Alpha Driver");
   expect(html).toContain("data-driver-id=\"d_print_a\"");
   expect(html).toContain("Clearinghouse");
   expect(html).toContain("Other documents");
   expect(html).toContain("Relevant records");
+  expect(html).toContain("Critical issues first");
+  expect(html).toContain("Executive overview");
   expect(html).toContain("Hazmat Cert");
   expect(html).toContain("Applied + 10 Days Remaining");
+  expect(html).toContain("APPLIED+EXPIRED");
   expect(html).toContain("@media print");
   expect(html).toContain("dossier-actions");
   expect(html).toContain("window.print()");
   expect(html).toContain("@page");
+  expect(html).toContain("size: letter");
   expect(html).not.toContain("Bravo Driver");
   expect(html).not.toContain("Other Cert");
   expect(html).not.toContain("bravo@example.com");
+});
+
+test("downloadDriverDossierPdf builds full dossier PDF", () => {
+  const data = mockData();
+  expect(downloadDriverDossierPdf(data, "")).toBe(false);
+  const dossier = buildDriverDossier(data, "d_print_a");
+  const doc = buildDriverDossierPdfDoc(dossier, { logoDataUrl: null });
+  expect(doc.getNumberOfPages()).toBeGreaterThanOrEqual(1);
+  expect(downloadDriverDossierPdf(data, "d_print_a")).toBe(true);
 });
 
 test("printDriverDossier opens window without noopener and writes HTML", () => {

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
-import { Search, FolderOpen, Trash2, X, Printer, RotateCcw, AlertTriangle } from "lucide-react";
+import { Search, FolderOpen, Trash2, X, Printer, RotateCcw, AlertTriangle, FileDown } from "lucide-react";
 import { toast } from "sonner";
 import {
   Sheet,
@@ -33,7 +33,8 @@ import {
 import { suggestPlanForCell } from "@/lib/plan-dates";
 import { countTempNotes, listScopeOf, matchesListScope, type ListScope } from "@/lib/driver-meta";
 import { dateOfHireOf, formatHireDateDisplay, lengthOfService } from "@/lib/driver-hr/hire-date";
-import { printDriverDossier } from "@/lib/driver-dossier";
+import { downloadDriverDossierPdf, printDriverDossier } from "@/lib/driver-dossier";
+import { downloadDriverIssuesPdf } from "@/lib/driver-issues-report";
 import {
   buildDriverProfileCompletion,
   findDuplicateDriverWarnings,
@@ -586,13 +587,37 @@ export function DriverCards({
                     </div>
                   </td>
                   <td className="tracker-no-print px-4 py-3">
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       <button
                         type="button"
                         onClick={() => setOpenId(d.driverId)}
                         className="flex h-9 items-center gap-1.5 rounded-lg border bg-card px-3 font-bold hover:border-primary"
                       >
                         <FolderOpen className="size-4" /> Open
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (printDriverDossier(data, d.driverId)) toast.success("Print dossier opened");
+                          else toast.error("Allow pop-ups to print the dossier");
+                        }}
+                        className="flex h-9 items-center gap-1.5 rounded-lg border bg-card px-3 text-sm font-bold hover:border-primary"
+                        title="Print Dossier"
+                      >
+                        <Printer className="size-4" />
+                        <span className="hidden xl:inline">Print Dossier</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (downloadDriverIssuesPdf(data, d.driverId)) toast.success("Issues PDF downloaded");
+                          else toast.error("Could not build Issues PDF");
+                        }}
+                        className="flex h-9 items-center gap-1.5 rounded-lg border bg-card px-3 text-sm font-bold hover:border-primary"
+                        title="Download Issues PDF"
+                      >
+                        <FileDown className="size-4" />
+                        <span className="hidden xl:inline">Issues PDF</span>
                       </button>
                       {!view && (
                         <button
@@ -711,6 +736,26 @@ function DriverFile({
             className="inline-flex items-center gap-2 rounded-lg border-2 border-primary-foreground/40 bg-primary-foreground/15 px-3 py-2 text-sm font-bold text-primary-foreground hover:bg-primary-foreground/25"
           >
             <Printer className="size-4" /> Print Dossier
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              if (downloadDriverDossierPdf(data, driverId)) toast.success("Dossier PDF downloaded");
+              else toast.error("Could not build Dossier PDF");
+            }}
+            className="inline-flex items-center gap-2 rounded-lg border-2 border-primary-foreground/40 bg-primary-foreground/15 px-3 py-2 text-sm font-bold text-primary-foreground hover:bg-primary-foreground/25"
+          >
+            <FileDown className="size-4" /> Download Dossier PDF
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              if (downloadDriverIssuesPdf(data, driverId)) toast.success("Issues PDF downloaded");
+              else toast.error("Could not build Issues PDF");
+            }}
+            className="inline-flex items-center gap-2 rounded-lg border-2 border-primary-foreground/40 bg-primary-foreground/15 px-3 py-2 text-sm font-bold text-primary-foreground hover:bg-primary-foreground/25"
+          >
+            <FileDown className="size-4" /> Download Issues PDF
           </button>
         </div>
         <p className="mt-2 hidden text-sm text-primary-foreground/90 print:block">
