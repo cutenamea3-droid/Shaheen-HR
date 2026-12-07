@@ -37,6 +37,7 @@ describe("Driver filter-reset + expired jump UX", () => {
     }
     expect(dash).toMatch(/data-jump-expired/);
     expect(cards).toMatch(/data-jump-expired/);
+    expect(cards).toMatch(/syncDriversSearch/);
     expect(today).toMatch(/data-quick-filter/);
     expect(today).toMatch(/data-jump-expired/);
     // Expired tile must use danger, not warn.

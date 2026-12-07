@@ -122,6 +122,26 @@ export function DriverCards({
   const [tempNotesOnly, setTempNotesOnlyState] = useState(
     () => initialTempNotes ?? prefs.tempNotesOnly ?? false,
   );
+  /** Keep deep-link search in sync so Reset/reload cannot resurrect stale exp/scope. */
+  const syncDriversSearch = (next: {
+    scope?: ListScope;
+    exp?: ExpFilter;
+    tempNotesOnly?: boolean;
+  }) => {
+    const scope = next.scope ?? "company";
+    const nextExp = next.exp ?? "all";
+    const temp = next.tempNotesOnly ?? false;
+    void navigate({
+      to: "/drivers",
+      search: {
+        driver: undefined,
+        scope: scope === "company" ? undefined : scope,
+        exp: nextExp === "all" ? undefined : nextExp,
+        tempNotes: temp ? "1" : undefined,
+      },
+      replace: true,
+    });
+  };
   const setStatusFilter = (v: StatusFilter) => {
     // In-section only — do not persist Employment.
     setStatusFilterState(v);
@@ -130,10 +150,12 @@ export function DriverCards({
     setListScopeState(v);
     saveDriverCardsPrefs({ listScope: v, tempNotesOnly: false });
     setTempNotesOnlyState(false);
+    syncDriversSearch({ scope: v, exp, tempNotesOnly: false });
   };
   const setExp = (v: ExpFilter) => {
     setExpState(v);
     saveDriverCardsPrefs({ exp: v });
+    syncDriversSearch({ scope: listScope, exp: v, tempNotesOnly });
   };
   const setTempNotesOnly = (v: boolean) => {
     setTempNotesOnlyState(v);
@@ -144,8 +166,10 @@ export function DriverCards({
     if (v) {
       setStatusFilterState("all");
       setExpState("all");
+      syncDriversSearch({ scope: listScope, exp: "all", tempNotesOnly: true });
     } else {
       setStatusFilterState(COMPLIANCE_DEFAULT_EMPLOYMENT);
+      syncDriversSearch({ scope: listScope, exp, tempNotesOnly: false });
     }
   };
   const filtersAtDefaults =
@@ -165,6 +189,7 @@ export function DriverCards({
       exp: "all",
       tempNotesOnly: false,
     });
+    syncDriversSearch({ scope: "company", exp: "all", tempNotesOnly: false });
   };
   const jumpExpired = () => {
     setTempNotesOnlyState(false);
@@ -177,6 +202,7 @@ export function DriverCards({
       exp: "expired",
       tempNotesOnly: false,
     });
+    syncDriversSearch({ scope: "company", exp: "expired", tempNotesOnly: false });
   };
   const view = useViewMode();
   const work = useWorkMode();
