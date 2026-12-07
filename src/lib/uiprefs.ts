@@ -68,6 +68,11 @@ export type DataTablePrefs = {
     | "missing_required"
     | "annual_due_soon"
     | "needs_review";
+  /**
+   * Only Issues: when true, fixed rows drop off immediately instead of waiting for Refresh (#27).
+   * UI prefs only — never driver data.
+   */
+  autoCollapseFixed?: boolean;
 };
 
 export type DashboardPrefs = {

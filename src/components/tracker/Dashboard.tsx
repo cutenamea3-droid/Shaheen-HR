@@ -37,6 +37,7 @@ import {
 } from "@/lib/alerts";
 import { isNewDriver, isOwnerOperator } from "@/lib/driver-meta";
 import { downloadReportPdf } from "@/lib/pdf";
+import { downloadExpiredRedListPdf } from "@/lib/driver-print-exports";
 import { useData } from "@/lib/store";
 import { COMPLIANCE_DEFAULT_EMPLOYMENT } from "@/lib/compliance-default-filters";
 import {
@@ -227,7 +228,9 @@ export function Dashboard() {
                   key={f}
                   type="button"
                   onClick={() => setAf(f)}
+                  onDoubleClick={() => setAf(COMPLIANCE_DEFAULT_EMPLOYMENT)}
                   aria-pressed={af === f}
+                  title="Double-click any chip to reset Employment to Active"
                   className={cn(
                     "tracker-filter-btn capitalize",
                     af === f && "tracker-filter-btn-on",
@@ -252,6 +255,22 @@ export function Dashboard() {
           data-jump-expired
         >
           <AlertTriangle className="size-4" /> Jump to Expired
+        </button>
+        <button
+          type="button"
+          data-print-expired-red-list
+          onClick={() => {
+            const n = downloadExpiredRedListPdf(data);
+            toast.success(
+              n
+                ? `Expired red list PDF ready (${n} item${n === 1 ? "" : "s"})`
+                : "Expired red list PDF ready (no expired items)",
+            );
+          }}
+          className="ui-press inline-flex h-12 items-center gap-2 rounded-xl border-2 border-danger/40 bg-card px-4 text-sm font-bold text-danger hover:border-danger"
+          title="Printable one-pager of Today Expired issues"
+        >
+          <FileDown className="size-4" /> Print Expired list
         </button>
         <button
           type="button"
@@ -560,8 +579,19 @@ function noteText(def: SectionDef, cells: string[]) {
     .join(" · ");
 }
 
-type Range = "overdue" | "today" | "week" | "month" | "next" | "year" | "all";
-const RANGES: { id: Range; label: string }[] = [
+type Range =
+  | "act_today"
+  | "this_week"
+  | "overdue"
+  | "today"
+  | "week"
+  | "month"
+  | "next"
+  | "year"
+  | "all";
+const RANGES: { id: Range; label: string; band?: "urgency" }[] = [
+  { id: "act_today", label: "Act today", band: "urgency" },
+  { id: "this_week", label: "This week", band: "urgency" },
   { id: "overdue", label: "Overdue" },
   { id: "today", label: "Today" },
   { id: "week", label: "Next 7 days" },
@@ -574,13 +604,19 @@ const RANGES: { id: Range; label: string }[] = [
 function FuturePlans() {
   const data = useData();
   const navigate = useNavigate();
-  const [range, setRange] = useState<Range>("month");
+  const [range, setRange] = useState<Range>("act_today");
   const [secF, setSecF] = useState("all");
   const plans = useMemo(() => collectPlans(data), [data]);
   const t = today();
   const inRange = (d: Date) => {
     const n = daysUntil(d);
     switch (range) {
+      case "act_today":
+        // Overdue + due today — morning action band (#17).
+        return n <= 0;
+      case "this_week":
+        // Remaining workdays this week (1–7), not including already-due (#17).
+        return n >= 1 && n <= 7;
       case "overdue":
         return n < 0;
       case "today":
@@ -633,16 +669,21 @@ function FuturePlans() {
           )}
         </select>
       </div>
-      <div className="flex flex-wrap gap-2 px-5 pt-4">
+      <div className="flex flex-wrap gap-2 px-5 pt-4" data-future-plan-bands role="group" aria-label="Future plan ranges">
         {RANGES.map((r) => (
           <button
             key={r.id}
             type="button"
+            data-plan-range={r.id}
             onClick={() => setRange(r.id)}
+            onDoubleClick={() => setRange("act_today")}
             className={cn(
               "rounded-lg border-2 px-3 py-1.5 text-sm font-bold",
+              r.band === "urgency" && "ring-1 ring-danger/30",
               range === r.id
-                ? "border-eagle bg-eagle text-primary-foreground"
+                ? r.band === "urgency"
+                  ? "border-danger bg-danger text-primary-foreground"
+                  : "border-eagle bg-eagle text-primary-foreground"
                 : "bg-muted/60 hover:border-eagle/50",
             )}
           >

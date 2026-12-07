@@ -841,6 +841,28 @@ export function setAnnualQueryType(rowId: string, nextType: QueryType | null) {
   }
 }
 
+/** Batch mark Annual Limited/Full for selected Queries rows (#39). Cells/plans preserved. */
+export function setAnnualQueryTypeBatch(rowIds: string[], nextType: QueryType | null) {
+  const ids = Array.isArray(rowIds) ? [...new Set(rowIds.filter(Boolean))] : [];
+  if (!ids.length) return;
+  update((d) => {
+    let next = d;
+    for (const id of ids) next = applyAnnualQueryType(next, id, nextType);
+    return next;
+  });
+  try {
+    void import("./portal-local").then(({ logLocalActivity }) => {
+      logLocalActivity({
+        actorName: "Driver Compliance",
+        action: `Clearinghouse Annual type → ${typeLabel(nextType)} on ${ids.length} selected row${ids.length === 1 ? "" : "s"}`,
+        sectionId: "queries",
+      });
+    });
+  } catch {
+    /* never block saves */
+  }
+}
+
 /**
  * Returning driver: archive current queries to history; new Pre-Employment Full primary.
  * Same driverId — never deletes prior Annual documents.

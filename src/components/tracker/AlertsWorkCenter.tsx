@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { ArrowLeft, ChevronDown, ChevronRight, RotateCcw, Search } from "lucide-react";
+import { ArrowLeft, ChevronDown, ChevronRight, FileDown, RotateCcw, Search } from "lucide-react";
 import { toast } from "sonner";
+import { downloadExpiredRedListPdf } from "@/lib/driver-print-exports";
 import {
   WORK_CENTER_FILTERS,
   collectWorkCenterItems,
@@ -598,8 +599,10 @@ export function AlertsWorkCenter() {
                   key={id}
                   type="button"
                   onClick={() => setFilterAndSync(id)}
+                  onDoubleClick={() => setFilterAndSync("all")}
                   aria-pressed={on}
                   data-quick-filter={id}
+                  title="Double-click any chip to clear back to All"
                   className={cn(
                     "inline-flex h-9 items-center gap-1.5 rounded-md border px-2.5 text-sm font-semibold",
                     on && danger && "border-danger bg-danger text-primary-foreground",
@@ -644,6 +647,23 @@ export function AlertsWorkCenter() {
                 aria-label="Search alerts"
               />
             </div>
+            <button
+              type="button"
+              data-print-expired-red-list
+              onClick={() => {
+                const n = downloadExpiredRedListPdf(data);
+                toast.success(
+                  n
+                    ? `Expired red list PDF ready (${n} item${n === 1 ? "" : "s"})`
+                    : "Expired red list PDF ready (no expired items)",
+                );
+                if (filter !== "expired") setFilterAndSync("expired");
+              }}
+              title="Printable one-pager from Today Expired"
+              className="inline-flex h-9 items-center gap-1.5 rounded-md border border-danger/40 bg-danger-soft px-2.5 text-sm font-semibold text-danger hover:border-danger"
+            >
+              <FileDown className="size-3.5" /> Print Expired
+            </button>
             <button
               type="button"
               onClick={resetFilters}
