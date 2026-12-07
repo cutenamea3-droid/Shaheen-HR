@@ -45,6 +45,22 @@ export function fmtTime(m: number | null | undefined): string {
 
 export const fmtHours = (min: number) => (min / 60).toFixed(2);
 
+/** Readable hours/minutes for a measured or configured work-duration. */
+function durationInHoursMinutes(minutesRaw: number): string {
+  const minutes = Math.max(0, Math.round(minutesRaw));
+  const hours = Math.floor(minutes / 60);
+  const remainder = minutes % 60;
+  if (!hours) return `${remainder}m`;
+  return remainder ? `${hours}h ${remainder}m` : `${hours}h`;
+}
+
+/** Exact Saturday shortfall from attendance minutes (not rounded decimal-hour display). */
+export function saturdayTargetMissMessage(c: Pick<DayCalc, "worked" | "expected" | "shortMin">): string | null {
+  if (c.worked == null || c.shortMin <= 0 || c.expected <= 0) return null;
+  const short = Math.round(c.shortMin);
+  return `Saturday target missed by ${short} minute${short === 1 ? "" : "s"} (${durationInHoursMinutes(c.worked)} worked / ${durationInHoursMinutes(c.expected)} target)`;
+}
+
 /** Coerce YYYY-MM-DD before `.split("-")` — corrupt cloud/local may store numbers. */
 function asDayIso(raw: unknown, fallback = "1970-01-01"): string {
   const s = raw == null ? "" : typeof raw === "string" ? raw : String(raw);
@@ -296,7 +312,7 @@ export function calcDay(
     if (c.worked != null && c.worked < c.expected && !hasResolvedWarning(rec, "short")) {
       c.satTargetMiss = true;
       c.shortMin = c.expected - c.worked;
-      const f = `Saturday target missed (${fmtHours(c.worked)} of ${s.satTargetHours} h)`;
+      const f = saturdayTargetMissMessage(c)!;
       c.flags.push(f);
       c.violations.push(f);
     }

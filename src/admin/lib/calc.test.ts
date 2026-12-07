@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { calcDay, isCompleteTimeDraft, parseTime } from "./calc";
+import { calcDay, isCompleteTimeDraft, parseTime, saturdayTargetMissMessage } from "./calc";
 import { emptyRec, type Employee, type Settings } from "./types";
 
 const s: Settings = { company: "", grace: 15, breakMin: 45, breakLeeway: 3, satTargetHours: 4, overpay: true };
@@ -64,6 +64,21 @@ describe("attendance rules", () => {
     expect(c.missPunch).toBe(false);
     expect(c.satTargetMiss).toBe(false);
     expect(calcDay(emp, dept, SAT, rec("6:00 AM", "", "", "9:30 AM"), s).satTargetMiss).toBe(true);
+  });
+  it("Saturday shortfall is expressed in exact recorded minutes, not rounded decimal hours", () => {
+    const fourteenShort = calcDay(emp, dept, SAT, rec("6:00 AM", "", "", "9:46 AM"), s);
+    expect(fourteenShort.shortMin).toBe(14);
+    expect(fourteenShort.violations).toContain(
+      "Saturday target missed by 14 minutes (3h 46m worked / 4h target)",
+    );
+    const thirteenShort = calcDay(emp, dept, SAT, rec("6:00 AM", "", "", "9:47 AM"), s);
+    expect(thirteenShort.shortMin).toBe(13);
+    expect(saturdayTargetMissMessage(thirteenShort)).toBe(
+      "Saturday target missed by 13 minutes (3h 47m worked / 4h target)",
+    );
+    const reached = calcDay(emp, dept, SAT, rec("6:00 AM", "", "", "10:00 AM"), s);
+    expect(reached.satTargetMiss).toBe(false);
+    expect(saturdayTargetMissMessage(reached)).toBeNull();
   });
   it("Sunday without Additional Day mark is a normal working day (not auto extra)", () => {
     const sun = calcDay(emp, dept, SUN, rec("5:00 AM", "9:00 AM", "9:45 AM", "3:00 PM"), s);

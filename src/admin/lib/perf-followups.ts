@@ -10,7 +10,7 @@
  */
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
-import { calcDay } from "./calc";
+import { calcDay, saturdayTargetMissMessage } from "./calc";
 import { resolveDeptAsOf } from "./shift-assignment";
 import { shiftVariance } from "./shift-variance";
 import { RATING_LABEL, type DayRec, type Dept, type Employee, type Perf, type Rating, type Settings } from "./types";
@@ -162,6 +162,10 @@ export function collectPerfFacts(input: {
   if (c.lateLevel === "grace") facts.push({ ...base, kind: "Within grace", detail: `${c.lateMin}m` });
   if (v.earlyOutMin > 0) facts.push({ ...base, kind: "Early out", detail: `${v.earlyOutMin}m` });
   if (c.breakLevel === "over") facts.push({ ...base, kind: "Over break", detail: `${c.overBreak}m` });
+  if (c.satTargetMiss) {
+    const detail = saturdayTargetMissMessage(c);
+    if (detail) facts.push({ ...base, kind: "Saturday shortfall", detail });
+  }
   if (c.missPunch) {
     const missing = Array.isArray(c.missing) ? c.missing : [];
     facts.push({ ...base, kind: "Miss punch", detail: missing.join(", ") || "miss" });

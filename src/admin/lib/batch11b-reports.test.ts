@@ -109,6 +109,30 @@ describe("performance layers: facts ≠ statements ≠ assessment", () => {
     expect(facts.some((f) => f.kind.includes("Late"))).toBe(true);
   });
 
+  it("Saturday attendance fact reports the computed shortfall, without creating a rating", () => {
+    const settings = fixtureCleanOctober().settings;
+    const employee = {
+      id: "e-sat",
+      name: "Example",
+      deptId: "d-sat",
+      afterHours: false,
+      joinMonth: "2026-10",
+      openingLeave: 0,
+    };
+    const facts = collectPerfFacts({
+      employee,
+      depts: [{ id: "d-sat", name: "Dispatch", start: 360, end: 900 }],
+      date: "2026-10-24",
+      rec: { ...emptyRec(), status: "present", in: 360, out: 586 },
+      settings,
+    });
+    expect(facts).toContainEqual(expect.objectContaining({
+      layer: "fact",
+      kind: "Saturday shortfall",
+      detail: "Saturday target missed by 14 minutes (3h 46m worked / 4h target)",
+    }));
+    expect(facts.every((item) => !("rating" in item))).toBe(true);
+  });
   it("keeps assessment separate from statements and facts", () => {
     const facts = collectPerfFacts({
       employee: {
