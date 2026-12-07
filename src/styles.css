@@ -108,7 +108,7 @@
   --danger-border: #DC2626;
   --danger-text: #991B1B;
   --danger-soft: #FDE8E8;
-  --danger-row: #FDE8E8;
+  --danger-row: #FAD5D9;
   --info: var(--brand-blue);
   --info-soft: color-mix(in srgb, var(--brand-blue) 10%, white);
   /* Normal Notes attention: clear amber/gold (not slate/muddy). Temp notes use info chips. */
@@ -307,7 +307,7 @@
   --danger-border: #f87171;
   --danger-text: #fecaca;
   --danger-soft: color-mix(in srgb, #f07178 22%, #171d25);
-  --danger-row: color-mix(in srgb, #f07178 16%, #171d25);
+  --danger-row: color-mix(in srgb, #f07178 22%, #171d25);
   --info: #7ba3f5;
   --info-soft: color-mix(in srgb, #7ba3f5 12%, #171d25);
   /* Notes stay amber/gold in dark — never critical red; temp notes use info */
@@ -405,14 +405,19 @@ tr.row-selected {
   --sel-fill: color-mix(in srgb, var(--brand-blue, #2563EB) 28%, var(--card));
   --sel-line: #60A5FA;
 }
+/* Keep genuine attention rows red even when selected. */
+tr.row-selected:has(> td.bg-danger-row) {
+  --sel-fill: var(--danger-row);
+  --sel-line: var(--danger-border, var(--danger));
+}
 tr.row-selected > td {
   background-color: var(--sel-fill) !important;
   box-shadow: inset 0 2.5px 0 var(--sel-line), inset 0 -2.5px 0 var(--sel-line);
 }
-/* alert rows keep a stronger red under the blue selection wash */
+/* Alert rows remain red when selected. */
 tr.row-selected > td.bg-danger-row,
 tr.row-selected:has(> td.bg-danger-row) > td {
-  background-color: color-mix(in srgb, var(--sel-fill) 45%, var(--danger-row)) !important;
+  background-color: var(--danger-row) !important;
 }
 tr.row-selected > td.bg-note-soft,
 tr.row-selected:has(> td.bg-note-soft[data-issue-border="note"]) > td {
@@ -441,19 +446,19 @@ tr.row-selected > td:first-child[data-issue-border="missing"] {
 }
 tr.row-selected > td:first-child[data-issue-border="warn"] {
   box-shadow:
-    inset 4px 0 0 var(--warn),
+    inset 4px 0 0 var(--danger-border, var(--danger)),
     inset 0 2.5px 0 var(--sel-line),
     inset 0 -2.5px 0 var(--sel-line) !important;
 }
 tr.row-selected > td:first-child[data-issue-border="note"] {
   box-shadow:
-    inset 4px 0 0 var(--gold),
+    inset 4px 0 0 var(--danger-border, var(--danger)),
     inset 0 2.5px 0 var(--sel-line),
     inset 0 -2.5px 0 var(--sel-line) !important;
 }
 tr.row-selected > td:first-child[data-issue-border="applied"] {
   box-shadow:
-    inset 4px 0 0 var(--info),
+    inset 4px 0 0 var(--danger-border, var(--danger)),
     inset 0 2.5px 0 var(--sel-line),
     inset 0 -2.5px 0 var(--sel-line) !important;
 }
@@ -1270,17 +1275,17 @@ body:has(.admin-theme) { background-color: var(--brand-soft-white, #F7F8FA); }
   }
   .ui-row-hover tbody tr:hover > td[data-issue-border="warn"] {
     box-shadow:
-      inset 4px 0 0 var(--warn),
+      inset 4px 0 0 var(--danger-border, var(--danger)),
       inset 0 0 0 999px color-mix(in oklab, var(--foreground) 2.5%, transparent);
   }
   .ui-row-hover tbody tr:hover > td[data-issue-border="note"] {
     box-shadow:
-      inset 4px 0 0 var(--gold),
+      inset 4px 0 0 var(--danger-border, var(--danger)),
       inset 0 0 0 999px color-mix(in oklab, var(--foreground) 2.5%, transparent);
   }
   .ui-row-hover tbody tr:hover > td[data-issue-border="applied"] {
     box-shadow:
-      inset 4px 0 0 var(--info),
+      inset 4px 0 0 var(--danger-border, var(--danger)),
       inset 0 0 0 999px color-mix(in oklab, var(--foreground) 2.5%, transparent);
   }
   .ui-row-hover tbody tr:hover > td.tracker-cell-flag {
