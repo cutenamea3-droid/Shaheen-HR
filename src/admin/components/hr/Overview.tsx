@@ -1,9 +1,10 @@
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
 import { useApp } from "@/admin/lib/store";
 import { calcDay, fmtHours, monthDays, prettyDate } from "@/admin/lib/calc";
 import { resolveDeptAsOf } from "@/admin/lib/shift-assignment";
 import { useAdminNav, type AttFocus } from "@/admin/lib/admin-nav";
 import { shiftIsoDay, useAdminDateHotkeys } from "@/admin/lib/admin-date-nav";
+import { useWorkDate } from "@/admin/lib/workdate";
 import { useDensity, setDensity } from "@/lib/density";
 import type { DayRec, Dept, Employee, Settings } from "@/admin/lib/types";
 import { SectionTitle, todayStr } from "./common";
@@ -51,7 +52,7 @@ function dayRollup(
 }
 
 export function Overview() {
-  const [date, setDate] = useState(todayStr());
+  const { date, setDate } = useWorkDate();
   const {
     employees: employeesRaw,
     depts: deptsRaw,
