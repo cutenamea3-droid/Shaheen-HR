@@ -79,6 +79,17 @@ export const EXPERIENCE = [
     ],
     current: false,
   },
+  {
+    role: "Computer & Laptop Hardware Repair Assistant",
+    company: "Computer & Laptop Repair Shop — Hall Road, Lahore",
+    time: "2020 · 4 months",
+    text: "Practical shop-floor experience assisting with desktop and laptop hardware repair, basic fault checks, troubleshooting, and customer device support.",
+    bullets: [
+      "Assisted with basic desktop/laptop fault identification, repair work and hardware checks in a local repair shop.",
+      "Gained hands-on familiarity with computer setup and day-to-day troubleshooting.",
+    ],
+    current: false,
+  },
 ] as const;
 
 /** Sanitized product case studies — no internal credentials, schemas, or prod IDs. */
@@ -110,6 +121,26 @@ export const PROJECTS = [
     stack: ["React", "Zustand", "Supabase Auth", "jsPDF"],
   },
 ] as const;
+
+/** Learner-provided history; NOT a verified or institute-issued credential. */
+export const COURSE_RECORD = {
+  title: "Digital Marketing & Basic Computer Applications",
+  provider: "Brains College, Queen's Road Campus, Lahore",
+  duration: "3 months",
+  when: "During intermediate / college studies (year not specified)",
+  modules: [
+    "Search engine optimization (SEO) fundamentals",
+    "Facebook page marketing and basic management",
+    "Instagram page marketing and basic management",
+    "Microsoft Excel and spreadsheet fundamentals",
+  ],
+  otherPracticalSkills: [
+    "Windows installation and basic PC setup (practical skill, not verified course curriculum)",
+    "Basic desktop/laptop hardware troubleshooting (2020 Hall Road shop experience)",
+  ],
+  recordLabel: "Personal learning record - self-reported; not an official Brains College certificate",
+  collegeContactUrl: "https://brainscollege.edu.pk/contact",
+} as const;
 
 export const EDUCATION = [
   {
@@ -159,6 +190,18 @@ export const SKILL_GROUPS: { id: string; label: string; items: SkillItem[] }[] =
       { label: "Strategic Communication", icon: "💬", tone: "teal" },
       { label: "Direct Sales", icon: "🎯", tone: "amber" },
       { label: "Lead Generation", icon: "📈", tone: "indigo" },
+    ],
+  },
+  {
+    id: "marketing",
+    label: "Marketing & Computer Basics",
+    items: [
+      { label: "SEO Basics", icon: "🔎", tone: "indigo" },
+      { label: "Facebook Page Marketing", icon: "📣", tone: "teal" },
+      { label: "Instagram Page Marketing", icon: "📲", tone: "rose" },
+      { label: "Excel & Spreadsheets", icon: "📊", tone: "amber" },
+      { label: "Windows Installation", icon: "🖥️", tone: "slate" },
+      { label: "PC/Laptop Hardware Basics", icon: "🔧", tone: "violet" },
     ],
   },
   {
