@@ -1194,22 +1194,29 @@
   }
 }
 
-/* Short course record: professional portfolio evidence, clearly not an issuer certificate. */
+/* Original uploaded training certificate. The full image is preserved unchanged. */
 .cv-theme .cv-course-record {
   margin-top: 1.4rem;
   padding-top: 1.25rem;
   border-top: 1px solid var(--cv-line);
 }
-.cv-theme .cv-course-disclaimer {
-  margin: 0.75rem 0 0;
-  padding: 0.75rem 0.9rem;
-  border-left: 3px solid var(--cv-violet-mid);
-  border-radius: 0.55rem;
-  color: var(--cv-mute);
-  background: color-mix(in srgb, var(--cv-violet-soft) 45%, white);
-  font-size: 0.7em;
-  line-height: 1.48;
-  font-weight: 650;
+.cv-theme .cv-certificate-preview {
+  display: block;
+  overflow: hidden;
+  margin-top: 1.1rem;
+  border: 1px solid color-mix(in srgb, var(--cv-violet-mid) 24%, #ffffff);
+  border-radius: 0.85rem;
+  background: #eef3ff;
+  box-shadow: 0 12px 25px -20px rgba(40, 21, 74, 0.32);
+}
+.cv-theme .cv-certificate-preview img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.cv-theme .cv-certificate-preview:focus-visible {
+  outline: 3px solid var(--cv-violet-mid);
+  outline-offset: 4px;
 }
 .cv-theme .cv-course-actions {
   display: flex;
@@ -1217,7 +1224,7 @@
   gap: 0.55rem;
   margin-top: 0.95rem;
 }
-.cv-theme .cv-course-actions button {
+.cv-theme .cv-course-actions a {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -1230,23 +1237,16 @@
   color: var(--cv-violet);
   font: 750 0.73em/1.2 var(--cv-sans);
   cursor: pointer;
-  transition: background 160ms ease, transform 160ms ease;
+  text-decoration: none;
+  transition: background 160ms ease;
 }
-.cv-theme .cv-course-actions button:hover,
-.cv-theme .cv-course-actions button:focus-visible {
+.cv-theme .cv-course-actions a:hover,
+.cv-theme .cv-course-actions a:focus-visible {
   background: color-mix(in srgb, var(--cv-violet-mid) 20%, white);
-  outline-offset: 3px;
+  outline: 2px solid var(--cv-violet-mid);
+  outline-offset: 2px;
 }
 .cv-theme .cv-course-actions .cv-ico {
   width: 1em;
   height: 1em;
-}
-.cv-theme .cv-course-contact {
-  display: inline-block;
-  margin-top: 0.8rem;
-  color: var(--cv-violet);
-  font-size: 0.69em;
-  font-weight: 700;
-  text-decoration: underline;
-  text-underline-offset: 0.18em;
 }
