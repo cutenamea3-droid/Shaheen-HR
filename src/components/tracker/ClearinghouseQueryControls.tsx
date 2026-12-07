@@ -83,6 +83,7 @@ export function ClearinghouseQueryControls({
             type="button"
             data-ch-type-reset
             aria-label="Reset query type"
+            title="Clears Limited/Full type only; Query History is kept"
             className="inline-flex h-6 items-center rounded-full border border-border bg-background px-2 text-[11px] font-bold leading-none text-muted-foreground transition hover:bg-muted/80 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/80"
             onClick={() => setAnnualQueryType(row.id, null)}
           >
@@ -111,24 +112,7 @@ export function ClearinghouseQueryControls({
           </button>
         ) : null}
         {!view ? (
-          <button
-            type="button"
-            data-ch-returning
-            className="text-[11px] font-bold text-primary underline-offset-2 hover:underline"
-            onClick={() => {
-              if (
-                typeof window !== "undefined" &&
-                !window.confirm(
-                  "Start a return employment period? Prior Annual/Pre-Employment are kept in Query History. Live Annual becomes “New driver”; new Pre-Employment is Missing (required). Same driver — no delete.",
-                )
-              ) {
-                return;
-              }
-              startReturningDriverPeriod(row.id);
-            }}
-          >
-            Returning driver
-          </button>
+          <ReturningDriverControl rowId={row.id} />
         ) : null}
       </div>
 
@@ -268,6 +252,53 @@ function TypePill({
       {pressed ? <Check className="size-3 shrink-0" aria-hidden /> : null}
       <span>{label}</span>
     </button>
+  );
+}
+
+/** Returning-driver confirm — long copy collapsed behind “What changes?” (#37). */
+function ReturningDriverControl({ rowId }: { rowId: string }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="inline-flex flex-col items-start gap-0.5">
+      <button
+        type="button"
+        data-ch-returning
+        className="text-[11px] font-bold text-primary underline-offset-2 hover:underline"
+        onClick={() => setOpen((v) => !v)}
+        aria-expanded={open}
+      >
+        Returning driver
+      </button>
+      {open ? (
+        <div
+          data-ch-returning-details
+          className="max-w-xs rounded-md border border-border bg-muted/40 px-2 py-1.5 text-[10px] leading-snug text-muted-foreground"
+        >
+          <button
+            type="button"
+            className="mb-1 font-bold text-foreground underline-offset-2 hover:underline"
+            onClick={() => setOpen(false)}
+          >
+            What changes?
+          </button>
+          <p>
+            Prior Annual/Pre-Employment stay in Query History. Live Annual becomes “New
+            driver”; new Pre-Employment is Missing (required). Same driver — no delete.
+          </p>
+          <button
+            type="button"
+            data-ch-returning-confirm
+            className="mt-1.5 inline-flex h-6 items-center rounded-full bg-primary px-2 text-[11px] font-bold text-primary-foreground"
+            onClick={() => {
+              startReturningDriverPeriod(rowId);
+              setOpen(false);
+            }}
+          >
+            Confirm return period
+          </button>
+        </div>
+      ) : null}
+    </div>
   );
 }
 

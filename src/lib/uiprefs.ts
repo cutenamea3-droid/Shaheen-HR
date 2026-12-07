@@ -52,6 +52,7 @@ export type DataTablePrefs = {
     | "all"
     | "del"
     | "enrolled"
+    | "enrolled_only"
     | "del_pending"
     | "enrollment_pending"
     | "enrollment_complete";

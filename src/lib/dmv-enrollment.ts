@@ -18,7 +18,7 @@ export type EnrollmentPhase =
   | "enrolled_only";
 
 /** Compact DMV table filter ids (pill-aligned). */
-export type EnrollmentFilterId = "all" | "del" | "enrolled";
+export type EnrollmentFilterId = "all" | "del" | "enrolled" | "enrolled_only";
 
 export type DmvEnrollmentPatch = {
   delCompleted?: boolean;
@@ -69,7 +69,7 @@ export function enrollmentPhaseLabelOf(row: EnrollmentFlags | null | undefined):
   return enrollmentPhaseLabel(enrollmentPhase(row));
 }
 
-/** True when row matches the compact filter (all / DEL on / Enrolled on). */
+/** True when row matches the compact filter (all / DEL on / Enrolled on / Enrolled without DEL). */
 export function matchesEnrollmentFilter(
   row: EnrollmentFlags | null | undefined,
   filter: EnrollmentFilterId,
@@ -77,12 +77,15 @@ export function matchesEnrollmentFilter(
   if (filter === "all") return true;
   if (filter === "del") return isDelCompleted(row);
   if (filter === "enrolled") return isEnrolled(row);
+  if (filter === "enrolled_only") return enrollmentPhase(row) === "enrolled_only";
   return true;
 }
 
 /** Heal persisted table prefs from the prior workflow filter ids. */
 export function healEnrollmentFilter(raw: unknown): EnrollmentFilterId {
-  if (raw === "del" || raw === "enrolled" || raw === "all") return raw;
+  if (raw === "del" || raw === "enrolled" || raw === "all" || raw === "enrolled_only") {
+    return raw;
+  }
   // Legacy workflow chips → neutral All (compact filter replaced phases).
   if (
     raw === "del_pending" ||

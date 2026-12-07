@@ -25,6 +25,7 @@ import {
 import { suggestPlanForCell } from "@/lib/plan-dates";
 import { isNewDriver, listScopeOf, matchesListScope, type ListScope } from "@/lib/driver-meta";
 import {
+  enrollmentPhase,
   healEnrollmentFilter,
   isDelCompleted,
   isEnrolled,
@@ -33,7 +34,9 @@ import {
 } from "@/lib/dmv-enrollment";
 import {
   CLEARINGHOUSE_QUERY_FILTERS,
+  QUERIES_COLS,
   matchesClearinghouseQueryFilter,
+  rowHasMultipleActive,
   type ClearinghouseQueryFilter,
 } from "@/lib/clearinghouse-queries";
 import { cellsOf, headersOf, rowsOf, sectionById } from "@/lib/sections";
@@ -93,6 +96,7 @@ const ENROLLMENT_FILTERS: { id: EnrollmentFilterId; label: string }[] = [
   { id: "all", label: "All" },
   { id: "del", label: "DEL" },
   { id: "enrolled", label: "Enrolled" },
+  { id: "enrolled_only", label: "Enrolled−DEL" },
 ];
 
 export function DataTable({
@@ -343,13 +347,14 @@ export function DataTable({
       matchesListScope(data, a.row.driverId, "company"),
   ).length;
   const enrollmentCounts = useMemo(() => {
-    const c = { all: 0, del: 0, enrolled: 0 };
+    const c = { all: 0, del: 0, enrolled: 0, enrolled_only: 0 };
     if (sectionId !== "dmv") return c;
     for (const a of analyzed) {
       if (!matchesListScope(data, a.row.driverId, listScope)) continue;
       c.all++;
       if (isDelCompleted(a.row)) c.del++;
       if (isEnrolled(a.row)) c.enrolled++;
+      if (enrollmentPhase(a.row) === "enrolled_only") c.enrolled_only++;
     }
     return c;
   }, [analyzed, data, listScope, sectionId]);
@@ -361,6 +366,39 @@ export function DataTable({
         matchesClearinghouseQueryFilter(a.row, "needs_review"),
     ).length;
   }, [analyzed, data, listScope, sectionId]);
+  const multiActiveCount = useMemo(() => {
+    if (sectionId !== "queries") return 0;
+    return analyzed.filter(
+      (a) =>
+        matchesListScope(data, a.row.driverId, listScope) && rowHasMultipleActive(a.row),
+    ).length;
+  }, [analyzed, data, listScope, sectionId]);
+  const annualDueSoonFirstId = useMemo(() => {
+    if (sectionId !== "queries") return null;
+    const hit = analyzed.find(
+      (a) =>
+        matchesListScope(data, a.row.driverId, listScope) &&
+        matchesClearinghouseQueryFilter(a.row, "annual_due_soon"),
+    );
+    return hit?.row.id ?? null;
+  }, [analyzed, data, listScope, sectionId]);
+  const firstDelNeededId = useMemo(() => {
+    if (sectionId !== "dmv") return null;
+    const hit = analyzed.find(
+      (a) =>
+        a.active &&
+        matchesListScope(data, a.row.driverId, listScope) &&
+        !isDelCompleted(a.row),
+    );
+    return hit?.row.id ?? null;
+  }, [analyzed, data, listScope, sectionId]);
+  const jumpToRow = (id: string | null) => {
+    if (!id) return;
+    setSel(id);
+    requestAnimationFrame(() => {
+      document.getElementById("row-" + id)?.scrollIntoView({ behavior: "smooth", block: "center" });
+    });
+  };
 
   useEffect(() => {
     if (!focusRow) return;
@@ -561,7 +599,7 @@ export function DataTable({
           </FilterGroup>
           {sectionId === "dmv" && (
             <FilterGroup label="Enrollment" hideLabel={work}>
-              <div className="tracker-filter-group" role="group" aria-label="Enrollment filter">
+              <div className="tracker-filter-group flex-wrap" role="group" aria-label="Enrollment filter">
                 {ENROLLMENT_FILTERS.map((f) => (
                   <button
                     key={f.id}
@@ -569,6 +607,11 @@ export function DataTable({
                     onClick={() => setEnrollmentFilter(f.id)}
                     aria-pressed={enrollmentFilter === f.id}
                     data-enrollment-filter={f.id}
+                    title={
+                      f.id === "enrolled_only"
+                        ? "Audit: Enrolled ON without DEL completed"
+                        : f.label
+                    }
                     className={cn(
                       "tracker-filter-btn",
                       enrollmentFilter === f.id && "tracker-filter-btn-on",
@@ -580,6 +623,16 @@ export function DataTable({
                     </span>
                   </button>
                 ))}
+                <button
+                  type="button"
+                  data-open-first-del
+                  disabled={!firstDelNeededId}
+                  onClick={() => jumpToRow(firstDelNeededId)}
+                  className="tracker-filter-btn text-xs disabled:opacity-50"
+                  title="Scroll to first company active row still needing DEL"
+                >
+                  Open first DEL-needed
+                </button>
               </div>
             </FilterGroup>
           )}
@@ -594,13 +647,20 @@ export function DataTable({
                   <button
                     key={f.id}
                     type="button"
-                    onClick={() => setChQueryFilter(f.id)}
+                    onClick={() => {
+                      setChQueryFilter(f.id);
+                      if (f.id === "annual_due_soon") jumpToRow(annualDueSoonFirstId);
+                    }}
                     aria-pressed={chQueryFilter === f.id}
                     data-ch-filter={f.id}
                     title={
                       f.id === "needs_review"
                         ? `${f.label} (${needsReviewCount}) — Annual type unset or review flags`
-                        : f.label
+                        : f.id === "annual_due_soon"
+                          ? "Jump to first Annual Due Soon row"
+                          : f.id === "multiple_active"
+                            ? `Multiple Active (${multiActiveCount})`
+                            : f.label
                     }
                     className={cn(
                       "tracker-filter-btn",
@@ -611,6 +671,11 @@ export function DataTable({
                     {f.id === "needs_review" && (
                       <span className="ml-1 opacity-75" data-needs-review-count>
                         {needsReviewCount}
+                      </span>
+                    )}
+                    {f.id === "multiple_active" && (
+                      <span className="ml-1 opacity-75" data-multi-active-count>
+                        {multiActiveCount}
                       </span>
                     )}
                   </button>
@@ -1047,6 +1112,11 @@ export function DataTable({
                                           x === "status" && statusExpiryCol(sectionId, idx) === ci,
                                       )
                                     ]
+                                  : undefined
+                              }
+                              onSetLegacyOld={
+                                sectionId === "queries" && ci === QUERIES_COLS.preEmpExpiry
+                                  ? () => save("Old")
                                   : undefined
                               }
                             />

@@ -123,7 +123,17 @@ export function FuturePlanCell({
         placeholder={placeholder}
       />
       {sectionId === "dmv" && row ? (
-        <DmvEnrollmentControls row={row} {...(compact ? { compact: true } : {})} />
+        <>
+          <p
+            data-dmv-lead-reminder
+            className="text-[10px] font-semibold leading-snug text-muted-foreground"
+            title="CA Pull Notices amber at 10 days; other states at 20 days"
+          >
+            Lead: CA 10 days · other states 20 days
+            {suggestion?.leadDays != null ? ` · this row ${suggestion.leadDays}d` : ""}
+          </p>
+          <DmvEnrollmentControls row={row} {...(compact ? { compact: true } : {})} />
+        </>
       ) : null}
       {sectionId === "queries" && row && planCol === 6 ? (
         <ClearinghouseQueryControls
