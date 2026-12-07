@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync, existsSync } from "node:fs";
 import { resolve } from "node:path";
-import { METRICS_PUBLIC, PROFILE, PROJECTS } from "@/cv/content";
+import { COURSE_RECORD, EXPERIENCE, METRICS_PUBLIC, PROFILE, PROJECTS } from "@/cv/content";
 
 describe("Final CV split: Framer portfolio + A4 PDF", () => {
   it("keeps separate portfolio and résumé components", () => {
@@ -70,5 +70,53 @@ describe("Final CV split: Framer portfolio + A4 PDF", () => {
     expect(PROFILE.brand).toBe("YOUSAF");
     expect(PROFILE.email).toBe("yousafranaitx@gmail.com");
     expect(JSON.stringify(PROJECTS)).not.toMatch(/okzcwctsgurumnnzuxgg|service_role|eyJ/);
+  });
+});
+
+
+describe("User-reported 2020 hardware work and training evidence", () => {
+  it("displays 2020 Hall Road repair-shop experience in the shared CV data", () => {
+    const role = EXPERIENCE.find((job) => job.time.includes("2020"));
+    expect(role).toBeDefined();
+    expect(role?.company).toMatch(/Hall Road, Lahore/);
+    expect(role?.time).toMatch(/4 months/);
+    expect(role?.role).toMatch(/Computer & Laptop Hardware Repair/);
+  });
+
+  it("represents the Brains course as self-reported, never an issuer credential", () => {
+    expect(COURSE_RECORD.provider).toContain("Queen's Road");
+    expect(COURSE_RECORD.duration).toBe("3 months");
+    expect(COURSE_RECORD.modules.join(" ")).toMatch(/SEO|Search engine optimization/i);
+    expect(COURSE_RECORD.modules.join(" ")).toMatch(/Facebook/);
+    expect(COURSE_RECORD.modules.join(" ")).toMatch(/Instagram/);
+    expect(COURSE_RECORD.modules.join(" ")).toMatch(/Excel/);
+    expect(COURSE_RECORD.recordLabel).toMatch(/not an official/i);
+    expect(COURSE_RECORD.collegeContactUrl).toMatch(/^https:\/\/brainscollege\.edu\.pk\//);
+  });
+
+  it("has functioning view/download PDF actions, and issuer disclaimer", async () => {
+    const portfolio = readFileSync(resolve(process.cwd(), "src/cv/CvPortfolio.tsx"), "utf8");
+    const pdfSource = readFileSync(resolve(process.cwd(), "src/cv/personal-learning-record.ts"), "utf8");
+    expect(portfolio).toContain("viewPersonalLearningRecordPdf");
+    expect(portfolio).toContain("downloadPersonalLearningRecordPdf");
+    expect(portfolio).toContain("View record");
+    expect(portfolio).toContain("Download PDF");
+    expect(portfolio).toMatch(/Not an official or verified certificate/);
+    expect(pdfSource).toContain("buildPersonalLearningRecordPdf");
+    expect(pdfSource).toContain("pdf.output(\"blob\")");
+    expect(pdfSource).toContain("window.open(url");
+    expect(pdfSource).toMatch(/NOT AN OFFICIAL CERTIFICATE/);
+    const { buildPersonalLearningRecordPdf } = await import("@/cv/personal-learning-record");
+    const pdf = buildPersonalLearningRecordPdf();
+    expect(pdf.getNumberOfPages()).toBe(1);
+    expect(pdf.output("arraybuffer").byteLength).toBeGreaterThan(3000);
+  });
+
+  it("both embedded and standalone CV surfaces have identical content, report and PDF generator", () => {
+    for (const file of ["content.ts", "CvPortfolio.tsx", "cv-portfolio.css", "resume-pdf.ts", "personal-learning-record.ts"]) {
+      const embedded = readFileSync(resolve(process.cwd(), "src/cv", file), "utf8");
+      const standalone = readFileSync(resolve(process.cwd(), "cv-site/src", file), "utf8");
+      expect(standalone, `CV copies differ: ${file}`).toBe(embedded);
+    }
   });
 });

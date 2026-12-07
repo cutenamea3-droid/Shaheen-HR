@@ -8,6 +8,9 @@ import {
   ArrowLeft,
   Building2,
   Calendar,
+  BookOpen,
+  Download,
+  Eye,
   GraduationCap,
   Mail,
   MapPin,
@@ -17,6 +20,7 @@ import {
 } from "lucide-react";
 import { AnimatePresence, LayoutGroup, motion, useReducedMotion } from "motion/react";
 import {
+  COURSE_RECORD,
   EDUCATION,
   EXPERIENCE,
   FAQ,
@@ -29,6 +33,7 @@ import {
   SKILL_GROUPS,
 } from "./content";
 import { CvA4Resume } from "./CvA4Resume";
+import { downloadPersonalLearningRecordPdf, viewPersonalLearningRecordPdf } from "./personal-learning-record";
 import "./cv-portfolio.css";
 
 const NAV_OFFSET = 112;
@@ -478,6 +483,32 @@ export function CvPortfolio({ dashboardHref }: CvPortfolioProps = {}) {
                       <p className="cv-edu-detail">{ed.detail}</p>
                     </div>
                   ))}
+                  <div className="cv-edu-item cv-course-record">
+                    <h3>
+                      <BookOpen className="cv-ico cv-ico-inline" aria-hidden />
+                      {COURSE_RECORD.title}
+                    </h3>
+                    <p className="cv-edu-meta">
+                      {COURSE_RECORD.provider} · <span className="note">{COURSE_RECORD.duration}, during college</span>
+                    </p>
+                    <p className="cv-edu-detail">
+                      {COURSE_RECORD.modules.join("; ")}. Separately practiced Windows installation and basic hardware troubleshooting.
+                    </p>
+                    <p className="cv-course-disclaimer">
+                      Personal learning record (self-reported). Not an official or verified certificate issued by the college.
+                    </p>
+                    <div className="cv-course-actions cv-no-print">
+                      <button type="button" onClick={viewPersonalLearningRecordPdf} aria-label="View personal course record PDF">
+                        <Eye className="cv-ico" aria-hidden /> View record
+                      </button>
+                      <button type="button" onClick={downloadPersonalLearningRecordPdf} aria-label="Download personal course record PDF">
+                        <Download className="cv-ico" aria-hidden /> Download PDF
+                      </button>
+                    </div>
+                    <a className="cv-course-contact" href={COURSE_RECORD.collegeContactUrl} target="_blank" rel="noopener noreferrer">
+                      Request an official certificate directly from Brains College
+                    </a>
+                  </div>
                 </div>
               </Rise>
               <Rise dir="right" delayMs={90}>

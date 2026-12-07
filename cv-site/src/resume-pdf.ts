@@ -4,6 +4,7 @@
  */
 import { jsPDF } from "jspdf";
 import {
+  COURSE_RECORD,
   EDUCATION,
   EXPERIENCE,
   INTERESTS,
@@ -176,85 +177,93 @@ export function buildResumePdf(): jsPDF {
     yL += 5.4;
   }
 
-  // LEFT Interests — both entries, compact blurbs
+  // LEFT Short course — self-reported training, deliberately not an official credential.
   yL += 0.6;
-  yL = colTitle(doc, "Interests", leftX, yL, colW);
-  for (const [title, text] of [
-    ["Video editing & content", "Anime edits with beat syncing in CapCut and VN Editor."],
-    ["Tech exploration", "Web apps and AI tools: Lovable, Vercel, GitHub, Termux, Gemini CLI."],
-  ] as const) {
-    doc.setFont("helvetica", "bold");
-    doc.setFontSize(11.5);
-    doc.setTextColor(...INK);
-    doc.text(title, leftX, yL);
-    yL += 4.2;
-    doc.setFont("helvetica", "normal");
-    doc.setFontSize(11.2);
-    doc.setTextColor(...MUTED);
-    const body = wrap(doc, text, colW);
-    doc.text(body, leftX, yL);
-    yL += body.length * 4.4 + 1.8;
-  }
+  yL = colTitle(doc, "Short course", leftX, yL, colW);
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(10.8);
+  doc.setTextColor(...INK);
+  const courseTitle = wrap(doc, COURSE_RECORD.title, colW);
+  doc.text(courseTitle, leftX, yL);
+  yL += courseTitle.length * 4.35 + 0.2;
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(10.1);
+  doc.setTextColor(...VIOLET);
+  const provider = wrap(doc, `${COURSE_RECORD.provider} | ${COURSE_RECORD.duration}`, colW);
+  doc.text(provider, leftX, yL);
+  yL += provider.length * 4.2 + 0.4;
+  doc.setTextColor(...MUTED);
+  doc.setFontSize(10.6);
+  const courseBody = wrap(doc, "SEO, Facebook/Instagram page marketing, and Excel/spreadsheets basics (self-reported; no verified certificate).", colW);
+  doc.text(courseBody, leftX, yL);
+  yL += courseBody.length * 4.3 + 2;
 
-  // RIGHT Experience — 11.5–12pt bullets
+  // RIGHT Experience. Defer overflow instead of silently omitting earlier jobs.
+  const deferredJobs: (typeof EXPERIENCE)[number][] = [];
   yR = colTitle(doc, "Experience", rightX, yR, colW);
   for (const job of EXPERIENCE) {
-    if (yR + 16 > maxY - 40) break; // reserve projects
+    const roles = wrap(doc, job.role, colW);
+    const shortBullets = job.current ? job.bullets.slice(0, 2) : job.bullets.slice(0, 1);
+    const bulletLines = shortBullets.flatMap((bullet) => wrap(doc, "- " + bullet, colW));
+    const requiredHeight = roles.length * 4.5 + 4.5 + bulletLines.length * 4.6 + 3.5;
+    if (yR + requiredHeight > maxY - 38 || deferredJobs.length > 0) {
+      deferredJobs.push(job);
+      continue;
+    }
     doc.setFont("helvetica", "bold");
     doc.setFontSize(11.5);
     doc.setTextColor(...INK);
-    const roles = wrap(doc, job.role, colW);
     doc.text(roles, rightX, yR);
     yR += roles.length * 4.5;
     doc.setFontSize(10.8);
     doc.setTextColor(...VIOLET);
-    doc.text(`${job.time}  ·  ${job.company}`, rightX, yR);
+    doc.text(`${job.time}  -  ${job.company}`, rightX, yR);
     yR += 4.5;
     doc.setFont("helvetica", "normal");
-    doc.setFontSize(11.5);
+    doc.setFontSize(11.1);
     doc.setTextColor(...MUTED);
-    for (const bullet of job.bullets) {
-      const lines = wrap(doc, `•  ${bullet}`, colW);
-      if (yR + lines.length * 4.6 > maxY - 38) break;
+    for (const bullet of shortBullets) {
+      const lines = wrap(doc, "- " + bullet, colW);
       doc.text(lines, rightX, yR);
-      yR += lines.length * 4.6 + 0.55;
+      yR += lines.length * 4.6 + 0.5;
     }
     yR += 2.2;
   }
 
-  // RIGHT Projects
+  // Project section can flow to page 2 when needed, never silently omitted.
+  const deferredProjects: (typeof PROJECTS)[number][] = [];
   const blurbs: Record<string, string> = {
-    compliance:
-      "Fleet compliance workspace for driver documents, medical cards, drug tests, and renewal plans with expiry-aware alerts.",
-    admin:
-      "Isolated HR desk for attendance, directory, expenses, and payroll-adjacent workflows — separated from driver compliance.",
+    compliance: "Fleet compliance workspace for driver documents, medical cards, drug tests, and renewal plans with expiry-aware alerts.",
+    admin: "Isolated HR desk for attendance, directory, expenses, and payroll workflows - separated from driver compliance.",
   };
-  yR = colTitle(doc, "Selected projects", rightX, yR, colW);
-  for (const project of PROJECTS) {
-    if (yR + 18 > maxY) break;
-    doc.setFont("helvetica", "bold");
-    doc.setFontSize(11.8);
-    doc.setTextColor(...INK);
-    doc.text(project.name, rightX, yR);
-    yR += 4.6;
-    doc.setFont("helvetica", "normal");
-    doc.setFontSize(11.5);
-    doc.setTextColor(...MUTED);
-    const body = wrap(doc, blurbs[project.id] ?? project.summary, colW);
-    doc.text(body, rightX, yR);
-    yR += body.length * 4.6 + 1;
-    for (const outcome of project.outcomes) {
-      const lines = wrap(doc, `•  ${outcome}`, colW);
-      if (yR + lines.length * 4.5 > maxY - 5) break;
-      doc.text(lines, rightX, yR);
-      yR += lines.length * 4.5 + 0.5;
-    }
-    doc.setFont("helvetica", "bold");
-    doc.setFontSize(10.5);
-    doc.setTextColor(...VIOLET);
-    if (yR + 4 <= maxY) {
-      doc.text(project.stack.join(" · "), rightX, yR);
-      yR += 4.8;
+  if (deferredJobs.length > 0 || yR > maxY - 86) {
+    deferredProjects.push(...PROJECTS);
+  } else {
+    yR = colTitle(doc, "Selected projects", rightX, yR, colW);
+    for (const project of PROJECTS) {
+      const body = wrap(doc, blurbs[project.id] ?? project.summary, colW);
+      const outLines = project.outcomes.flatMap((o) => wrap(doc, "- " + o, colW));
+      const height = 4.6 + body.length * 4.6 + outLines.length * 4.5 + 8;
+      if (yR + height > maxY - 3) {
+        deferredProjects.push(project);
+        continue;
+      }
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(11.2);
+      doc.setTextColor(...INK);
+      doc.text(project.name, rightX, yR);
+      yR += 4.6;
+      doc.setFont("helvetica", "normal");
+      doc.setFontSize(11);
+      doc.setTextColor(...MUTED);
+      doc.text(body, rightX, yR);
+      yR += body.length * 4.6 + 1;
+      for (const outcome of project.outcomes) {
+        const lines = wrap(doc, "- " + outcome, colW);
+        doc.text(lines, rightX, yR);
+        yR += lines.length * 4.5 + 0.45;
+      }
+      yR += 2.8;
     }
   }
 
@@ -313,6 +322,88 @@ export function buildResumePdf(): jsPDF {
   if (yR < yL - 8 && yR < maxY - 14) yR = fillNotes(rightX, yR);
   if (yL < maxY - 14) yL = fillNotes(leftX, yL);
   if (yR < maxY - 14) yR = fillNotes(rightX, yR);
+
+  // Optional continuation gives the 2020 hardware role and portfolio projects room.
+  // No additional page is created if everything fits comfortably on page one.
+  if (deferredJobs.length > 0 || deferredProjects.length > 0) {
+    doc.addPage();
+    doc.setTextColor(...INK);
+    doc.setFont("times", "bold");
+    doc.setFontSize(21);
+    doc.text(PROFILE.fullName, margin, 17);
+    doc.setTextColor(...VIOLET);
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(11);
+    doc.text("EXPERIENCE & SELECTED WORK - CONTINUED", margin, 24);
+    doc.setDrawColor(...LINE);
+    doc.line(margin, 28, pageW - margin, 28);
+
+    let pyL = colTitle(doc, "Earlier experience", leftX, 39, colW);
+    for (const job of deferredJobs) {
+      const jobTitle = wrap(doc, job.role, colW);
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(11.5);
+      doc.setTextColor(...INK);
+      doc.text(jobTitle, leftX, pyL);
+      pyL += jobTitle.length * 4.5;
+      doc.setFont("helvetica", "normal");
+      doc.setFontSize(10.8);
+      doc.setTextColor(...VIOLET);
+      const whenPlace = wrap(doc, `${job.time} - ${job.company}`, colW);
+      doc.text(whenPlace, leftX, pyL);
+      pyL += whenPlace.length * 4.4 + 1.2;
+      doc.setTextColor(...MUTED);
+      for (const bullet of job.bullets) {
+        const lines = wrap(doc, "- " + bullet, colW);
+        doc.text(lines, leftX, pyL);
+        pyL += lines.length * 4.6 + 1;
+      }
+      pyL += 4;
+    }
+    pyL = colTitle(doc, "Short course & computer skills", leftX, pyL + 3, colW);
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(11);
+    doc.setTextColor(...INK);
+    doc.text(wrap(doc, COURSE_RECORD.title, colW), leftX, pyL);
+    pyL += 10;
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(10.6);
+    doc.setTextColor(...MUTED);
+    const courseDetails = [
+      `${COURSE_RECORD.provider} - ${COURSE_RECORD.duration}`,
+      ...COURSE_RECORD.modules,
+      "Other practical skills: Windows installation, basic computer setup and hardware troubleshooting.",
+      "Self-reported training; NOT a verified or college-issued certificate.",
+    ];
+    for (const line of courseDetails) {
+      const lines = wrap(doc, line, colW);
+      if (pyL + lines.length * 4.5 > maxY) break;
+      doc.text(lines, leftX, pyL);
+      pyL += lines.length * 4.5 + 1.8;
+    }
+
+    let pyR = colTitle(doc, "Selected projects", rightX, 39, colW);
+    for (const project of deferredProjects) {
+      if (pyR > maxY - 36) break;
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(11.5);
+      doc.setTextColor(...INK);
+      doc.text(project.name, rightX, pyR);
+      pyR += 5.2;
+      doc.setFont("helvetica", "normal");
+      doc.setFontSize(11);
+      doc.setTextColor(...MUTED);
+      const para = wrap(doc, blurbs[project.id] ?? project.summary, colW);
+      doc.text(para, rightX, pyR);
+      pyR += para.length * 4.6 + 1;
+      for (const o of project.outcomes) {
+        const lines = wrap(doc, "- " + o, colW);
+        doc.text(lines, rightX, pyR);
+        pyR += lines.length * 4.5 + 0.6;
+      }
+      pyR += 5;
+    }
+  }
 
   // Footer on every page: name left; "Page X of Y" right only when multi-page
   const pageCount = doc.getNumberOfPages();
