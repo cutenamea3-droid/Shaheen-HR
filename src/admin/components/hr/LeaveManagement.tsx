@@ -23,6 +23,10 @@ export function LeaveManagement() {
 
   const roster = useMemo(() => leaveRoster(employees, records, asOf), [employees, records, asOf]);
   const days = useMemo(() => listLeaveDaysInMonth(month, employees, records), [month, employees, records]);
+  const lowBalanceRows = useMemo(
+    () => roster.filter((r) => r.balanceAsOf <= 1),
+    [roster],
+  );
   const nameOf = (id: string) => asText(employees.find((e) => e.id === id)?.name) || asText(id);
 
   return (
@@ -45,6 +49,29 @@ export function LeaveManagement() {
           </div>
         }
       />
+
+      {lowBalanceRows.length > 0 && (
+        <div className="panel text-sm" role="status" data-testid="leave-low-balance-banner">
+          <span className="font-semibold text-amber-800">
+            {lowBalanceRows.length} employee{lowBalanceRows.length === 1 ? "" : "s"} at low paid leave
+            balance (≤1) as of {prettyDate(asOf)}
+            {lowBalanceRows.length <= 3
+              ? `: ${lowBalanceRows.map((r) => asText(r.name)).join(", ")}`
+              : `: ${lowBalanceRows
+                  .slice(0, 3)
+                  .map((r) => asText(r.name))
+                  .join(", ")} +${lowBalanceRows.length - 3} more`}
+            .
+          </span>{" "}
+          <button
+            type="button"
+            className="font-semibold text-primary underline"
+            onClick={() => requestTab("attendance", "leave")}
+          >
+            Open Attendance · Leave
+          </button>
+        </div>
+      )}
 
       <section className="panel space-y-2" aria-label="Leave balances">
         <h3 className="text-sm font-extrabold tracking-wide uppercase text-muted-foreground">Balances</h3>

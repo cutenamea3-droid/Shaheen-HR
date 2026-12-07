@@ -35,7 +35,16 @@ import { asPayrollPolicy, usePayrollPolicyStore } from "@/admin/lib/payroll-poli
 import { useHrAuditHistory } from "@/admin/lib/hr-audit-history";
 import { computeSalaryTotals } from "@/admin/lib/monthly-salary-resolve";
 import { shiftYearMonth } from "@/admin/lib/admin-date-nav";
+import { useAdminNav } from "@/admin/lib/admin-nav";
+import { useWorkDate } from "@/admin/lib/workdate";
+import {
+  firstUnpaidOrAbsentDay,
+  loadSalaryReviewMonth,
+  saveSalaryReviewMonth,
+} from "@/admin/lib/salary-review-prefs";
 import { SectionTitle, todayStr } from "./common";
+
+type SalaryRowFilter = "all" | "missing_salary" | "bank_incomplete" | "probation" | "adjusted";
 
 const asText = (v: unknown) => (v == null ? "" : typeof v === "string" ? v : String(v));
 
@@ -212,12 +221,19 @@ export function MonthlySalaryReview() {
   const saveSnapshot = useMonthlySalaryReviewStore((st) => st.saveSnapshot);
   const approveSnapshot = useMonthlySalaryReviewStore((st) => st.approveSnapshot);
   const recordAudit = useHrAuditHistory((st) => st.record);
+  const requestAttendance = useAdminNav((s) => s.requestAttendance);
+  const setWorkDate = useWorkDate((s) => s.setDate);
 
-  const [month, setMonth] = useState(todayStr().slice(0, 7));
+  const [month, setMonth] = useState(() => loadSalaryReviewMonth(todayStr().slice(0, 7)));
   const [msg, setMsg] = useState("");
   const [editId, setEditId] = useState<string | null>(null);
   const [draft, setDraft] = useState<AdjustDraft | null>(null);
   const [focusField, setFocusField] = useState<string | null>(null);
+  const [rowFilter, setRowFilter] = useState<SalaryRowFilter>("all");
+
+  useEffect(() => {
+    saveSalaryReviewMonth(month);
+  }, [month]);
 
   const meta = showFinanceMock ? mockMeta : liveMeta;
   const financeApi = showFinanceMock
@@ -378,8 +394,14 @@ export function MonthlySalaryReview() {
     setMsg(`Leave carry-forward refreshed for ${month} (${rows.length} employees).`);
   };
 
+  const exportBlocked = salaryValidationBlocksExport(issues);
+  const firstBlocker = useMemo(
+    () => issues.find((i) => i.severity === "error") ?? issues[0] ?? null,
+    [issues],
+  );
+
   const onDownload = () => {
-    if (salaryValidationBlocksExport(issues)) {
+    if (exportBlocked) {
       setMsg("Fix validation errors before download.");
       return;
     }
@@ -393,6 +415,41 @@ export function MonthlySalaryReview() {
     setMsg(`Downloaded salary Excel for ${month}.`);
   };
 
+  const onDownloadUnpaidOnly = () => {
+    if (exportBlocked) {
+      setMsg("Fix validation errors before download.");
+      return;
+    }
+    const unpaidRows = model.rows.filter((r) => r.unpaidAbsentDays > 0);
+    if (!unpaidRows.length) {
+      setMsg("No unpaid/absent rows this month.");
+      return;
+    }
+    void downloadMonthlySalaryExcel(
+      { ...model, rows: unpaidRows },
+      `Shaheen_Unpaid_Absent_${month}.xlsx`,
+    );
+    recordAudit({
+      who: "HR",
+      kind: "excel_monthly_salary",
+      detail: `Unpaid/Absent-only Excel for ${month} (${unpaidRows.length} rows)`,
+      month,
+    });
+    setMsg(`Downloaded unpaid/absent sheet (${unpaidRows.length} rows) for ${month}.`);
+  };
+
+  const openUnpaidDaysInAttendance = (employeeId: string) => {
+    const day = firstUnpaidOrAbsentDay(employeeId, month, records);
+    if (day) setWorkDate(day);
+    else setWorkDate(`${month}-01`);
+    requestAttendance("inactive");
+    setMsg(
+      day
+        ? `Opened Attendance for ${day} (first unpaid/absent day).`
+        : `Opened Attendance · Absent for ${month} (no specific unpaid day found).`,
+    );
+  };
+
   const missingBasicRows = useMemo(
     () => model.rows.filter((r) => r.basicSalaryMissing),
     [model.rows],
@@ -403,6 +460,19 @@ export function MonthlySalaryReview() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [model.rows, liveBanking, mockBanking],
   );
+
+  const filteredRows = useMemo(() => {
+    return model.rows.filter((r) => {
+      if (rowFilter === "missing_salary") return r.basicSalaryMissing;
+      if (rowFilter === "bank_incomplete") return bankStatus(r.employeeId) === "missing";
+      if (rowFilter === "probation") return r.probation === "Yes" || r.probation === "Review";
+      if (rowFilter === "adjusted") return r.hasAdjustment;
+      return true;
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [model.rows, rowFilter, liveBanking, mockBanking]);
+
+  const monthApproved = snap?.status === "approved";
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -451,10 +521,26 @@ export function MonthlySalaryReview() {
   };
 
   const openAdjust = (row: MonthlySalaryRow, field?: string) => {
+    if (monthApproved) {
+      setMsg("Month snapshot approved — Adjust is read-only cue (Closing ≠ Paid). Reopen snapshot to edit.");
+    }
     setEditId(row.employeeId);
     setDraft(draftFromRow(row, month, employeeExtras(row.employeeId)));
     setFocusField(field ?? null);
-    setMsg("");
+    if (!monthApproved) setMsg("");
+  };
+
+  const jumpToFirstBlocker = () => {
+    const target = firstBlocker ?? missingBasicRows[0] ?? null;
+    if (!target) {
+      setMsg("No blockers — export is clear.");
+      return;
+    }
+    const empId = target.employeeId;
+    const row = model.rows.find((r) => r.employeeId === empId);
+    if (!row) return;
+    openAdjust(row, row.basicSalaryMissing ? "basicSalaryPkr" : undefined);
+    setMsg(`Opened Adjust for ${row.name} (first blocker).`);
   };
 
   const onCancelAdjust = () => {
@@ -494,6 +580,10 @@ export function MonthlySalaryReview() {
   };
 
   const onSaveAdjustments = () => {
+    if (monthApproved) {
+      setMsg("Month snapshot approved — Adjust is locked (Closing ≠ Paid).");
+      return;
+    }
     if (!editId || !draft || !editingRow) return;
     const reason = draft.adjustmentReason.trim() || "HR salary review";
 
@@ -768,9 +858,39 @@ export function MonthlySalaryReview() {
           </div>
         )}
         <div className="admin-toolbar flex-wrap">
-          <button type="button" className="btn-primary" title="Ctrl/Cmd+E" onClick={onDownload}>
+          <button
+            type="button"
+            className={`btn-primary ${exportBlocked ? "opacity-50" : ""}`}
+            title={
+              exportBlocked
+                ? "Blocked by validation errors — jump to first blocker"
+                : "Ctrl/Cmd+E"
+            }
+            disabled={exportBlocked}
+            onClick={onDownload}
+            data-testid="salary-download-excel"
+          >
             Download Monthly Salary Excel
           </button>
+          <button
+            type="button"
+            className="btn-ghost"
+            disabled={exportBlocked}
+            onClick={onDownloadUnpaidOnly}
+            data-testid="salary-download-unpaid-only"
+          >
+            Export unpaid/absent only
+          </button>
+          {(exportBlocked || missingBasicRows.length > 0) && (
+            <button
+              type="button"
+              className="btn-ghost"
+              onClick={jumpToFirstBlocker}
+              data-testid="salary-jump-first-blocker"
+            >
+              Jump to first blocker
+            </button>
+          )}
           <button type="button" className="btn-ghost" onClick={onRefreshLeave}>
             Refresh leave carry-forward
           </button>
@@ -781,12 +901,33 @@ export function MonthlySalaryReview() {
             Approve month snapshot
           </button>
         </div>
+        <div className="flex flex-wrap gap-2" role="group" aria-label="Salary row filters">
+          {(
+            [
+              ["all", "All"],
+              ["missing_salary", "Missing salary"],
+              ["bank_incomplete", "Bank incomplete"],
+              ["probation", "Probation"],
+              ["adjusted", "Adjusted only"],
+            ] as const
+          ).map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              className={`tracker-filter-btn ${rowFilter === id ? "tracker-filter-btn-on" : ""}`}
+              onClick={() => setRowFilter(id)}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
         <p className="text-sm text-muted-foreground">
           Rate days {model.rateDays} · Regular {model.regularDayCount} / Sundays {model.sundayCount} ·
           Records {model.namedRecords} / Roster {model.rosterCount}
           {snap
             ? ` · Snapshot ${snap.status}${snap.approvedAt ? ` @ ${new Date(snap.approvedAt).toLocaleString()}` : ""}`
             : " · No snapshot yet"}
+          {monthApproved ? " · Adjust locked (approved — Closing ≠ Paid)" : ""}
         </p>
         {msg && <p className="text-sm font-medium text-primary">{msg}</p>}
         {issues.length > 0 && (
@@ -824,10 +965,11 @@ export function MonthlySalaryReview() {
             </tr>
           </thead>
           <tbody>
-            {model.rows.map((r) => {
+            {filteredRows.map((r) => {
               const rowIssues = issueByEmp.get(r.employeeId) ?? [];
               const hasError = rowIssues.some((i) => i.severity === "error");
               const hasWarn = rowIssues.some((i) => i.severity === "warn");
+              const hireMissing = !employeeExtras(r.employeeId).joiningDate;
               const rowTone = hasError
                 ? "bg-destructive/10"
                 : r.basicSalaryMissing || hasWarn
@@ -855,6 +997,11 @@ export function MonthlySalaryReview() {
                       {r.hasAdjustment ? (
                         <span className="ml-1 text-xs font-normal text-primary">adj</span>
                       ) : null}
+                      {hireMissing ? (
+                        <span className="ml-1 text-[10px] font-semibold text-amber-800">
+                          · Hire date missing
+                        </span>
+                      ) : null}
                       <span
                         className={`ml-1 text-[10px] font-normal ${
                           bank === "complete" ? "text-muted-foreground" : "text-amber-800"
@@ -880,7 +1027,26 @@ export function MonthlySalaryReview() {
                   )}
                   {editableCell(r, "workedDays", r.workedDays)}
                   {editableCell(r, "paidLeaveDays", r.paidLeaveDays)}
-                  {editableCell(r, "unpaidAbsentDays", r.unpaidAbsentDays)}
+                  {editableCell(
+                    r,
+                    "unpaidAbsentDays",
+                    <>
+                      {r.unpaidAbsentDays}
+                      {r.unpaidAbsentDays > 0 ? (
+                        <button
+                          type="button"
+                          className="mt-0.5 block text-[10px] font-semibold text-primary underline"
+                          data-testid={`salary-open-unpaid-${r.employeeId}`}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            openUnpaidDaysInAttendance(r.employeeId);
+                          }}
+                        >
+                          Open unpaid days
+                        </button>
+                      ) : null}
+                    </>,
+                  )}
                   {editableCell(
                     r,
                     "unpaidHalfDays",
@@ -994,8 +1160,19 @@ export function MonthlySalaryReview() {
                 {editingRow.displayId} · {month} · source {sourceLabel(editingRow)} · Bank{" "}
                 {BANK_PROFILE_LABEL[bankStatus(editId)]}
               </p>
+              {monthApproved ? (
+                <p
+                  className="mt-2 text-sm font-semibold text-amber-800"
+                  data-testid="salary-adjust-lock-cue"
+                >
+                  Month snapshot approved — Adjust is locked (Closing ≠ Paid). Reopen snapshot to edit.
+                </p>
+              ) : null}
             </div>
-            <div className="flex-1 space-y-4 overflow-y-auto px-5 py-4">
+            <div
+              className={`flex-1 space-y-4 overflow-y-auto px-5 py-4 ${monthApproved ? "pointer-events-none opacity-70" : ""}`}
+              aria-readonly={monthApproved || undefined}
+            >
               <SheetSection
                 title="Employee · hire · bank"
                 subtitle="Hire date and designation use Directory finance meta; join month drives leave accrual. Bank stays in the existing finance store (masked)."
@@ -1358,10 +1535,20 @@ export function MonthlySalaryReview() {
               </SheetSection>
             </div>
             <div className="flex flex-wrap gap-2 border-t border-border px-5 py-4">
-              <button type="button" className="btn-primary" onClick={onSaveAdjustments}>
+              <button
+                type="button"
+                className="btn-primary"
+                disabled={monthApproved}
+                onClick={onSaveAdjustments}
+              >
                 Save Adjustments
               </button>
-              <button type="button" className="btn-ghost" onClick={onResetCalculated}>
+              <button
+                type="button"
+                className="btn-ghost"
+                disabled={monthApproved}
+                onClick={onResetCalculated}
+              >
                 Reset to Calculated Values
               </button>
               <button type="button" className="btn-ghost" onClick={onCancelAdjust}>

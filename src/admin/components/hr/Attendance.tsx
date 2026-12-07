@@ -3,6 +3,7 @@ import { ChevronDown, ChevronRight } from "lucide-react";
 import { normalizeDept, normalizeEmployee, useApp } from "@/admin/lib/store";
 import { saveNow } from "@/admin/lib/cloud-sync";
 import { calcDay, fmtHours, fmtTime, leaveBalance, monthDays, prettyDate } from "@/admin/lib/calc";
+import { leaveRoster } from "@/admin/lib/leave-management";
 import { dailyAttendance, downloadCsv, downloadPayrollCsv } from "@/admin/lib/reports";
 import { resolveDeptAsOf } from "@/admin/lib/shift-assignment";
 import { shiftVariance } from "@/admin/lib/shift-variance";
@@ -175,6 +176,10 @@ export function Attendance() {
   const [tempSelected, setTempSelected] = useState<Record<string, boolean>>({});
   const [tempReason, setTempReason] = useState("");
   const tempEnabled = isTempMonthEndEnabled(settings);
+  const lowLeaveBalanceCount = useMemo(
+    () => leaveRoster(employees, records, date).filter((r) => r.balanceAsOf <= 1).length,
+    [employees, records, date],
+  );
 
   useEffect(() => {
     const p = loadAttendancePrefs();
@@ -757,6 +762,22 @@ export function Attendance() {
             onClick={() => setAttFocus("review")}
           >
             Open Review
+          </button>
+        </div>
+      )}
+
+      {attFocus === "leave" && lowLeaveBalanceCount > 0 && (
+        <div className="panel text-sm" role="status" data-testid="att-leave-low-balance-banner">
+          <span className="font-semibold text-amber-800">
+            {lowLeaveBalanceCount} employee{lowLeaveBalanceCount === 1 ? "" : "s"} at low paid leave
+            balance (≤1) for {prettyDate(date)}. Prefer unpaid leave when balance is exhausted.
+          </span>{" "}
+          <button
+            type="button"
+            className="font-semibold text-primary underline"
+            onClick={() => requestTab("leave")}
+          >
+            Open Leave Management
           </button>
         </div>
       )}

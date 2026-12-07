@@ -10,8 +10,10 @@ import {
   buildDailyAttendanceReminder,
   buildMonthCloseLeaveReminder,
   completeBankMissionsForEmployees,
+  shouldCreateAttendanceMission,
   useHrReminders,
 } from "@/admin/lib/hr-reminders";
+import { useCompanyOffStore } from "@/admin/lib/company-off-store";
 import { previousIsoDay, shiftIsoDay, useAdminDateHotkeys } from "@/admin/lib/admin-date-nav";
 import { useWorkDate } from "@/admin/lib/workdate";
 import { useHrAuditHistory } from "@/admin/lib/hr-audit-history";
@@ -133,11 +135,18 @@ export function MyHrToday(_props: { localOnly?: boolean } = {}) {
       .sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned));
   }, [remFilter, doneReminders, openMissions, dueReminders]);
 
+  const companyOffEvents = useCompanyOffStore((s) => s.events);
+  const companyOffDates = useMemo(
+    () => (Array.isArray(companyOffEvents) ? companyOffEvents : []).map((e) => e.date),
+    [companyOffEvents],
+  );
+
   useEffect(() => {
+    if (!shouldCreateAttendanceMission(date, companyOffDates)) return;
     const mission = buildDailyAttendanceReminder(date);
     if (!mission.due) return;
     addSystemReminder(mission);
-  }, [date, addSystemReminder]);
+  }, [date, addSystemReminder, companyOffDates]);
 
   const bankMissingIds = useMemo(() => {
     const ids: string[] = [];

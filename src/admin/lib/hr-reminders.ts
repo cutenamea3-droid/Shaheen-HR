@@ -317,6 +317,27 @@ export function completeBankMissionsForEmployees(completeEmployeeIds: Iterable<s
   return n;
 }
 
+/**
+ * Weekday-only attendance mission: skip when the previous day is Sunday
+ * or an approved Company Paid Off date (no desk entry expected).
+ */
+export function shouldCreateAttendanceMission(
+  workDate: string,
+  companyOffDates: Iterable<string> = [],
+): boolean {
+  const day = toDateOnly(workDate);
+  const prev = previousDate(day);
+  if (!prev) return false;
+  const [y, mo, d] = prev.split("-").map(Number) as [number, number, number];
+  const dow = new Date(y, mo - 1, d).getDay();
+  if (dow === 0) return false; // Sunday
+  const off = new Set(
+    Array.from(companyOffDates, (x) => toDateOnly(asText(x))).filter(Boolean),
+  );
+  if (off.has(prev)) return false;
+  return true;
+}
+
 export function buildDailyAttendanceReminder(date: string) {
   const day = toDateOnly(date);
   const prev = previousDate(day);
