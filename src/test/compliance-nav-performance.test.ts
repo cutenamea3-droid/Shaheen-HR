@@ -91,7 +91,7 @@ describe("Driver-only top toolbar focus mode", () => {
     expect(shell).toContain('topToolbarCollapsed ? "hidden" : "flex"');
     expect(shell).toContain('topToolbarCollapsed ? "flex" : "hidden"');
     // State lives in persistent Driver shell, not in individual pages or record filters.
-    expect(shell).toMatch(/export function PersistentDriverShell[\\s\\S]*?<AppShellInner>/);
+    expect(shell).toMatch(/export function PersistentDriverShell[\s\S]*?<AppShellInner>/);
     expect(shell).not.toMatch(/setTopToolbarCollapsed\(false\).*loc\.pathname/);
   });
 
