@@ -3,18 +3,13 @@ import { useApp } from "@/admin/lib/store";
 import { calcDay, fmtHours, monthDays, prettyDate } from "@/admin/lib/calc";
 import { resolveDeptAsOf } from "@/admin/lib/shift-assignment";
 import { useAdminNav, type AttFocus } from "@/admin/lib/admin-nav";
+import { shiftIsoDay, useAdminDateHotkeys } from "@/admin/lib/admin-date-nav";
 import { useDensity, setDensity } from "@/lib/density";
 import type { DayRec, Dept, Employee, Settings } from "@/admin/lib/types";
 import { SectionTitle, todayStr } from "./common";
 import { missedDaily } from "./Tasks";
 
 const asText = (v: unknown) => (v == null ? "" : typeof v === "string" ? v : String(v));
-const shiftIsoDay = (iso: string, days: number) => {
-  const d = new Date(`${iso}T00:00:00`);
-  if (Number.isNaN(d.getTime())) return iso;
-  d.setDate(d.getDate() + days);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-};
 
 /** Day rollup from existing attendance records only — no new persistence. */
 function dayRollup(
@@ -104,11 +99,12 @@ export function Overview() {
     ["Month extra days", extra],
   ];
   const missed = missedDaily(tasks);
+  useAdminDateHotkeys({ date, setDate });
   return (
     <div className="space-y-4">
       <SectionTitle
         title="Overview"
-        sub={prettyDate(date)}
+        sub={`${prettyDate(date)} · Alt+Y Yesterday · Alt+T Today`}
         right={
           <div className="admin-toolbar gap-2">
             <button
@@ -130,6 +126,34 @@ export function Overview() {
         }
       />
       {missed.length > 0 && <div className="panel mb-1 text-sm font-semibold text-destructive">Daily tasks missed yesterday: {missed.map((t) => asText(t.title)).join(", ")}</div>}
+      {rollup.missing > 0 && (
+        <div className="panel text-sm" role="status">
+          <span className="font-semibold text-destructive">
+            {rollup.missing} employee{rollup.missing === 1 ? "" : "s"} missing attendance for {prettyDate(date)}.
+          </span>{" "}
+          <button
+            type="button"
+            className="font-semibold text-primary underline"
+            onClick={() => requestAttendance("missing")}
+          >
+            Enter missing now
+          </button>
+        </div>
+      )}
+      {rollup.review > 0 && (
+        <div className="panel text-sm" role="status">
+          <span className="font-semibold">
+            {rollup.review} row{rollup.review === 1 ? "" : "s"} need review (miss punch, late/break without note).
+          </span>{" "}
+          <button
+            type="button"
+            className="font-semibold text-primary underline"
+            onClick={() => requestAttendance("review")}
+          >
+            Open review queue
+          </button>
+        </div>
+      )}
 
       <section className="panel space-y-2" aria-label="HR daily summary">
         <div>

@@ -34,6 +34,7 @@ import { institutionDisplayLabel } from "@/admin/lib/pk-payment-institutions";
 import { asPayrollPolicy, usePayrollPolicyStore } from "@/admin/lib/payroll-policy";
 import { useHrAuditHistory } from "@/admin/lib/hr-audit-history";
 import { computeSalaryTotals } from "@/admin/lib/monthly-salary-resolve";
+import { shiftYearMonth } from "@/admin/lib/admin-date-nav";
 import { SectionTitle, todayStr } from "./common";
 
 const asText = (v: unknown) => (v == null ? "" : typeof v === "string" ? v : String(v));
@@ -392,6 +393,33 @@ export function MonthlySalaryReview() {
     setMsg(`Downloaded salary Excel for ${month}.`);
   };
 
+  const missingBasicRows = useMemo(
+    () => model.rows.filter((r) => r.basicSalaryMissing),
+    [model.rows],
+  );
+  const bankIncompleteRows = useMemo(
+    () => model.rows.filter((r) => bankStatus(r.employeeId) === "missing"),
+    // bankStatus reads live/mock banking subscribed above
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [model.rows, liveBanking, mockBanking],
+  );
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+      const t = e.target as HTMLElement | null;
+      const tag = t?.tagName?.toLowerCase();
+      if (tag === "input" || tag === "textarea" || tag === "select" || t?.isContentEditable) return;
+      if (e.key.toLowerCase() !== "e") return;
+      e.preventDefault();
+      onDownload();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+    // Rebind when download eligibility inputs change.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [month, issues, model]);
+
   const onSnapshot = (approve: boolean) => {
     if (salaryValidationBlocksExport(issues)) {
       setMsg("Fix validation errors before snapshot.");
@@ -670,22 +698,77 @@ export function MonthlySalaryReview() {
       <section className="admin-emp-card space-y-3">
         <SectionTitle
           title="Monthly Salary Review"
-          sub="Live attendance draft with HR adjustments, leave carry-forward, validation, and Excel matching the Shaheen template (+ Unpaid/Absent column). Closing ≠ Paid. Click a cell or Adjust to open the full salary sheet."
+          sub="Live attendance draft with HR adjustments, leave carry-forward, validation, and Excel matching the Shaheen template (+ Unpaid/Absent column). Closing ≠ Paid. Ctrl/Cmd+E downloads Excel when clear."
           right={
-            <input
-              type="month"
-              className="field w-auto"
-              aria-label="Salary review month"
-              value={asText(month)}
-              onChange={(e) => {
-                setMonth(e.target.value);
-                setMsg("");
-              }}
-            />
+            <div className="admin-toolbar gap-2">
+              <button
+                type="button"
+                className="btn-ghost"
+                onClick={() => {
+                  setMonth(shiftYearMonth(month, -1));
+                  setMsg("");
+                }}
+              >
+                Prev month
+              </button>
+              <button
+                type="button"
+                className="btn-ghost"
+                onClick={() => {
+                  setMonth(shiftYearMonth(month, 1));
+                  setMsg("");
+                }}
+              >
+                Next month
+              </button>
+              <input
+                type="month"
+                className="field w-auto"
+                aria-label="Salary review month"
+                value={asText(month)}
+                onChange={(e) => {
+                  setMonth(e.target.value);
+                  setMsg("");
+                }}
+              />
+            </div>
           }
         />
+        {(missingBasicRows.length > 0 || bankIncompleteRows.length > 0) && (
+          <div className="panel text-sm space-y-1" role="status">
+            {missingBasicRows.length > 0 && (
+              <p>
+                <span className="font-semibold text-destructive">
+                  {missingBasicRows.length} row{missingBasicRows.length === 1 ? "" : "s"} missing
+                  basic salary
+                </span>{" "}
+                (shown as Missing — not zero).{" "}
+                <button
+                  type="button"
+                  className="font-semibold text-primary underline"
+                  onClick={() => {
+                    const first = missingBasicRows[0];
+                    if (!first) return;
+                    setEditId(first.employeeId);
+                    setDraft(draftFromRow(first, month, employeeExtras(first.employeeId)));
+                    setFocusField("basicSalaryPkr");
+                  }}
+                >
+                  Adjust first missing
+                </button>
+              </p>
+            )}
+            {bankIncompleteRows.length > 0 && (
+              <p className="text-muted-foreground">
+                {bankIncompleteRows.length} employee
+                {bankIncompleteRows.length === 1 ? "" : "s"} still need bank details before
+                accounting payout.
+              </p>
+            )}
+          </div>
+        )}
         <div className="admin-toolbar flex-wrap">
-          <button type="button" className="btn-primary" onClick={onDownload}>
+          <button type="button" className="btn-primary" title="Ctrl/Cmd+E" onClick={onDownload}>
             Download Monthly Salary Excel
           </button>
           <button type="button" className="btn-ghost" onClick={onRefreshLeave}>

@@ -12,7 +12,12 @@ import { useAdminNav, type AttFocus } from "@/admin/lib/admin-nav";
 import { shouldShowFinanceMockUi } from "@/admin/lib/employee-finance-mode";
 import { useEmployeeFinanceMock } from "@/admin/lib/employee-finance-mock";
 import { useEmployeeFinanceLive } from "@/admin/lib/employee-finance-live";
-import { buildBankToAccountingReminder, useHrReminders } from "@/admin/lib/hr-reminders";
+import {
+  buildBankToAccountingReminder,
+  completeBankMissionsForEmployees,
+  useHrReminders,
+} from "@/admin/lib/hr-reminders";
+import { shiftIsoDay, useAdminDateHotkeys } from "@/admin/lib/admin-date-nav";
 import { useDensity, setDensity } from "@/lib/density";
 import { loadAttendancePrefs, saveAttendancePrefs } from "@/lib/uiprefs";
 import { SectionTitle, TimeInput, Toggle, Tone, todayStr } from "./common";
@@ -54,12 +59,6 @@ import {
 } from "@/admin/lib/temp-attendance";
 
 const asText = (v: unknown) => (v == null ? "" : typeof v === "string" ? v : String(v));
-const shiftIsoDay = (iso: string, days: number) => {
-  const d = new Date(`${iso}T00:00:00`);
-  if (Number.isNaN(d.getTime())) return iso;
-  d.setDate(d.getDate() + days);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-};
 
 function hrActor(): string {
   return readHrLocalSessionEmail() || "HR";
@@ -357,6 +356,14 @@ export function Attendance() {
     () => employees.filter((e) => !currentBanking(e.id)),
     [employees, currentBanking],
   );
+  const bankCompleteIds = useMemo(
+    () => employees.filter((e) => !!currentBanking(e.id)).map((e) => e.id),
+    [employees, currentBanking],
+  );
+  const missingCount = useMemo(
+    () => employees.filter((e) => !day[e.id]).length,
+    [employees, day],
+  );
 
   useEffect(() => {
     for (const emp of bankMissingEmployees) {
@@ -370,11 +377,37 @@ export function Attendance() {
     }
   }, [addSystemReminder, bankMissingEmployees, date]);
 
+  useEffect(() => {
+    completeBankMissionsForEmployees(bankCompleteIds);
+  }, [bankCompleteIds]);
+
+  const exportPayroll = () =>
+    downloadPayrollCsv(
+      data,
+      rangeFrom,
+      rangeTo,
+      (rangeFrom == null
+        ? ""
+        : typeof rangeFrom === "string"
+          ? rangeFrom
+          : String(rangeFrom)
+      ).slice(0, 7),
+    );
+
+  useAdminDateHotkeys({
+    date,
+    setDate,
+    onExport: exportPayroll,
+    onSave: () => {
+      if (!monthClosed) void save();
+    },
+  });
+
   return (
     <div className="space-y-4">
       <SectionTitle
         title="Daily attendance"
-        sub={`${prettyDate(date)} · Machine TZ ${machineTz} · Paste ZKBioLink times, then Save. Manual Override protects HR corrections from re-fill.`}
+        sub={`${prettyDate(date)} · Machine TZ ${machineTz} · Alt+Y/T dates · Ctrl+S Save · Ctrl+E Export · Manual Override protects HR corrections.`}
         right={
           <>
             <button
@@ -417,23 +450,7 @@ export function Attendance() {
               value={asText(rangeTo)}
               onChange={(e) => e.target.value && setRangeTo(e.target.value)}
             />
-            <button
-              type="button"
-              className="btn-ghost"
-              onClick={() =>
-                downloadPayrollCsv(
-                  data,
-                  rangeFrom,
-                  rangeTo,
-                  (rangeFrom == null
-                    ? ""
-                    : typeof rangeFrom === "string"
-                      ? rangeFrom
-                      : String(rangeFrom)
-                  ).slice(0, 7),
-                )
-              }
-            >
+            <button type="button" className="btn-ghost" title="Ctrl/Cmd+E" onClick={exportPayroll}>
               Export Payroll CSV
             </button>
             <button type="button" className="btn-ghost" onClick={() => void fillStandardTimes()}>
@@ -462,6 +479,22 @@ export function Attendance() {
         </p>
       )}
 
+      {missingCount > 0 && (
+        <div className="panel text-sm" role="status">
+          <span className="font-semibold text-destructive">
+            {missingCount} employee{missingCount === 1 ? "" : "s"} still missing a row for{" "}
+            {prettyDate(date)}.
+          </span>{" "}
+          <button
+            type="button"
+            className="font-semibold text-primary underline"
+            onClick={() => setAttFocus("missing")}
+          >
+            Show Missing only
+          </button>
+        </div>
+      )}
+
       <section className="admin-emp-card space-y-2" aria-label="Accounting mission reminders">
         <h3 className="text-sm font-extrabold tracking-wide uppercase text-muted-foreground">
           Mission · Bank details to accounting
@@ -470,8 +503,17 @@ export function Attendance() {
           <>
             <p className="text-sm text-muted-foreground">
               {bankMissingEmployees.length} employee
-              {bankMissingEmployees.length === 1 ? "" : "s"} still missing bank profile. Send
-              details to accounting after updating Directory.
+              {bankMissingEmployees.length === 1 ? "" : "s"} still missing bank profile. Update
+              Directory, then send details to accounting. Missions auto-clear when bank is complete.
+            </p>
+            <p className="text-sm text-muted-foreground">
+              {bankMissingEmployees
+                .slice(0, 5)
+                .map((e) => asText(e.name))
+                .join(", ")}
+              {bankMissingEmployees.length > 5
+                ? ` · +${bankMissingEmployees.length - 5} more`
+                : ""}
             </p>
             <p className="text-sm">
               <button
