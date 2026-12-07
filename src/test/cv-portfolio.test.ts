@@ -58,6 +58,8 @@ describe("Final CV split: Framer portfolio + A4 PDF", () => {
     expect(pdfSrc).not.toMatch(/roundedRect/); // no empty cream filler bands
     expect(pdfSrc).toMatch(/PROFILE\.fullName/);
     expect(pdfSrc).not.toMatch(/Curriculum Vitae/);
+    expect(pdfSrc).toContain('signatureImage');
+    expect(pdfSrc).toContain('doc.addImage(signatureImage, "PNG"');
     expect(pdfSrc).not.toMatch(/"A4 résumé"/);
     expect(pdfSrc).toContain('"Page " + p + " of " + pageCount');
     const { buildResumePdf } = await import("@/cv/resume-pdf");
@@ -83,7 +85,7 @@ describe("Final CV split: Framer portfolio + A4 PDF", () => {
       }
     }
     expect(sections.filter((entry) => /certificate/i.test(entry.title))).toHaveLength(1);
-    const signature = sections.find((entry) => entry.title === "Typed applicant signature");
+    const signature = sections.find((entry) => entry.title === "Applicant digital signature");
     expect(signature).toBeDefined();
     expect(signature?.page).toBe(2);
     expect(signature?.top).toBeGreaterThanOrEqual(250);
