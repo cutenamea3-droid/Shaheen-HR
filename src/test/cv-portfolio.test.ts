@@ -4,17 +4,42 @@ import { resolve } from "node:path";
 import { COURSE_RECORD, EXPERIENCE, METRICS_PUBLIC, PROFILE, PROJECTS } from "@/cv/content";
 
 describe("Public CV and downloadable résumé", () => {
-  it("keeps the photo, responsive sections and navigation on the public route", () => {
-    const portfolio = readFileSync(resolve(process.cwd(), "src/cv/CvPortfolio.tsx"), "utf8");
+  it("portfolio has editorial hero without empty initials panel", () => {
+    const tsx = readFileSync(resolve(process.cwd(), "src/cv/CvPortfolio.tsx"), "utf8");
     const css = readFileSync(resolve(process.cwd(), "src/cv/cv-portfolio.css"), "utf8");
     const route = readFileSync(resolve(process.cwd(), "src/routes/cv.tsx"), "utf8");
-    expect(portfolio).toContain("src={PROFILE.portraitUrl}");
+    expect(tsx).not.toMatch(/cv-stage|cv-stage-mono/);
+    expect(css).not.toMatch(/cv-stage-mono/);
+    expect(tsx).toMatch(/cv-portrait/);
+    expect(tsx).toMatch(/\/cv\/portrait\.(webp|jpg)/);
+    expect(tsx).not.toMatch(/cv-now/);
+    // Prior desktop hero scale; mobile override keeps narrow widths safe
+    expect(css).toMatch(/clamp\(3\.6em,\s*7\.2vw,\s*5\.5em\)/);
+    expect(css).toMatch(/clamp\(2\.55em,\s*11vw,\s*3\.6em\)/);
+    expect(css).toMatch(/min\(1360px|min\(1400px|min\(1440px/);
+    expect(css).toMatch(/font-size:\s*23px/);
+    expect(tsx).toMatch(/cv-exp-row/);
+    expect(tsx).toMatch(/cv-case/);
+    expect(tsx).toMatch(/cv-skill-tiles/);
+    expect(tsx).toMatch(/cv-nav-chrome/);
+    expect(css).toMatch(/--cv-ivory:\s*#ffffff/);
+    expect(css).toMatch(/backdrop-filter/);
+    expect(css).toMatch(/cv-glass/);
+    expect(css).toMatch(/cv-rise-up|cv-rise-down|cv-rise-left|cv-rise-right/);
+    expect(tsx).toMatch(/cv-atmosphere/);
+    expect(tsx).toMatch(/cv-back-dash/);
+    expect(tsx).toMatch(/Back to Dashboard/);
+    expect(route).toMatch(/dashboardHref=["']\/["']/);
+    expect(tsx).toMatch(/Download Resume/);
+    expect(tsx).not.toMatch(/label=\{?"A4 PDF"?\}|label=\{?"Download CV"?\}/);
+    expect(tsx).toMatch(/cv-faq-trigger/);
+    expect(tsx).toMatch(/layoutId="cv-nav-pill"/);
+    // Exactly one Contact download + nav CTA; no footer download
+    expect(tsx).not.toMatch(/cv-footer[\s\S]*CvA4Resume/);
+  });
+
+  it("uses the existing portrait for the PDF without exposing gated metrics", () => {
     expect(existsSync(resolve(process.cwd(), `public${PROFILE.portraitUrl}`))).toBe(true);
-    expect(portfolio).toContain("Back to Dashboard");
-    expect(portfolio).toContain("CvA4Resume");
-    expect(route).toContain('dashboardHref="/"');
-    expect(css).toContain("overflow-wrap: anywhere");
-    expect(css).toContain("@media (max-width: 670px)");
     expect(METRICS_PUBLIC).toBe(false);
   });
 
