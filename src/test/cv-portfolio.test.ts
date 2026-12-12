@@ -3,82 +3,39 @@ import { readFileSync, existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { COURSE_RECORD, EXPERIENCE, METRICS_PUBLIC, PROFILE, PROJECTS } from "@/cv/content";
 
-describe("Final CV split: Framer portfolio + A4 PDF", () => {
-  it("keeps separate portfolio and résumé components", () => {
-    expect(existsSync(resolve(process.cwd(), "src/cv/CvPortfolio.tsx"))).toBe(true);
-    expect(existsSync(resolve(process.cwd(), "src/cv/CvA4Resume.tsx"))).toBe(true);
-    expect(existsSync(resolve(process.cwd(), "src/cv/resume-pdf.ts"))).toBe(true);
-  });
-
-  it("portfolio has editorial hero without empty initials panel", () => {
-    const tsx = readFileSync(resolve(process.cwd(), "src/cv/CvPortfolio.tsx"), "utf8");
+describe("Public CV and downloadable résumé", () => {
+  it("keeps the photo, responsive sections and navigation on the public route", () => {
+    const portfolio = readFileSync(resolve(process.cwd(), "src/cv/CvPortfolio.tsx"), "utf8");
     const css = readFileSync(resolve(process.cwd(), "src/cv/cv-portfolio.css"), "utf8");
     const route = readFileSync(resolve(process.cwd(), "src/routes/cv.tsx"), "utf8");
-    expect(tsx).not.toMatch(/cv-stage|cv-stage-mono/);
-    expect(css).not.toMatch(/cv-stage-mono/);
-    expect(tsx).toMatch(/cv-portrait/);
-    expect(tsx).toMatch(/\/cv\/portrait\.(webp|jpg)/);
-    expect(tsx).not.toMatch(/cv-now/);
-    const resumeSrc = readFileSync(resolve(process.cwd(), "src/cv/resume-pdf.ts"), "utf8");
-    expect(resumeSrc).not.toMatch(/\/cv\/portrait/); // signature artwork is allowed, profile photo is not
-    // Prior desktop hero scale; mobile override keeps narrow widths safe
-    expect(css).toMatch(/clamp\(3\.6em,\s*7\.2vw,\s*5\.5em\)/);
-    expect(css).toMatch(/clamp\(2\.55em,\s*11vw,\s*3\.6em\)/);
-    expect(css).toMatch(/min\(1360px|min\(1400px|min\(1440px/);
-    expect(css).toMatch(/font-size:\s*23px/);
-    expect(tsx).toMatch(/cv-exp-row/);
-    expect(tsx).toMatch(/cv-case/);
-    expect(tsx).toMatch(/cv-skill-tiles/);
-    expect(tsx).toMatch(/cv-nav-chrome/);
-    expect(css).toMatch(/--cv-ivory:\s*#ffffff/);
-    expect(css).toMatch(/backdrop-filter/);
-    expect(css).toMatch(/cv-glass/);
-    expect(css).toMatch(/cv-rise-up|cv-rise-down|cv-rise-left|cv-rise-right/);
-    expect(tsx).toMatch(/cv-atmosphere/);
-    expect(tsx).toMatch(/cv-back-dash/);
-    expect(tsx).toMatch(/Back to Dashboard/);
-    expect(route).toMatch(/dashboardHref=["']\/["']/);
-    expect(tsx).toMatch(/Download Resume/);
-    expect(tsx).not.toMatch(/label=\{?"A4 PDF"?\}|label=\{?"Download CV"?\}/);
-    expect(tsx).toMatch(/cv-faq-trigger/);
-    expect(tsx).toMatch(/layoutId="cv-nav-pill"/);
-    // Exactly one Contact download + nav CTA; no footer download
-    expect(tsx).not.toMatch(/cv-footer[\s\S]*CvA4Resume/);
-  });
-
-  it("keeps metrics off public surfaces", () => {
+    expect(portfolio).toContain("src={PROFILE.portraitUrl}");
+    expect(existsSync(resolve(process.cwd(), `public${PROFILE.portraitUrl}`))).toBe(true);
+    expect(portfolio).toContain("Back to Dashboard");
+    expect(portfolio).toContain("CvA4Resume");
+    expect(route).toContain('dashboardHref="/"');
+    expect(css).toContain("overflow-wrap: anywhere");
+    expect(css).toContain("@media (max-width: 670px)");
     expect(METRICS_PUBLIC).toBe(false);
   });
 
-  it("A4 PDF uses ATS type scale and fills 1–2 pages", async () => {
-    const pdfSrc = readFileSync(resolve(process.cwd(), "src/cv/resume-pdf.ts"), "utf8");
-    expect(pdfSrc).toMatch(/margin\s*=\s*11/);
-    expect(pdfSrc).toMatch(/setFontSize\(22\)/);
-    expect(pdfSrc).toMatch(/11\.(5|2|8)|12/);
-    expect(pdfSrc).not.toMatch(/roundedRect/); // no empty cream filler bands
-    expect(pdfSrc).toMatch(/PROFILE\.fullName/);
-    expect(pdfSrc).not.toMatch(/Curriculum Vitae/);
-    expect(pdfSrc).toContain('signatureImage');
-    expect(pdfSrc).toContain('doc.addImage(signatureImage, "PNG"');
-    expect(pdfSrc).not.toMatch(/"A4 résumé"/);
-    expect(pdfSrc).toContain('"Page " + p + " of " + pageCount');
+  it("lays out two A4 pages without section collisions and signs the second", async () => {
     const { buildResumePdf } = await import("@/cv/resume-pdf");
-    const pages = buildResumePdf().getNumberOfPages();
-    expect(pages).toBe(2);
-    const pdf = buildResumePdf() as ReturnType<typeof buildResumePdf> & {
-      __sections: Array<{ page: number; column: string; title: string; top: number; bottom: number }>;
-    };
+    const pdf = buildResumePdf();
+    expect(pdf.getNumberOfPages()).toBe(2);
+    expect(pdf.internal.pageSize.getWidth()).toBeCloseTo(210, 0);
+    expect(pdf.internal.pageSize.getHeight()).toBeCloseTo(297, 0);
     const sections = pdf.__sections;
-    expect(sections.length).toBeGreaterThan(5);
+    expect(sections.length).toBeGreaterThan(8);
     for (const item of sections) {
       expect(item.top, item.title).toBeGreaterThanOrEqual(0);
-      expect(item.bottom, item.title).toBeLessThanOrEqual(274);
+      expect(item.bottom, item.title).toBeLessThan(285);
       expect(item.bottom, item.title).toBeGreaterThan(item.top);
     }
-    // Sections in a given page and column must not collide or cross the A4 footer.
     for (const page of [1, 2]) {
       for (const column of ["left", "right"]) {
-        const ordered = sections.filter((item) => item.page === page && item.column === column).sort((a, b) => a.top - b.top);
+        const ordered = sections
+          .filter((item) => item.page === page && (item.column === column || item.column === "full"))
+          .sort((a, b) => a.top - b.top);
         for (let i = 1; i < ordered.length; i++) {
           expect(ordered[i]!.top, ordered[i]!.title).toBeGreaterThanOrEqual(ordered[i - 1]!.bottom);
         }
@@ -86,7 +43,6 @@ describe("Final CV split: Framer portfolio + A4 PDF", () => {
     }
     expect(sections.filter((entry) => /certificate/i.test(entry.title))).toHaveLength(1);
     const signature = sections.find((entry) => entry.title === "Applicant digital signature");
-    expect(signature).toBeDefined();
     expect(signature?.page).toBe(2);
     expect(signature?.top).toBeGreaterThanOrEqual(250);
     expect(pdf.output("arraybuffer").byteLength).toBeGreaterThan(20000);
@@ -144,7 +100,7 @@ describe("User-reported 2020 hardware work and training evidence", () => {
   });
 
   it("both embedded and standalone CV surfaces have identical content, report and PDF generator", () => {
-    for (const file of ["content.ts", "CvPortfolio.tsx", "cv-portfolio.css", "resume-pdf.ts"]) {
+    for (const file of ["content.ts", "CvPortfolio.tsx", "cv-portfolio.css", "CvA4Resume.tsx", "resume-pdf.ts"]) {
       const embedded = readFileSync(resolve(process.cwd(), "src/cv", file), "utf8");
       const standalone = readFileSync(resolve(process.cwd(), "cv-site/src", file), "utf8");
       expect(standalone, `CV copies differ: ${file}`).toBe(embedded);
