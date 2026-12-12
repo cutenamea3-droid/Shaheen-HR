@@ -17,6 +17,7 @@ export const PROFILE = {
   role: "HR & Safety Compliance Manager",
   company: "Shaheen Transport LLC",
   location: "Lahore, Pakistan",
+  portraitUrl: "/cv/portrait.webp",
   phone: "03196658197",
   phoneHref: "tel:+923196658197",
   email: "yousafranaitx@gmail.com",
