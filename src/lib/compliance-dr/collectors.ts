@@ -3,7 +3,7 @@
  * Never reads Admin app_state, Dispatch tables, or Personal study.
  */
 
-import { listPortalAccounts, listPortalActivity } from "@/lib/cloud";
+import { listAllPortalActivityForBackup, listPortalAccounts } from "@/lib/cloud";
 import { listDrugTestsForDrivers } from "@/lib/driver-hr/drug-test-api";
 import { getDriverDrugTestMode } from "@/lib/driver-hr/drug-test-mode";
 import { useDrugTestMock } from "@/lib/driver-hr/drug-test-mock";
@@ -12,6 +12,8 @@ import { getDriverRateCardMode } from "@/lib/driver-hr/rate-card-mode";
 import { useRateCardMock } from "@/lib/driver-hr/rate-card-mock";
 import { SECTIONS } from "@/lib/sections";
 import { getData, getDirtySectionIdsForTests } from "@/lib/store";
+import { decodeDataUri } from "./attachments";
+import { readChangeCaptureForArchive } from "./change-capture";
 import type { DrCollectors } from "./types";
 
 /** Driver ids from active compliance sections (preserves IDs). */
@@ -85,7 +87,7 @@ async function defaultListDrug(
   return {
     events: Array.isArray(events) ? events : [],
     error: null,
-    mode: events?.length ? "mock" : "none",
+    mode: "mock",
   };
 }
 
@@ -113,12 +115,12 @@ async function defaultFetchAttachment(
   url: string,
 ): Promise<{ ok: true; bytes: Uint8Array; contentType: string } | { ok: false; reason: string }> {
   try {
+    if (url.startsWith("data:")) return decodeDataUri(url);
     if (!/^https?:\/\//i.test(url)) return { ok: false, reason: "not-http-url" };
     const res = await fetch(url, { method: "GET", credentials: "omit" });
     if (!res.ok) return { ok: false, reason: `http-${res.status}` };
     const buf = new Uint8Array(await res.arrayBuffer());
     if (!buf.length) return { ok: false, reason: "empty-body" };
-    // Soft corruption check: tiny non-image/pdf responses flagged by caller via content-type
     const contentType = res.headers.get("content-type") || "application/octet-stream";
     return { ok: true, bytes: buf, contentType };
   } catch (e) {
@@ -129,7 +131,8 @@ async function defaultFetchAttachment(
 /** Dirty section ids — exported for DR; falls back empty if store helper missing in older builds. */
 function dirtyHint(): { dirtySectionIds: string[]; syncHint: string } {
   try {
-    const ids = typeof getDirtySectionIdsForTests === "function" ? getDirtySectionIdsForTests() : [];
+    const ids =
+      typeof getDirtySectionIdsForTests === "function" ? getDirtySectionIdsForTests() : [];
     return {
       dirtySectionIds: ids,
       syncHint: ids.length ? "local-unsynced-sections" : "clean",
@@ -163,14 +166,27 @@ export function createDefaultCollectors(): DrCollectors {
     },
     listPortalActivity: async () => {
       try {
-        const rows = await listPortalActivity();
-        return { rows, error: null };
+        const res = await listAllPortalActivityForBackup();
+        return {
+          rows: res.rows,
+          error: res.error,
+          truncated: res.truncated,
+          totalKnown: res.totalKnown,
+          strategy: res.strategy,
+        };
       } catch (e) {
-        return { rows: [], error: e instanceof Error ? e.message : "portal activity failed" };
+        return {
+          rows: [],
+          error: e instanceof Error ? e.message : "portal activity failed",
+          truncated: true,
+          totalKnown: null,
+          strategy: "failed",
+        };
       }
     },
     readLocalPrefs,
     readOfflineDirty: dirtyHint,
     fetchAttachment: defaultFetchAttachment,
+    readChangeCapture: readChangeCaptureForArchive,
   };
 }

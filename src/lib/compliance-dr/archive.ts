@@ -1,6 +1,11 @@
 /**
- * Build a one-click portable Compliance DR archive.
- * Layout: manifest.json, README.md, application-version.json, schema/, data/, attachments/, changes/, integrity/
+ * Build a one-click portable Compliance DR archive (format v2).
+ * Layout: manifest.json, README.md, application-version.json, schema/, data/,
+ * attachments/, history/, changes/, integrity/
+ *
+ * Checksum design (fixed): integrity/checksums.json hashes all *content* paths
+ * and never includes a self-hash of checksums.json / manifest / README.
+ * manifest.files lists every packaged file with a post-finalization SHA-256.
  */
 
 import { getDriverDrugTestMode } from "@/lib/driver-hr/drug-test-mode";
@@ -8,6 +13,7 @@ import { getDriverRateCardMode } from "@/lib/driver-hr/rate-card-mode";
 import { SECTIONS } from "@/lib/sections";
 import { extractAttachmentUrls, safeAttachmentFilename } from "./attachments";
 import { createDefaultCollectors } from "./collectors";
+import { assertInventoryCoverage } from "./coverage-guard";
 import { encryptArchiveBytes, encryptedPackageToBytes } from "./crypto";
 import { fromUtf8, sha256Bytes, utf8 } from "./hash";
 import { COMPLIANCE_DR_INVENTORY } from "./inventory";
@@ -25,6 +31,9 @@ import {
 } from "./types";
 import { buildZip } from "./zip";
 
+/** Paths excluded from integrity/checksums.json (meta wrappers). */
+const INTEGRITY_EXCLUDED = new Set(["integrity/checksums.json", "manifest.json", "README.md"]);
+
 function jsonBytes(value: unknown): Uint8Array {
   return utf8(JSON.stringify(value, null, 2));
 }
@@ -38,8 +47,14 @@ function csvEscape(v: unknown): string {
 function sectionsToCsv(appData: unknown): string {
   const sections =
     appData && typeof appData === "object"
-      ? (appData as { sections?: Record<string, { headers?: string[]; rows?: { id: string; driverId: string; cells: string[] }[] }> })
-          .sections
+      ? (
+          appData as {
+            sections?: Record<
+              string,
+              { headers?: string[]; rows?: { id: string; driverId: string; cells: string[] }[] }
+            >;
+          }
+        ).sections
       : undefined;
   const lines: string[] = ["section_id,row_id,driver_id,col_index,header,value"];
   if (!sections) return lines.join("\n");
@@ -50,9 +65,7 @@ function sectionsToCsv(appData: unknown): string {
       const cells = Array.isArray(row.cells) ? row.cells : [];
       for (let i = 0; i < Math.max(cells.length, headers.length); i++) {
         lines.push(
-          [sid, row.id, row.driverId, i, headers[i] ?? "", cells[i] ?? ""]
-            .map(csvEscape)
-            .join(","),
+          [sid, row.id, row.driverId, i, headers[i] ?? "", cells[i] ?? ""].map(csvEscape).join(","),
         );
       }
     }
@@ -72,13 +85,16 @@ function schemaDoc(): unknown {
       "Preserve IDs, relationships, nulls, and history fields exactly.",
       "Secrets, JWTs, and service keys are never present in this archive.",
       "Isolated restore test must pass before claiming success.",
+      "integrity/checksums.json never self-hashes; verify content files against it, then manifest.files for wrappers.",
     ],
   };
 }
 
 function readmeText(verification: DrVerificationStatus, gaps: DrGap[]): string {
   const gapLines = gaps.length
-    ? gaps.map((g) => `- **${g.sourceId}**: ${g.reason}${g.detail ? ` — ${g.detail}` : ""}`).join("\n")
+    ? gaps
+        .map((g) => `- **${g.sourceId}**: ${g.reason}${g.detail ? ` — ${g.detail}` : ""}`)
+        .join("\n")
     : "- (none)";
   return `# Shaheen Driver Compliance — Complete Backup Archive
 
@@ -95,8 +111,9 @@ It is designed for disaster recovery of Driver Compliance data only.
 - \`schema/\` — section types + inventory
 - \`data/\` — JSON (+ CSV where useful) for tracker, drugs, rates, portal
 - \`attachments/\` — real file bytes for reachable PDFs/images (when any)
-- \`changes/\` — offline dirty hint + change summary
-- \`integrity/\` — checksums.json
+- \`history/\` — activity export metadata
+- \`changes/\` — offline dirty hint + change-capture outbox + summary
+- \`integrity/checksums.json\` — SHA-256 of content files only (no self-hash)
 
 ## Gaps
 
@@ -108,6 +125,7 @@ ${gapLines}
 - Dispatch tables (\`dispatch_*\`)
 - Personal Study project
 - Passwords, JWTs, portal secret hashes, service role keys
+- Sensitive audit log (deny-all RLS — approval required)
 
 ## Restore
 
@@ -122,15 +140,18 @@ function decideVerification(gaps: DrGap[], requiredCovered: Set<string>): DrVeri
   for (const id of required) {
     if (!requiredCovered.has(id)) return "INCOMPLETE";
   }
-  // Any gap on a required source → incomplete
   if (gaps.some((g) => required.includes(g.sourceId))) return "INCOMPLETE";
   return "VERIFIED COMPLETE";
 }
 
 export async function buildCompleteArchive(opts: DrBuildOptions = {}): Promise<DrBuildResult> {
+  assertInventoryCoverage();
+
   const collectors: DrCollectors = { ...createDefaultCollectors(), ...opts.collectors };
   const includeUi = opts.includeUiPrefs !== false;
   const fetchAtt = opts.fetchAttachments !== false;
+  const allowMock = opts.allowMockSensitiveSources === true;
+  const allowPlain = opts.allowUnencryptedComplete === true;
   const exportedAt = new Date().toISOString();
   const files: DrArchiveFile[] = [];
   const gaps: DrGap[] = [];
@@ -158,9 +179,20 @@ export async function buildCompleteArchive(opts: DrBuildOptions = {}): Promise<D
   if (sectionCount > 0 && driverIds.length > 0) {
     requiredCovered.add("tracker_sections");
     requiredCovered.add("appdata_cache");
-    coverage.push({ id: "tracker_sections", included: true, count: sectionCount, bytes: appJson.length, sha256: appSha });
+    coverage.push({
+      id: "tracker_sections",
+      included: true,
+      count: sectionCount,
+      bytes: appJson.length,
+      sha256: appSha,
+    });
+    coverage.push({ id: "appdata_cache", included: true, count: sectionCount });
   } else {
-    gaps.push({ sourceId: "tracker_sections", reason: "No sections or drivers in AppData", detail: `sections=${sectionCount} drivers=${driverIds.length}` });
+    gaps.push({
+      sourceId: "tracker_sections",
+      reason: "No sections or drivers in AppData",
+      detail: `sections=${sectionCount} drivers=${driverIds.length}`,
+    });
     coverage.push({ id: "tracker_sections", included: false, gap: "empty AppData" });
   }
 
@@ -170,10 +202,30 @@ export async function buildCompleteArchive(opts: DrBuildOptions = {}): Promise<D
   const drugSha = await push("data/drug-tests/events.json", drugBytes, "application/json");
   counts.drugEvents = Array.isArray(drug.events) ? drug.events.length : 0;
   if (drug.error) {
-    gaps.push({ sourceId: "drug_test_events", reason: "Drug/CCF export failed", detail: drug.error });
-    coverage.push({ id: "drug_test_events", included: false, count: counts.drugEvents, gap: drug.error });
-  } else if (drug.mode === "secure" || drug.mode === "mock" || counts.drugEvents >= 0) {
-    // Empty drug list with successful fetch still counts as covered
+    gaps.push({
+      sourceId: "drug_test_events",
+      reason: "Drug/CCF export failed",
+      detail: drug.error,
+    });
+    coverage.push({
+      id: "drug_test_events",
+      included: false,
+      count: counts.drugEvents,
+      gap: drug.error,
+    });
+  } else if (drug.mode === "mock" && !allowMock) {
+    gaps.push({
+      sourceId: "drug_test_events",
+      reason: "Drug/CCF collected from mock — not Prod RPC SoT",
+      detail: "Enable VITE_DRIVER_DRUG_TESTS_SECURE=1 for VERIFIED COMPLETE",
+    });
+    coverage.push({
+      id: "drug_test_events",
+      included: false,
+      count: counts.drugEvents,
+      gap: "mock mode",
+    });
+  } else {
     requiredCovered.add("drug_test_events");
     coverage.push({
       id: "drug_test_events",
@@ -192,9 +244,22 @@ export async function buildCompleteArchive(opts: DrBuildOptions = {}): Promise<D
   if (rates.error) {
     gaps.push({ sourceId: "rate_cards", reason: "Rate card export failed", detail: rates.error });
     coverage.push({ id: "rate_cards", included: false, gap: rates.error });
+  } else if (rates.mode === "mock" && !allowMock) {
+    gaps.push({
+      sourceId: "rate_cards",
+      reason: "Rate cards from mock — not Prod RPC",
+      detail: "Enable VITE_DRIVER_RATE_CARD_SECURE=1 for VERIFIED COMPLETE",
+    });
+    coverage.push({ id: "rate_cards", included: false, count: counts.rateCards, gap: "mock mode" });
   } else {
     requiredCovered.add("rate_cards");
-    coverage.push({ id: "rate_cards", included: true, count: counts.rateCards, bytes: rateBytes.length, sha256: rateSha });
+    coverage.push({
+      id: "rate_cards",
+      included: true,
+      count: counts.rateCards,
+      bytes: rateBytes.length,
+      sha256: rateSha,
+    });
   }
 
   // --- Portal accounts (no secrets) ---
@@ -203,7 +268,11 @@ export async function buildCompleteArchive(opts: DrBuildOptions = {}): Promise<D
   const portalSha = await push("data/portal/accounts.json", portalBytes, "application/json");
   counts.portalAccounts = Array.isArray(portals.accounts) ? portals.accounts.length : 0;
   if (portals.error) {
-    gaps.push({ sourceId: "portal_accounts", reason: "Portal accounts export failed", detail: portals.error });
+    gaps.push({
+      sourceId: "portal_accounts",
+      reason: "Portal accounts export failed",
+      detail: portals.error,
+    });
     coverage.push({ id: "portal_accounts", included: false, gap: portals.error });
   } else {
     requiredCovered.add("portal_accounts");
@@ -216,30 +285,61 @@ export async function buildCompleteArchive(opts: DrBuildOptions = {}): Promise<D
     });
   }
 
-  // --- Activity (optional) ---
+  // --- Activity (full paginated required) ---
   const activity = await collectors.listPortalActivity();
-  const actBytes = jsonBytes({ rows: activity.rows, error: activity.error });
+  const actMeta = {
+    strategy: activity.strategy,
+    truncated: activity.truncated,
+    totalKnown: activity.totalKnown ?? null,
+    exportedCount: Array.isArray(activity.rows) ? activity.rows.length : 0,
+    error: activity.error,
+  };
+  const actBytes = jsonBytes({ rows: activity.rows, meta: actMeta });
   await push("data/portal/activity.json", actBytes, "application/json");
-  counts.portalActivity = Array.isArray(activity.rows) ? activity.rows.length : 0;
-  if (activity.error) {
+  await push("history/activity-export.json", jsonBytes(actMeta), "application/json");
+  counts.portalActivity = actMeta.exportedCount;
+  if (activity.error && !actMeta.exportedCount) {
     gaps.push({
       sourceId: "portal_activity",
-      reason: "Activity export failed (non-blocking)",
+      reason: "Activity export failed",
       detail: activity.error,
     });
+    coverage.push({ id: "portal_activity", included: false, gap: activity.error });
+  } else if (
+    activity.truncated ||
+    activity.strategy === "capped" ||
+    activity.strategy === "failed"
+  ) {
+    gaps.push({
+      sourceId: "portal_activity",
+      reason: "Activity export truncated or incomplete",
+      detail: `strategy=${activity.strategy} exported=${actMeta.exportedCount} totalKnown=${actMeta.totalKnown ?? "?"} truncated=${activity.truncated}`,
+    });
+    coverage.push({
+      id: "portal_activity",
+      included: false,
+      count: actMeta.exportedCount,
+      gap: "truncated",
+    });
+  } else {
+    requiredCovered.add("portal_activity");
+    coverage.push({ id: "portal_activity", included: true, count: actMeta.exportedCount });
   }
-  coverage.push({
-    id: "portal_activity",
-    included: !activity.error,
-    count: counts.portalActivity,
-  });
 
-  // Document deny-all audit as intentional exclude (not a COMPLETE blocker)
+  // Document deny-all audit as intentional exclude (not a COMPLETE blocker by inventory, but listed)
   coverage.push({
     id: "sensitive_audit_log",
     included: false,
     gap: "Deny-all RLS — requires service_role / Dashboard export approval",
   });
+  gaps.push({
+    sourceId: "sensitive_audit_log",
+    reason: "Excluded — deny-all RLS (approval required for service_role export)",
+    detail: "Non-blocking for archive COMPLETE per inventory; continuous DR still approval-gated",
+  });
+  // Note: sensitive_audit is NOT requiredForComplete — strip from decideVerification via inventory.
+  // But we still record the gap for honesty. Remove from gaps that block? decideVerification only
+  // checks required sources — OK to keep in gaps[] for UI.
 
   // --- UI prefs ---
   if (includeUi) {
@@ -249,9 +349,19 @@ export async function buildCompleteArchive(opts: DrBuildOptions = {}): Promise<D
     coverage.push({ id: "ui_prefs", included: true, count: counts.uiPrefKeys });
   }
 
-  // --- Offline dirty ---
+  // --- Offline dirty + change capture ---
   const dirty = collectors.readOfflineDirty();
   await push("changes/offline-dirty.json", jsonBytes(dirty), "application/json");
+  const changeSlice = collectors.readChangeCapture?.() ?? {
+    entries: [],
+    note: "no change-capture collector",
+  };
+  await push("changes/change-capture.json", jsonBytes(changeSlice), "application/json");
+  coverage.push({
+    id: "change_capture",
+    included: true,
+    count: Array.isArray(changeSlice.entries) ? changeSlice.entries.length : 0,
+  });
   await push(
     "changes/summary.json",
     jsonBytes({
@@ -260,15 +370,23 @@ export async function buildCompleteArchive(opts: DrBuildOptions = {}): Promise<D
       drugEvents: counts.drugEvents,
       rateCards: counts.rateCards,
       dirtySectionIds: dirty.dirtySectionIds,
+      activityStrategy: activity.strategy,
     }),
     "application/json",
   );
+  coverage.push({ id: "offline_dirty", included: true, count: dirty.dirtySectionIds.length });
 
-  // --- Attachments ---
+  // --- Attachments (real bytes required when URLs exist) ---
   const urls = extractAttachmentUrls(appData);
   counts.attachmentUrlsFound = urls.length;
   let attachmentOk = 0;
-  const attachmentIndex: { url: string; path?: string; status: string; reason?: string }[] = [];
+  const attachmentIndex: {
+    url: string;
+    path?: string;
+    status: string;
+    reason?: string;
+    bytes?: number;
+  }[] = [];
   if (fetchAtt && urls.length) {
     for (let i = 0; i < urls.length; i++) {
       const url = urls[i]!;
@@ -278,29 +396,54 @@ export async function buildCompleteArchive(opts: DrBuildOptions = {}): Promise<D
         const path = `attachments/${name}`;
         await push(path, res.bytes, res.contentType);
         attachmentOk += 1;
-        attachmentIndex.push({ url, path, status: "ok" });
+        attachmentIndex.push({
+          url: url.startsWith("data:") ? `data:(${res.contentType})` : url,
+          path,
+          status: "ok",
+          bytes: res.bytes.length,
+        });
       } else {
-        attachmentIndex.push({ url, status: "missing", reason: res.reason });
+        attachmentIndex.push({
+          url: url.startsWith("data:") ? "data:(redacted)" : url,
+          status: "missing",
+          reason: res.reason,
+        });
         gaps.push({
           sourceId: "attachments_bytes",
-          reason: "Attachment missing or unreachable",
-          detail: `${url} (${res.reason})`,
+          reason: "Attachment missing or unreachable — bytes not included",
+          detail: `${url.startsWith("data:") ? "data-uri" : url} (${res.reason})`,
         });
       }
     }
   } else if (urls.length && !fetchAtt) {
     for (const url of urls) {
-      attachmentIndex.push({ url, status: "skipped" });
+      attachmentIndex.push({
+        url: url.startsWith("data:") ? "data:(skipped)" : url,
+        status: "skipped",
+      });
     }
+    gaps.push({
+      sourceId: "attachments_bytes",
+      reason: "Attachment fetch disabled while URLs present",
+      detail: `${urls.length} URL(s) not fetched`,
+    });
   }
   counts.attachmentsFetched = attachmentOk;
   await push("attachments/index.json", jsonBytes({ urls: attachmentIndex }), "application/json");
-  coverage.push({
-    id: "attachments_bytes",
-    included: attachmentOk > 0 || urls.length === 0,
-    count: attachmentOk,
-    ...(urls.length && attachmentOk < urls.length ? { gap: "some attachments missing" } : {}),
-  });
+  if (urls.length === 0) {
+    requiredCovered.add("attachments_bytes");
+    coverage.push({ id: "attachments_bytes", included: true, count: 0 });
+  } else if (attachmentOk === urls.length) {
+    requiredCovered.add("attachments_bytes");
+    coverage.push({ id: "attachments_bytes", included: true, count: attachmentOk });
+  } else {
+    coverage.push({
+      id: "attachments_bytes",
+      included: false,
+      count: attachmentOk,
+      gap: `${urls.length - attachmentOk} missing of ${urls.length}`,
+    });
+  }
 
   // --- Schema + version ---
   await push("schema/sections.json", jsonBytes(schemaDoc()), "application/json");
@@ -316,21 +459,55 @@ export async function buildCompleteArchive(opts: DrBuildOptions = {}): Promise<D
   };
   await push("application-version.json", jsonBytes(appVersion), "application/json");
 
+  // --- Encryption gate ---
+  const willEncrypt = Boolean(opts.passphrase);
+  if (!willEncrypt && !allowPlain) {
+    gaps.push({
+      sourceId: "archive_encryption",
+      reason: "Archive not encrypted",
+      detail: "Passphrase (≥8 chars) required for VERIFIED COMPLETE",
+    });
+    coverage.push({ id: "archive_encryption", included: false, gap: "plaintext" });
+  } else {
+    requiredCovered.add("archive_encryption");
+    coverage.push({ id: "archive_encryption", included: true });
+  }
+
+  // Drop non-blocking sensitive_audit gap from required-blocking path (already not required).
+  // Keep it in gaps for honesty UI — decideVerification ignores non-required.
+
   const verification = decideVerification(gaps, requiredCovered);
 
-  // Integrity checksums (all data files so far; README/manifest added after)
-  const checksums: Record<string, string> = {};
+  // --- Integrity: content hashes only (no self-reference) ---
+  const contentChecksums: Record<string, string> = {};
   for (const f of files) {
-    checksums[f.path] = await sha256Bytes(f.bytes);
+    if (INTEGRITY_EXCLUDED.has(f.path)) continue;
+    contentChecksums[f.path] = await sha256Bytes(f.bytes);
   }
-  await push("integrity/checksums.json", jsonBytes({ algorithm: "SHA-256", files: checksums }), "application/json");
+  await push(
+    "integrity/checksums.json",
+    jsonBytes({
+      algorithm: "SHA-256",
+      selfExcluded: true,
+      excludedPaths: [...INTEGRITY_EXCLUDED],
+      files: contentChecksums,
+    }),
+    "application/json",
+  );
 
-  const fileList = [];
-  for (const f of files) {
-    fileList.push({ path: f.path, sha256: await sha256Bytes(f.bytes), bytes: f.bytes.length });
+  // README first (content), then manifest listing every file except itself.
+  await push("README.md", utf8(readmeText(verification, gaps)), "text/markdown");
+  const filesForManifestList = files.filter((f) => f.path !== "manifest.json");
+  const manifestFileList: { path: string; sha256: string; bytes: number }[] = [];
+  for (const f of filesForManifestList) {
+    manifestFileList.push({
+      path: f.path,
+      sha256: await sha256Bytes(f.bytes),
+      bytes: f.bytes.length,
+    });
   }
 
-  const manifest: DrManifest = {
+  const finalManifest: DrManifest = {
     app: DR_ARCHIVE_APP,
     formatVersion: DR_ARCHIVE_FORMAT_VERSION,
     exportedAt,
@@ -339,31 +516,18 @@ export async function buildCompleteArchive(opts: DrBuildOptions = {}): Promise<D
     gaps,
     coverage,
     counts,
-    files: fileList,
-    encryption: opts.passphrase ? "aes-256-gcm" : "none",
+    files: manifestFileList,
+    encryption: willEncrypt ? "aes-256-gcm" : "none",
     notes: [
       "Driver Compliance only — Admin/Dispatch/Personal excluded",
       "No passwords, JWTs, or service keys included",
+      "integrity/checksums.json excludes itself, manifest.json, and README.md",
       verification === "VERIFIED COMPLETE"
-        ? "All required sources present with successful collection"
-        : "See gaps[] for exact incomplete items",
+        ? "All required sources present with successful collection + encryption"
+        : "See gaps[] for exact incomplete items — do not treat as full continuous protection",
     ],
   };
-
-  await push("manifest.json", jsonBytes(manifest), "application/json");
-  await push("README.md", utf8(readmeText(verification, gaps)), "text/markdown");
-
-  // Recompute final checksums including manifest/readme
-  const finalChecksums: Record<string, string> = {};
-  for (const f of files) finalChecksums[f.path] = await sha256Bytes(f.bytes);
-  const integrityIdx = files.findIndex((f) => f.path === "integrity/checksums.json");
-  if (integrityIdx >= 0) {
-    files[integrityIdx] = {
-      path: "integrity/checksums.json",
-      bytes: jsonBytes({ algorithm: "SHA-256", files: finalChecksums }),
-      contentType: "application/json",
-    };
-  }
+  await push("manifest.json", jsonBytes(finalManifest), "application/json");
 
   const zipBytes = buildZip(files.map((f) => ({ path: f.path, bytes: f.bytes })));
   const day = exportedAt.slice(0, 10);
@@ -376,7 +540,7 @@ export async function buildCompleteArchive(opts: DrBuildOptions = {}): Promise<D
     });
     const encBytes = encryptedPackageToBytes(pkg);
     return {
-      manifest,
+      manifest: finalManifest,
       files,
       bytes: encBytes,
       blob: new Blob([encBytes.slice()], { type: "application/json" }),
@@ -387,7 +551,7 @@ export async function buildCompleteArchive(opts: DrBuildOptions = {}): Promise<D
   }
 
   return {
-    manifest,
+    manifest: finalManifest,
     files,
     bytes: zipBytes,
     blob: new Blob([zipBytes.slice()], { type: "application/zip" }),
@@ -406,6 +570,8 @@ export async function verifyArchiveFiles(files: DrArchiveFile[]): Promise<{
   if (!manifestFile) return { ok: false, mismatches: ["manifest.json missing"], manifest: null };
   const manifest = JSON.parse(fromUtf8(manifestFile.bytes)) as DrManifest;
   const mismatches: string[] = [];
+
+  // Verify manifest.files entries (manifest itself is intentionally omitted from its own list)
   for (const entry of manifest.files) {
     const f = files.find((x) => x.path === entry.path);
     if (!f) {
@@ -415,5 +581,33 @@ export async function verifyArchiveFiles(files: DrArchiveFile[]): Promise<{
     const h = await sha256Bytes(f.bytes);
     if (h !== entry.sha256) mismatches.push(`checksum ${entry.path}`);
   }
+
+  // Verify integrity/checksums.json content hashes (no self-hash expected)
+  const integrityFile = files.find((f) => f.path === "integrity/checksums.json");
+  if (integrityFile) {
+    try {
+      const integrity = JSON.parse(fromUtf8(integrityFile.bytes)) as {
+        files?: Record<string, string>;
+        selfExcluded?: boolean;
+      };
+      if (integrity.files && "integrity/checksums.json" in integrity.files) {
+        mismatches.push("integrity/checksums.json must not self-hash");
+      }
+      for (const [path, expected] of Object.entries(integrity.files || {})) {
+        const f = files.find((x) => x.path === path);
+        if (!f) {
+          mismatches.push(`integrity missing ${path}`);
+          continue;
+        }
+        const h = await sha256Bytes(f.bytes);
+        if (h !== expected) mismatches.push(`integrity checksum ${path}`);
+      }
+    } catch {
+      mismatches.push("integrity/checksums.json unreadable");
+    }
+  } else {
+    mismatches.push("integrity/checksums.json missing");
+  }
+
   return { ok: mismatches.length === 0, mismatches, manifest };
 }

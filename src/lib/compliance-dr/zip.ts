@@ -124,9 +124,7 @@ function readU16(buf: Uint8Array, o: number): number {
 }
 
 function readU32(buf: Uint8Array, o: number): number {
-  return (
-    (buf[o]! | (buf[o + 1]! << 8) | (buf[o + 2]! << 16) | (buf[o + 3]! << 24)) >>> 0
-  );
+  return (buf[o]! | (buf[o + 1]! << 8) | (buf[o + 2]! << 16) | (buf[o + 3]! << 24)) >>> 0;
 }
 
 /** Parse store-method ZIPs produced by buildZip (and compatible tools). */
@@ -144,7 +142,8 @@ export function parseZip(buf: Uint8Array): ZipEntry[] {
   let centralOffset = readU32(buf, eocd + 16);
   const out: ZipEntry[] = [];
   for (let i = 0; i < count; i++) {
-    if (readU32(buf, centralOffset) !== 0x02014b50) throw new Error("Corrupt ZIP central directory");
+    if (readU32(buf, centralOffset) !== 0x02014b50)
+      throw new Error("Corrupt ZIP central directory");
     const method = readU16(buf, centralOffset + 10);
     const compSize = readU32(buf, centralOffset + 20);
     const nameLen = readU16(buf, centralOffset + 28);
