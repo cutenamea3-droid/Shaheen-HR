@@ -58,7 +58,7 @@ import {
   setRowHeight,
   useData,
 } from "@/lib/store";
-import { ActiveToggle, DateCell, EditableText, StatusToggle } from "./cells";
+import { ActiveToggle, DateCell, EditableText, LicenseStateCell, StatusToggle } from "./cells";
 import { AddDriverDialog } from "./AddDriverDialog";
 import { FuturePlanCell } from "./FuturePlanCell";
 import { ListScopeFilter } from "./ListScopeFilter";
@@ -1254,13 +1254,21 @@ export function DataTable({
                               )}
                             </span>
                           )}
-                          {(t === "text" || t === "state") && (
+                          {t === "text" && (
                             <EditableText
                               value={v}
                               onSave={save}
                               boxed={!!tone}
                               tone={tone}
-                              className={t === "state" ? "font-bold" : ""}
+                            />
+                          )}
+                          {t === "state" && (
+                            <LicenseStateCell
+                              value={v}
+                              needsReview={row.licenseStateNeedsReview === true}
+                              onSave={save}
+                              boxed
+                              tone={tone}
                             />
                           )}
                           {t === "secret" && (

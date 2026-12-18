@@ -375,6 +375,9 @@ export const dmvDays = (state: unknown) =>
     ? 10
     : 20);
 
+/** Use the earlier alert window while the issuing state is under review. */
+export const dmvDaysForRow = (row: Row) => dmvDays(row.licenseStateNeedsReview ? "" : cellsOf(row)[8]);
+
 /** Returns row issues and the per-cell highlight tone map. */
 export function analyzeRow(def: SectionDef, headers: string[], row: Row) {
   const c = cellsOf(row);
@@ -395,7 +398,7 @@ export function analyzeRow(def: SectionDef, headers: string[], row: Row) {
       // Future Plan reminder highlight is NOT an analyzeRow issue (see plan-dates
       // computeFuturePlanHighlight) — keeps pink rows / Only Issues = document status only.
       push(statusIssue(c[2], 2, "DMV Pull Notice", c[3]));
-      push(dateIssue(c[3], dmvDays(c[8]), 3, "DMV"));
+      push(dateIssue(c[3], dmvDaysForRow(row), 3, "DMV"));
       // Enrolled ON + expired Pull Notice — operational warn (does not invent enrollment state).
       if (isEnrolled(row)) {
         const pull = parseISO(c[3]);
@@ -646,7 +649,7 @@ export function collectPlans(data: AppData): PlanItem[] {
         const e = parseISO(cells[3]);
         if (e) {
           const d = new Date(e);
-          d.setDate(d.getDate() - dmvDays(cells[8]));
+          d.setDate(d.getDate() - dmvDaysForRow(row));
           out.push({
             date: d,
             sectionId: "dmv",

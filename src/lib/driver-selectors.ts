@@ -18,6 +18,7 @@ import {
   type DriverStatus,
   type Issue,
 } from "./alerts";
+import { displayDriverLicenseState } from "./driver-license-state-sync";
 import { listScopeOf, type ListScope } from "./driver-meta";
 import {
   SECTIONS,
@@ -109,18 +110,7 @@ export function driverContact(data: AppData, driverId: string): DriverContact {
   const ssccdl = primaryRowForDriver(data, "ssccdl", driverId);
   const dmv = primaryRowForDriver(data, "dmv", driverId);
 
-  let state = asText(infoCells[3]).trim();
-  if (!state) {
-    for (const def of SECTIONS) {
-      if (def.id === "inactive") continue;
-      const row = primaryRowForDriver(data, def.id, driverId);
-      if (!row) continue;
-      const cells = cellsOf(row);
-      def.types.forEach((t, i) => {
-        if (t === "state" && !state) state = asText(cells[i]).trim();
-      });
-    }
-  }
+  const state = displayDriverLicenseState(info, dmv, primaryRowForDriver(data, "inactive", driverId));
 
   const cdl =
     asText(cellsOf(ssccdl)[1]).trim() || asText(cellsOf(dmv)[1]).trim();
