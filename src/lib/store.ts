@@ -3,6 +3,7 @@ import { toast } from "sonner";
 import {
   buildInactiveCells,
   buildSeed,
+  CDL_COL,
   cellsOf,
   formatDriverStatus,
   headersOf,
@@ -16,6 +17,13 @@ import {
   type RosterKind,
   type SectionData,
 } from "./sections";
+import { licenseStateError, normalizeDriverLicenseNumber, normalizeLicenseState } from "./driver-license-state";
+import {
+  driverLicenseNumbers,
+  driverLicenseStateForEdit,
+  reconcileDriverLicenseStates,
+  saveDriverLicenseState,
+} from "./driver-license-state-sync";
 import { applyDriverClass, applyRosterKind } from "./driver-meta";
 import { syncOwnerOperatorRecords } from "./owner-operator-records";
 import { applyDateOfHire } from "./driver-hr/hire-date";
@@ -418,8 +426,9 @@ async function pullCloud(force = false) {
     if (!cloudReady && !pendingLocal.size) dirty.clear();
     persistDirty();
     const m = migrateAndAlignOwnerRecords({ ...state, sections });
-    state = m.data;
-    m.changed.forEach((id) => markDirty(id));
+    const licenses = reconcileDriverLicenseStates(m.data);
+    state = licenses.data;
+    [...m.changed, ...licenses.changed].forEach((id) => markDirty(id));
     // Upload record shells / follow-ups (or other local-only sections) missing from remote.
     for (const id of RECORD_SECTION_IDS) {
       if (!remoteSections[id]) markDirty(id);
@@ -479,7 +488,8 @@ export function loadFromStorage() {
         !Array.isArray((parsed as AppData).sections)
       ) {
         const m = migrateAndAlignOwnerRecords(parsed as AppData);
-        state = m.data;
+        // Reconcile for display. Only the authenticated cloud pull can queue legacy state repairs.
+        state = reconcileDriverLicenseStates(m.data).data;
         m.changed.forEach((id) => markDirty(id));
       }
     }
@@ -560,9 +570,27 @@ export function setCell(sectionId: string, rowId: string, col: number, value: st
     if (!sec || !Array.isArray(sec.rows)) return d;
     const row = sec.rows.find((r) => r.id === rowId);
     if (!row) return d;
-    const isActive = SECTIONS.find((s) => s.id === sectionId)?.types[col] === "active";
+    const type = SECTIONS.find((s) => s.id === sectionId)?.types[col];
+    if (type === "state") {
+      const next = normalizeLicenseState(value);
+      const error = licenseStateError(next, next === "CA" ? driverLicenseNumbers(d, row.driverId) : []);
+      if (error) {
+        toast.error(error);
+        return d;
+      }
+      return saveDriverLicenseState(d, row.driverId, next);
+    }
+    const changesLicense = CDL_COL[sectionId] === col;
+    if (changesLicense && driverLicenseStateForEdit(d, row.driverId) === "CA") {
+      const license = normalizeDriverLicenseNumber(value);
+      const error = licenseStateError("CA", license ? [license] : []);
+      if (error) {
+        toast.error(error);
+        return d;
+      }
+    }
     const sections = { ...d.sections };
-    if (isActive) {
+    if (type === "active") {
       const status = parseDriverStatus(value);
       const label = formatDriverStatus(status);
       // keep Active / Leave / Inactive in sync for this driver across every section
@@ -607,7 +635,7 @@ export function setCell(sectionId: string, rowId: string, col: number, value: st
           };
         }
       }
-      return { ...d, sections };
+      return reconcileDriverLicenseStates({ ...d, sections }, row.driverId).data;
     }
     sections[sectionId] = {
       ...sec,
@@ -622,7 +650,8 @@ export function setCell(sectionId: string, rowId: string, col: number, value: st
         return { ...r, cells: next };
       }),
     };
-    return { ...d, sections };
+    const next = { ...d, sections };
+    return changesLicense ? reconcileDriverLicenseStates(next, row.driverId).data : next;
   });
 }
 
@@ -686,6 +715,8 @@ export function addDriver(
     acknowledgeIdentityDuplicate?: boolean;
     name?: string;
     cdl?: string;
+    licenseState?: string;
+    californiaConfirmed?: boolean;
   },
 ): AddDriverResult {
   const valuesMap = values && typeof values === "object" && !Array.isArray(values) ? values : {};
@@ -707,6 +738,22 @@ export function addDriver(
   );
   if (!gate.ok) {
     return { ok: false, error: gate.message };
+  }
+
+  const providedStates = SECTIONS.flatMap(({ id, types }) => {
+    const col = types.indexOf("state");
+    const value = col === -1 ? "" : valuesMap[id]?.[col]?.trim();
+    return value ? [normalizeLicenseState(value)] : [];
+  });
+  const licenseState = normalizeLicenseState(opts?.licenseState ?? providedStates[0] ?? "");
+  if (providedStates.some((code) => code !== licenseState)) {
+    return { ok: false, error: "The issuing state must agree in every driver section." };
+  }
+  const licenseNumbers = [identity.cdl, cdlFromDmv, cdlFromSsccdl].filter(Boolean);
+  const error = licenseStateError(licenseState, licenseNumbers);
+  if (error) return { ok: false, error };
+  if (licenseState === "CA" && !opts?.californiaConfirmed) {
+    return { ok: false, error: "Confirm that California is printed on the driver’s license." };
   }
 
   const driverId = "d_" + uid();
@@ -735,7 +782,7 @@ export function addDriver(
         ],
       };
     }
-    return { ...d, sections };
+    return saveDriverLicenseState({ ...d, sections }, driverId, licenseState);
   });
   return { ok: true, driverId };
 }
@@ -1047,7 +1094,7 @@ export function importBackup(json: string) {
   if (!data) {
     throw new Error("Not a valid backup file");
   }
-  update(() => migrateAndAlignOwnerRecords(data!).data);
+  update(() => reconcileDriverLicenseStates(migrateAndAlignOwnerRecords(data!).data).data);
   if (drugSlice !== undefined) restoreMockDrugEventsFromBackup(drugSlice);
 }
 
@@ -1093,7 +1140,7 @@ export function addRowForDriver(sectionId: string, driverId: string, name: strin
     if (existing.some((r) => r.driverId === driverId)) return d;
     const cells = headersOf(sec).map((_, i) => (i === 0 ? name : ""));
     added = true;
-    return {
+    const next = {
       ...d,
       sections: {
         ...d.sections,
@@ -1106,6 +1153,7 @@ export function addRowForDriver(sectionId: string, driverId: string, name: strin
         },
       },
     };
+    return reconcileDriverLicenseStates(next, driverId).data;
   });
   return added;
 }

@@ -32,6 +32,7 @@ import {
   wordStatusUrgency,
 } from "./dossier-status";
 import { dateOfHireOf, formatHireDateDisplay } from "./driver-hr/hire-date";
+import { displayDriverLicenseState } from "./driver-license-state-sync";
 import { cellsOf, driverEmploymentStatus, headersOf, normName, type AppData } from "./sections";
 
 export interface DossierLine {
@@ -377,7 +378,7 @@ export function buildDriverDossier(data: AppData, driverId: string): DriverDossi
     dateOfHire: hireDisplay,
     phone: cell(info, 1) || "—",
     email: cell(info, 2) || "—",
-    state: cell(info, 3) || cell(dmv, 8) || "—",
+    state: displayDriverLicenseState(info, dmv, onlyThisDriver(data.sections.inactive?.rows, driverId)) || "—",
     overview,
     criticalIssues,
     lines,

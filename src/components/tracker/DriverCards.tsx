@@ -57,7 +57,7 @@ import {
 } from "@/lib/uiprefs";
 import { useViewMode } from "@/lib/viewmode";
 import { useWorkMode } from "@/lib/workmode";
-import { ActiveToggle, DateCell, EditableText, StatusToggle } from "./cells";
+import { ActiveToggle, DateCell, EditableText, LicenseStateCell, StatusToggle } from "./cells";
 import { CompletionDetails } from "./CompletionDetails";
 import { DensityToggle } from "./DensityToggle";
 import { ExpirationFilter } from "./ExpirationFilter";
@@ -278,7 +278,7 @@ export function DriverCards({
         // Temp notes filter is UI-only — never an issue/alert category.
         .filter((d) => !tempNotesOnly || countTempNotes(data, d.driverId) > 0)
         .filter((d) =>
-          `${asText(d.name)} ${asText(d.cdl)} ${asText(d.phone)}`
+          `${asText(d.name)} ${asText(d.cdl)} ${asText(d.phone)} ${asText(d.state)}`
             .toLowerCase()
             .includes(asText(q).trim().toLowerCase()),
         )
@@ -327,7 +327,7 @@ export function DriverCards({
           <input
             value={asText(q)}
             onChange={(e) => setQ(e.target.value)}
-            placeholder="Search driver, CDL or phone…"
+            placeholder="Search driver, CDL, phone or state…"
             className="tracker-search"
             aria-label="Search drivers"
           />
@@ -528,7 +528,7 @@ export function DriverCards({
                     <div className="font-semibold">
                       {(d.cdl == null ? "" : typeof d.cdl === "string" ? d.cdl : String(d.cdl)) || "—"}
                     </div>
-                    <div className="text-sm text-muted-foreground">
+                    <div className={cn("text-sm", d.state === "State needs review" ? "font-semibold text-warn" : "text-muted-foreground")}>
                       {(d.state == null ? "" : typeof d.state === "string" ? d.state : String(d.state)) ||
                         "—"}
                     </div>
@@ -842,7 +842,7 @@ function SectionFields({ sectionId, row }: { sectionId: string; row: Row }) {
         const v = cells[i] ?? "";
         const tone = cellTone[i];
         const save = (nv: string) => {
-          if (nv !== v) setCell(sectionId, row.id, i, nv);
+          if (nv !== v || (t === "state" && row.licenseStateNeedsReview)) setCell(sectionId, row.id, i, nv);
         };
         const wide = t === "note" || t === "plan" || t === "tempnote";
         const planSuggestion = t === "plan" ? suggestPlanForCell(sectionId, i, safeRow) : null;
@@ -851,8 +851,17 @@ function SectionFields({ sectionId, row }: { sectionId: string; row: Row }) {
             <div className="mb-1 text-xs font-bold tracking-wide text-muted-foreground uppercase">
               {(headers[i] ?? "").trim()}
             </div>
-            {(t === "text" || t === "state") && (
+            {t === "text" && (
               <EditableText value={v} onSave={save} boxed tone={tone} />
+            )}
+            {t === "state" && (
+              <LicenseStateCell
+                value={v}
+                needsReview={row.licenseStateNeedsReview === true}
+                onSave={save}
+                boxed
+                tone={tone}
+              />
             )}
             {t === "secret" && <EditableText value={v} onSave={save} mask boxed tone={tone} />}
             {t === "plan" && (

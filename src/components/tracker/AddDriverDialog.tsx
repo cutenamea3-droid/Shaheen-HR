@@ -4,6 +4,7 @@ import { toast } from "sonner";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
 import { SECTIONS, headersOf, type SectionDef } from "@/lib/sections";
+import { licenseStateError, US_LICENSE_STATES } from "@/lib/driver-license-state";
 import { statusTone } from "@/lib/alerts";
 import {
   findAddDriverIdentityMatches,
@@ -28,17 +29,17 @@ function autoCol(def: SectionDef, i: number, headers: string[]) {
 export function AddDriverDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o: boolean) => void }) {
   const data = useData();
   const [step, setStep] = useState(0);
-  const [base, setBase] = useState({ name: "", cdl: "", state: "CA" });
+  const [base, setBase] = useState({ name: "", cdl: "", state: "" });
   const [vals, setVals] = useState<Record<string, string[]>>({});
   const [err, setErr] = useState("");
   const [dupAck, setDupAck] = useState(false);
+  const [californiaConfirmed, setCaliforniaConfirmed] = useState(false);
   const nameRef = useRef<HTMLInputElement>(null);
   const cdlRef = useRef<HTMLInputElement>(null);
-  const stateRef = useRef<HTMLInputElement>(null);
   const readBase = () => ({
     name: (asText(base.name).trim() || nameRef.current?.value || "").trim(),
     cdl: (asText(base.cdl).trim() || cdlRef.current?.value || "").trim(),
-    state: (asText(base.state).trim() || stateRef.current?.value || "CA").trim().toUpperCase() || "CA",
+    state: base.state,
   });
 
   const identityMatches = useMemo(
@@ -52,10 +53,11 @@ export function AddDriverDialog({ open, onOpenChange }: { open: boolean; onOpenC
 
   function reset() {
     setStep(0);
-    setBase({ name: "", cdl: "", state: "CA" });
+    setBase({ name: "", cdl: "", state: "" });
     setVals({});
     setErr("");
     setDupAck(false);
+    setCaliforniaConfirmed(false);
   }
 
   function saveDriver(b: { name: string; cdl: string; state: string }) {
@@ -78,6 +80,8 @@ export function AddDriverDialog({ open, onOpenChange }: { open: boolean; onOpenC
     const result = addDriver(out, {
       name: b.name,
       cdl: b.cdl,
+      licenseState: b.state,
+      californiaConfirmed,
       acknowledgeIdentityDuplicate: dupAck,
     });
     if (!result.ok) {
@@ -92,11 +96,22 @@ export function AddDriverDialog({ open, onOpenChange }: { open: boolean; onOpenC
     reset();
   }
 
+  function baseError(b: ReturnType<typeof readBase>) {
+    if (!b.name || !b.cdl) return "Driver name and CDL number are required.";
+    const error = licenseStateError(b.state, [b.cdl]);
+    if (error) return error;
+    if (b.state === "CA" && !californiaConfirmed) {
+      return "Confirm that California is printed on the driver’s license.";
+    }
+    return "";
+  }
+
   function finish() {
     const b = readBase();
-    if (!b.name || !b.cdl) {
+    const error = baseError(b);
+    if (error) {
       setStep(0);
-      setErr("Driver name and CDL number are required.");
+      setErr(error);
       return;
     }
     const matches = findAddDriverIdentityMatches(data, b);
@@ -126,7 +141,7 @@ export function AddDriverDialog({ open, onOpenChange }: { open: boolean; onOpenC
           <DialogHeader>
             <DialogTitle className="font-display text-2xl text-primary-foreground">Add New Driver</DialogTitle>
             <DialogDescription className="text-base text-primary-foreground/90">
-              Only name and CDL number are required — everything else can be filled later.
+              Enter the driver’s name, license number, and the issuing state printed on the card.
             </DialogDescription>
           </DialogHeader>
           <div className="mt-4 flex flex-wrap gap-2">
@@ -174,26 +189,48 @@ export function AddDriverDialog({ open, onOpenChange }: { open: boolean; onOpenC
                   onChange={(e) => {
                     setBase({ ...base, cdl: e.target.value });
                     setDupAck(false);
+                    setCaliforniaConfirmed(false);
+                    setErr("");
                   }}
                   onInput={(e) => {
                     setBase((b) => ({ ...b, cdl: (e.target as HTMLInputElement).value }));
                     setDupAck(false);
+                    setCaliforniaConfirmed(false);
+                    setErr("");
                   }}
                   className={inputCls}
                 />
               </Field>
-              <Field label="State (CA = 10-day DMV alert, others = 20-day)">
-                <input
-                  ref={stateRef}
+              <Field label="License Issuing State *">
+                <select
                   data-testid="add-driver-state"
-                  value={asText(base.state)}
-                  onChange={(e) => setBase({ ...base, state: e.target.value.toUpperCase() })}
-                  onInput={(e) =>
-                    setBase((b) => ({ ...b, state: (e.target as HTMLInputElement).value.toUpperCase() }))
-                  }
+                  value={base.state}
+                  onChange={(e) => {
+                    setBase((b) => ({ ...b, state: e.target.value }));
+                    setCaliforniaConfirmed(false);
+                    setErr("");
+                  }}
                   className={inputCls}
-                />
+                >
+                  <option value="">Choose the issuing state</option>
+                  {Object.entries(US_LICENSE_STATES).map(([code, name]) => (
+                    <option key={code} value={code}>{code} — {name}</option>
+                  ))}
+                </select>
               </Field>
+              {base.state === "CA" && (
+                <label className="flex items-center gap-2 text-sm font-semibold">
+                  <input
+                    type="checkbox"
+                    checked={californiaConfirmed}
+                    onChange={(e) => {
+                      setCaliforniaConfirmed(e.target.checked);
+                      setErr("");
+                    }}
+                  />
+                  I checked that California is printed on the license.
+                </label>
+              )}
               {identityMatches.length > 0 && (
                 <IdentityMatchReview
                   matches={identityMatches}
@@ -202,7 +239,7 @@ export function AddDriverDialog({ open, onOpenChange }: { open: boolean; onOpenC
                 />
               )}
               {err && (
-                <p className="rounded-lg bg-danger-soft px-3 py-2 font-semibold text-danger">
+                <p role="alert" className="rounded-lg bg-danger-soft px-3 py-2 font-semibold text-danger">
                   {asText(err)}
                 </p>
               )}
@@ -280,8 +317,9 @@ export function AddDriverDialog({ open, onOpenChange }: { open: boolean; onOpenC
                 onClick={() => {
                   if (step === 0) {
                     const b = readBase();
-                    if (!b.name || !b.cdl) {
-                      setErr("Driver name and CDL number are required.");
+                    const error = baseError(b);
+                    if (error) {
+                      setErr(error);
                       return;
                     }
                     const matches = findAddDriverIdentityMatches(data, b);

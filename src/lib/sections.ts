@@ -1,4 +1,5 @@
 import seed from "@/data/seed.json";
+import { normalizeLicenseState } from "./driver-license-state";
 
 export type ColType =
   | "name"
@@ -266,6 +267,8 @@ export interface Row {
   driverId: string;
   cells: string[];
   height?: number;
+  /** Legacy state values need a physical license check before DMV timing can use CA. */
+  licenseStateNeedsReview?: true;
   /** ms timestamp when added via Add Driver; drivers from the sheet have none */
   addedAt?: number;
   /**
@@ -450,7 +453,7 @@ export const driverKey = (n: unknown) => {
 
 /** Links rows of the same person (in every section) to one driver, so Driver Cards shows one card. Cell values are untouched. */
 /** Sections whose column 1 holds the CDL number. */
-const CDL_COL: Record<string, number> = { dmv: 1, ssccdl: 1, inactive: 1 };
+export const CDL_COL: Partial<Record<string, number>> = { dmv: 1, ssccdl: 1, inactive: 1 };
 export const cdlDigits = (v: unknown) => {
   const s = v == null ? "" : typeof v === "string" ? v : String(v);
   const d = s.replace(/\D/g, "");
@@ -529,8 +532,9 @@ export function linkDrivers(data: AppData): { data: AppData; changed: string[] }
       const cells = cellsOf(r);
       const k = driverKey(cells[0]);
       if (k) g.keys.add(k);
-      if (id in CDL_COL) {
-        const c = cdlDigits(cells[CDL_COL[id]]);
+      const cdlCol = CDL_COL[id];
+      if (cdlCol !== undefined) {
+        const c = cdlDigits(cells[cdlCol]);
         if (c) g.cdls.add(c);
       }
       groups.set(gid, g);
@@ -725,8 +729,7 @@ export function buildInactiveCells(data: AppData, driverId: string, status: stri
     if (id === "inactive" && !phone.trim()) phone = (cells[2] ?? "").trim();
     const def = SECTIONS.find((s) => s.id === id);
     const si = def?.types.indexOf("state") ?? -1;
-    if (si >= 0 && !state.trim()) state = (cells[si] ?? "").trim();
-    if (id === "info" && !state.trim()) state = (cells[3] ?? "").trim();
+    if (si >= 0 && !state && !r.licenseStateNeedsReview) state = normalizeLicenseState(cells[si] ?? "");
   }
   // Inactive roster only stores Active/Inactive (Leave drivers stay on main sections).
   const label = parseDriverStatus(status) === "inactive" ? "Inactive" : "Active";

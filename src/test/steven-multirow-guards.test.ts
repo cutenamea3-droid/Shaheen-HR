@@ -236,9 +236,9 @@ describe("SHRP-161 store mutation guards", () => {
     const before = countSameIdMultiRowOccurrences(getData()).sectionOccurrences;
     const r = addDriver(
       {
-        info: ["Existing Driver", "999", "", "CA"],
+        info: ["Existing Driver", "999", "", "TX"],
         ssccdl: ["Existing Driver", "CDLEXIST1", "Missing", "", "Missing", "", "", "", "Active", ""],
-        dmv: ["Existing Driver", "CDLEXIST1", "Missing", "", "", "", "Active", "", "CA", ""],
+        dmv: ["Existing Driver", "CDLEXIST1", "Missing", "", "", "", "Active", "", "TX", ""],
         medical: ["Existing Driver", "Missing", "", "", "", "Active", "", ""],
         queries: ["Existing Driver", "Missing", "", "Missing", "", "", "", "", "Active", ""],
         docs: ["Existing Driver", "", ...Array.from({ length: 12 }, () => "Missing"), "", "Active", ""],

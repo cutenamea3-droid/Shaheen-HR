@@ -75,6 +75,27 @@ function SaveBar({ onSave, onCancel }: { onSave: () => void; onCancel: () => voi
   );
 }
 
+export function LicenseStateCell({ value, needsReview, onSave, boxed, tone }: {
+  value: string;
+  needsReview: boolean;
+  onSave: (value: string) => void;
+  boxed?: boolean;
+  tone?: Tone | undefined;
+}) {
+  return (
+    <div title={needsReview && value ? `Previously saved here: ${value}. Check the issuing state on the license.` : undefined}>
+      <EditableText
+        value={needsReview ? "" : value}
+        onSave={onSave}
+        placeholder={needsReview ? "Verify issuing state" : "Set issuing state"}
+        bold
+        boxed={boxed || needsReview}
+        tone={needsReview ? "warn" : tone}
+      />
+    </div>
+  );
+}
+
 /** Click to edit any text; save with the tick button (or Ctrl+Enter). */
 function asCellText(v: unknown): string {
   if (v == null) return "";
@@ -97,7 +118,7 @@ export function EditableText({
   className?: string;
   bold?: boolean;
   boxed?: boolean;
-  tone?: Tone;
+  tone?: Tone | undefined;
   mask?: boolean;
 }) {
   const safeValue = asCellText(value);

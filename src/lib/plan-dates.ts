@@ -5,7 +5,7 @@
  * never invent a universal 14/13. Arithmetic uses local calendar dates (no UTC day-shift).
  */
 import {
-  dmvDays,
+  dmvDaysForRow,
   daysUntil,
   fmtDate,
   isOldExpiry,
@@ -42,7 +42,7 @@ export type PlanLeadRule = {
 
 /**
  * Verified lead times from production logic (do not invent):
- * - DMV: dmvDays(state) — CA 10, else 20 (dateIssue + collectPlans derived apply)
+ * - DMV: dmvDaysForRow — CA 10, other states or review 20 (dateIssue + collectPlans derived apply)
  * - Medical Future Plan highlight: 17d ("call driver"); amber expiry window remains 15d
  * - Queries Annual & Pre-Employment: 14d each
  * - CDL: 30d (amber + Future Plans highlight together) — NOT 13; no 13d rule found in code
@@ -54,10 +54,10 @@ export const PLAN_LEAD_RULES: PlanLeadRule[] = [
     expiryCol: 3,
     statusCol: 2,
     stateCol: 8,
-    leadDays: (row) => dmvDays(cellsOf(row)[8] ?? ""),
+    leadDays: dmvDaysForRow,
     wording: "apply",
     docLabel: "DMV Pull Notice",
-    source: "alerts.ts dmvDays / dateIssue(c[3], dmvDays) / collectPlans expiry−dmvDays",
+    source: "alerts.ts dmvDaysForRow / analyzeRow / collectPlans",
   },
   {
     sectionId: "medical",
