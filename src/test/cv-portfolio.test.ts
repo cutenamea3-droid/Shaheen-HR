@@ -119,7 +119,7 @@ describe("User-reported work timeline and training evidence", () => {
     expect(JSON.stringify(COURSE_RECORD)).not.toMatch(/SEO|Facebook|Instagram|verification link|collegeContactUrl/i);
   });
 
-  it("uses original unedited certificate image with working View and Download actions", () => {
+  it("serves the same certificate JPEG from both CV entry points", () => {
     const portfolio = readFileSync(resolve(process.cwd(), "src/cv/CvPortfolio.tsx"), "utf8");
     const pdfSource = readFileSync(resolve(process.cwd(), "src/cv/resume-pdf.ts"), "utf8");
     expect(portfolio).toContain("View Certificate");
@@ -129,12 +129,14 @@ describe("User-reported work timeline and training evidence", () => {
     expect(portfolio).not.toMatch(/viewPersonalLearningRecordPdf|downloadPersonalLearningRecordPdf|Request an official certificate directly/);
     expect(pdfSource).toContain("COURSE_RECORD.date");
     expect(pdfSource).not.toContain("Self-reported training; NOT a verified or college-issued certificate.");
+    const certificate = COURSE_RECORD.imageUrl.slice(1);
+    expect(certificate).toMatch(/\.jpg$/);
+    const primaryBytes = readFileSync(resolve(process.cwd(), "public", certificate));
+    const standaloneBytes = readFileSync(resolve(process.cwd(), "cv-site/public", certificate));
+    expect(primaryBytes.subarray(0, 3).toString("hex")).toBe("ffd8ff");
+    expect(primaryBytes.equals(standaloneBytes)).toBe(true);
     for (const publicRoot of ["public", "cv-site/public"]) {
-      const file = resolve(process.cwd(), publicRoot, "cv/brains-office-management-certificate.png");
-      expect(existsSync(file)).toBe(true);
-      const bytes = readFileSync(file);
-      expect(bytes.length).toBeGreaterThan(1_000_000);
-      expect(Array.from(bytes.subarray(0, 8))).toEqual([137, 80, 78, 71, 13, 10, 26, 10]);
+      expect(existsSync(resolve(process.cwd(), publicRoot, certificate.replace(/\.jpg$/, ".png")))).toBe(false);
     }
   });
 
