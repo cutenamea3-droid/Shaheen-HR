@@ -14,7 +14,7 @@ export const PROFILE = {
   brand: "YOUSAF",
   brandAccent: "SHAHZAD",
   monogram: "YS",
-  role: "HR & Safety Compliance Manager",
+  role: "HR, Fleet Compliance & Safety Manager",
   company: "Shaheen Transport LLC",
   location: "Lahore, Pakistan",
   portraitUrl: "/cv/portrait.webp",
@@ -22,76 +22,115 @@ export const PROFILE = {
   phoneHref: "tel:+923196658197",
   email: "yousafranaitx@gmail.com",
   emailHref: "mailto:yousafranaitx@gmail.com",
-  tags: ["HR", "Fleet Compliance", "Sales", "Web Apps"] as const,
+  tags: ["Human Resources", "Fleet Compliance", "Safety", "Dispatch"] as const,
   summary:
-    "Data-driven HR, Fleet Compliance, and Sales professional combining operational oversight with technical automation. Builds cloud workforce dashboards while keeping driver compliance and attendance systems reliable day to day.",
+    "Manage human resources, fleet compliance, and driver safety at Shaheen Transport LLC. My work spans recruitment, attendance and payroll reporting, driver and equipment files, safety audits, and fleet expenses. I also build internal dashboards to make these workflows easier to track.",
 } as const;
 
-export const EXPERIENCE = [
+type ExperienceEntry = {
+  role: string;
+  company: string;
+  time: string;
+  text: string;
+  current: boolean;
+  details: readonly { heading?: string; bullets: readonly string[] }[];
+};
+
+export const EXPERIENCE: readonly ExperienceEntry[] = [
   {
-    role: "Human Resources & Safety Compliance Manager",
-    company: "Shaheen Transport LLC",
-    time: "Sep 2026 – Present",
-    text: "Overseeing employee attendance, managing driver CDL and medical records, handling compliance files and fleet Hours of Service (HOS) logs using ReguLog ELD and Rawen software.",
-    bullets: [
-      "Own day-to-day attendance tracking and employee record accuracy across the fleet HR desk.",
-      "Maintain driver CDL, medical, and compliance files with clear renewal visibility.",
-      "Run fleet HOS logging in ReguLog ELD and Rawen; surface expiry gaps before they block ops.",
-    ],
+    role: PROFILE.role,
+    company: PROFILE.company,
+    time: "May 2026 – Present",
+    text: "Lead HR, fleet compliance, and safety as a combined role. Handle urgent operational matters across shifts and support dispatch when needed.",
     current: true,
-  },
-  {
-    role: "Sales Executive",
-    company: "ULP Digital",
-    time: "Jul 2026 – Sep 2026",
-    text: "Executing outbound sales and digital marketing strategies.",
-    bullets: [
-      "Ran outbound sales motions aligned to digital marketing campaigns and qualified leads toward close.",
+    details: [
+      {
+        heading: "Human Resources",
+        bullets: [
+          "Manage employee attendance and the time clock. Prepare daily, weekly, and monthly attendance and performance reports and follow up on policy violations.",
+          "Interview candidates, post vacancies on Indeed, and produce company posts and videos for Facebook and Instagram.",
+          "Prepare company-wide payroll worksheets, payslips, employment contracts, experience letters, and other HR documents.",
+          "Review monthly office-expense records submitted by Accounting and investigate discrepancies in the supporting documentation.",
+        ],
+      },
+      {
+        heading: "Fleet Compliance",
+        bullets: [
+          "Create profiles for incoming drivers, maintain driver qualification files, and track CDL, medical certificate, and other document renewals.",
+          "Maintain truck and trailer compliance files, including cab cards, insurance records, and motor carrier authority documents.",
+        ],
+      },
+      {
+        heading: "Safety & Fleet Operations",
+        bullets: [
+          "Review Hours of Service logs in ReguLog ELD and Rawen for missing miles, skipped pre-trip inspections (PTIs), and rule violations. Prepare daily log-check and driver vehicle inspection (DVIR) reports and follow up on findings.",
+          "Maintain driver performance and bonus worksheets using safety and inspection records.",
+          "Create truck maintenance work orders and process oil-change, repair, and expense invoices. Enter fuel invoices and mileage records in MicroMiles.",
+          "Maintain the parts catalog in Zoho Inventory by researching and recording part descriptions and specifications.",
+        ],
+      },
+      {
+        heading: "Dispatch Support",
+        bullets: [
+          "Dispatched drivers and coordinated loads using LoadStop and Awako TMS. Used Vonage for driver communication.",
+        ],
+      },
     ],
-    current: false,
   },
   {
     role: "Sales Executive",
     company: "Step More In Solution PVT (LTD)",
-    time: "Mar 2026 – Jun 2026",
-    text: "Executed outbound sales strategies to meet organizational targets and managed end-to-end client communications.",
-    bullets: [
-      "Executed outbound sales against targets and owned end-to-end client communication.",
-    ],
+    time: "2026",
+    text: "Promoted and sold company products through direct conversations with prospective clients.",
     current: false,
+    details: [{
+      bullets: [
+        "Contacted prospects, explained product features and benefits, and matched company offerings to client needs.",
+        "Answered product questions and followed up with interested clients through the sale.",
+      ],
+    }],
   },
   {
-    role: "Telemarketer & Client Account Handler",
+    role: "Sales Executive & Client Account Representative",
     company: "The Global Estimation",
     time: "Nov 2024 – Apr 2025",
-    text: "Proactive lead generation and account handling to secure new business, with a heavy focus on cold calling.",
-    bullets: [
-      "Generated leads and handled accounts with a heavy focus on cold calling.",
-    ],
+    text: "Developed business with construction companies for estimating projects, website services, and organic search engine optimization (SEO).",
     current: false,
+    details: [{
+      bullets: [
+        "Reached construction company owners through cold calls, emails, and voicemails to identify estimating opportunities and acquire clients.",
+        "Secured estimating projects and handed project requirements to the estimating team for delivery.",
+        "Advised prospects on website promotion and keyword-based organic SEO, then handed requirements to the web and SEO team.",
+      ],
+    }],
   },
   {
     role: "Sales Agent",
     company: "Ak Internationals",
-    time: "2021 – 2023",
-    text: "High-volume outbound calling, product pitching, customer inquiries and foundational sales techniques.",
-    bullets: [
-      "High-volume outbound calling, product pitching, and foundational sales technique.",
-    ],
+    time: "2024",
+    text: "Built foundational sales experience in outbound calling, product pitching, and customer communication.",
     current: false,
+    details: [{
+      bullets: [
+        "Made outbound calls, introduced products, and responded to customer inquiries.",
+        "Practiced lead qualification, objection handling, and follow-up with interested prospects.",
+      ],
+    }],
   },
   {
-    role: "Computer & Laptop Hardware Repair Assistant",
+    role: "Computer & Laptop Hardware Repair and Sales Assistant",
     company: "Computer & Laptop Repair Shop — Hall Road, Lahore",
-    time: "2020 · 4 months",
-    text: "Practical shop-floor experience assisting with desktop and laptop hardware repair, basic fault checks, troubleshooting, and customer device support.",
-    bullets: [
-      "Assisted with basic desktop/laptop fault identification, repair work and hardware checks in a local repair shop.",
-      "Gained hands-on familiarity with computer setup and day-to-day troubleshooting.",
-    ],
+    time: "2023 · 4 months",
+    text: "Supported wholesale sales and repair operations in a computer hardware shop on Hall Road.",
     current: false,
+    details: [{
+      bullets: [
+        "Supported wholesale sales of branded computers and sold replacement laptop batteries to customers.",
+        "Assisted with hardware checks, fault diagnosis, and desktop and laptop repairs in the shop.",
+      ],
+    }],
   },
-] as const;
+];
 
 /** Sanitized product case studies — no internal credentials, schemas, or prod IDs. */
 export const PROJECTS = [
@@ -134,8 +173,8 @@ export const COURSE_RECORD = {
   duration: "Three (3) months",
   date: "10/09/2023",
   grade: "A",
-  reference: "23793",
-  rollNumber: "E-0012",
+  studentId: "E-0012",
+  studyContext: "Completed during my first year of studies while working.",
   modules: [
     "Windows",
     "Internet",
@@ -180,10 +219,10 @@ export type SkillItem = { label: string; icon: string; tone: "violet" | "teal" |
 export const SKILL_GROUPS: { id: string; label: string; items: SkillItem[] }[] = [
   {
     id: "hr",
-    label: "HR & Compliance",
+    label: "HR, Compliance & Safety",
     items: [
-      { label: "Attendance Tracking", icon: "📅", tone: "teal" },
-      { label: "Safety Compliance", icon: "🛡️", tone: "violet" },
+      { label: "Attendance & Payroll", icon: "📅", tone: "teal" },
+      { label: "Safety & DVIR Reporting", icon: "🛡️", tone: "violet" },
       { label: "HOS Logs", icon: "⏱️", tone: "amber" },
       { label: "ReguLog ELD", icon: "🚛", tone: "indigo" },
       { label: "Rawen", icon: "🗂️", tone: "slate" },
@@ -197,7 +236,7 @@ export const SKILL_GROUPS: { id: string; label: string; items: SkillItem[] }[] =
       { label: "Cold Calling", icon: "📞", tone: "rose" },
       { label: "Client Acquisition", icon: "🤝", tone: "violet" },
       { label: "Strategic Communication", icon: "💬", tone: "teal" },
-      { label: "Direct Sales", icon: "🎯", tone: "amber" },
+      { label: "Direct Sales & Organic SEO", icon: "🎯", tone: "amber" },
       { label: "Lead Generation", icon: "📈", tone: "indigo" },
     ],
   },
@@ -281,7 +320,7 @@ export const METRICS = [
 export const FAQ = [
   {
     q: "What do you focus on day to day?",
-    a: "Driver document compliance, attendance oversight, and keeping the Shaheen Transport HR systems accurate and usable for the team.",
+    a: "I manage employee attendance, payroll reporting, and recruitment alongside driver and fleet compliance, safety reporting, and fleet expense records.",
   },
   {
     q: "Do you build the software you use?",
