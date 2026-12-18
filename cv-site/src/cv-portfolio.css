@@ -593,6 +593,30 @@
   font-size: 1.05em; /* ~24px */
   line-height: 1.6;
 }
+.cv-theme .cv-exp-details {
+  margin-top: 0.7rem;
+  color: var(--cv-mute);
+}
+.cv-theme .cv-exp-details summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.3rem 0.65rem;
+  border-radius: 0.55rem;
+  background: var(--cv-violet-soft);
+  color: var(--cv-violet);
+  cursor: pointer;
+  font-size: 0.88em;
+  font-weight: 750;
+  list-style: none;
+}
+.cv-theme .cv-exp-details summary::-webkit-details-marker { display: none; }
+.cv-theme .cv-exp-details summary:focus-visible { outline: 2px solid var(--cv-violet); outline-offset: 3px; }
+.cv-theme .cv-exp-details[open] summary .cv-ico { transform: rotate(180deg); }
+.cv-theme .cv-exp-detail-group { margin-top: 0.65rem; }
+.cv-theme .cv-exp-detail-group h4 { margin: 0; color: var(--cv-charcoal); font-weight: 750; }
+.cv-theme .cv-exp-detail-group ul { margin: 0.2rem 0 0; padding-inline-start: 1.25em; list-style: disc; }
+.cv-theme .cv-exp-detail-group li + li { margin-top: 0.25rem; }
 .cv-theme .cv-exp-status {
   justify-self: start;
   font-size: 0.75em;

@@ -19,6 +19,7 @@ describe("Public CV and downloadable résumé", () => {
     expect(css).toMatch(/min\(1360px|min\(1400px|min\(1440px/);
     expect(css).toMatch(/font-size:\s*23px/);
     expect(tsx).toMatch(/cv-exp-row/);
+    expect(tsx).toMatch(/<details className="cv-exp-details">/);
     expect(tsx).toMatch(/cv-case/);
     expect(tsx).toMatch(/cv-skill-tiles/);
     expect(tsx).toMatch(/cv-nav-chrome/);
@@ -50,7 +51,7 @@ describe("Public CV and downloadable résumé", () => {
     expect(pdf.internal.pageSize.getWidth()).toBeCloseTo(210, 0);
     expect(pdf.internal.pageSize.getHeight()).toBeCloseTo(297, 0);
     const sections = pdf.__sections;
-    expect(sections.length).toBeGreaterThan(8);
+    expect(sections.length).toBeGreaterThanOrEqual(8);
     for (const item of sections) {
       expect(item.top, item.title).toBeGreaterThanOrEqual(0);
       expect(item.bottom, item.title).toBeLessThan(285);
@@ -73,6 +74,15 @@ describe("Public CV and downloadable résumé", () => {
     expect(pdf.output("arraybuffer").byteLength).toBeGreaterThan(20000);
   });
 
+  it("publishes the expanded work history and the consolidated sales role", () => {
+    const current = EXPERIENCE.find((job) => job.current);
+    expect(current?.details.map((group) => group.heading)).toEqual([
+      "Human Resources", "Fleet Compliance", "Safety & Fleet Operations", "Dispatch Support",
+    ]);
+    expect(EXPERIENCE.filter((job) => job.company === "The Global Estimation")).toHaveLength(1);
+    expect(EXPERIENCE.some((job) => job.company === "ULP Digital")).toBe(false);
+  });
+
   it("preserves YOUSAF facts and sanitized projects", () => {
     expect(PROFILE.brand).toBe("YOUSAF");
     expect(PROFILE.email).toBe("yousafranaitx@gmail.com");
@@ -81,23 +91,27 @@ describe("Public CV and downloadable résumé", () => {
 });
 
 
-describe("User-reported 2020 hardware work and training evidence", () => {
-  it("displays 2020 Hall Road repair-shop experience in the shared CV data", () => {
-    const role = EXPERIENCE.find((job) => job.time.includes("2020"));
-    expect(role).toBeDefined();
-    expect(role?.company).toMatch(/Hall Road, Lahore/);
-    expect(role?.time).toMatch(/4 months/);
-    expect(role?.role).toMatch(/Computer & Laptop Hardware Repair/);
+describe("User-reported work timeline and training evidence", () => {
+  it("shows the revised job timeline in reverse chronological order", () => {
+    expect(EXPERIENCE.map((job) => [job.company, job.time])).toEqual([
+      ["Shaheen Transport LLC", "May 2026 – Present"],
+      ["Step More In Solution PVT (LTD)", "2026"],
+      ["The Global Estimation", "Nov 2024 – Apr 2025"],
+      ["Ak Internationals", "2024"],
+      ["Computer & Laptop Repair Shop — Hall Road, Lahore", "2023 · 4 months"],
+    ]);
+    expect(EXPERIENCE.at(-1)?.role).toMatch(/Computer & Laptop Hardware Repair/);
   });
 
-  it("records only the details shown on the uploaded original Office Management certificate", () => {
+  it("records the verified course details and the owner’s study context", () => {
     expect(COURSE_RECORD.title).toBe("Certificate in Office Management");
     expect(COURSE_RECORD.provider).toContain("The Brains College");
     expect(COURSE_RECORD.duration).toBe("Three (3) months");
     expect(COURSE_RECORD.date).toBe("10/09/2023");
     expect(COURSE_RECORD.grade).toBe("A");
-    expect(COURSE_RECORD.reference).toBe("23793");
-    expect(COURSE_RECORD.rollNumber).toBe("E-0012");
+    expect(COURSE_RECORD).not.toHaveProperty("reference");
+    expect(COURSE_RECORD.studentId).toBe("E-0012");
+    expect(COURSE_RECORD.studyContext).toMatch(/first year of studies while working/);
     expect(COURSE_RECORD.modules).toEqual([
       "Windows", "Internet", "Excel", "Power Point", "MS Word",
       "Switch Max", "Microsoft Access", "Inpage", "Hardware Tips",

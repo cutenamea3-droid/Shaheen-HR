@@ -8,6 +8,7 @@ import {
   ArrowLeft,
   Building2,
   Calendar,
+  ChevronDown,
   BookOpen,
   Download,
   Eye,
@@ -346,7 +347,7 @@ export function CvPortfolio({ dashboardHref }: CvPortfolioProps = {}) {
           <section aria-labelledby="experience-heading">
             <div className="cv-section-head">
               <h2 id="experience-heading">Experience</h2>
-              <p>Editorial timeline — operations, compliance, and sales.</p>
+              <p>HR, fleet compliance, safety, dispatch, and sales.</p>
             </div>
             <div className="cv-exp-list">
               {EXPERIENCE.map((job, i) => (
@@ -363,6 +364,18 @@ export function CvPortfolio({ dashboardHref }: CvPortfolioProps = {}) {
                         {job.company}
                       </p>
                       <p className="body">{job.text}</p>
+                      <details className="cv-exp-details">
+                        <summary>
+                          <ChevronDown className="cv-ico" aria-hidden />
+                          <span>View responsibilities</span>
+                        </summary>
+                        {job.details.map(({ heading, bullets }) => (
+                          <div className="cv-exp-detail-group" key={heading ?? job.role}>
+                            {heading && <h4>{heading}</h4>}
+                            <ul>{bullets.map((item) => <li key={item}>{item}</li>)}</ul>
+                          </div>
+                        ))}
+                      </details>
                     </div>
                     <p className="cv-exp-status" data-current={job.current}>
                       {job.current ? "Current" : "Past"}
@@ -491,8 +504,9 @@ export function CvPortfolio({ dashboardHref }: CvPortfolioProps = {}) {
                       {COURSE_RECORD.provider} · <span className="note">{COURSE_RECORD.duration} · Grade {COURSE_RECORD.grade}</span>
                     </p>
                     <p className="cv-edu-detail">
-                      Issued {COURSE_RECORD.date} · Ref. {COURSE_RECORD.reference} · {COURSE_RECORD.campus}.
+                      Issued {COURSE_RECORD.date} · Student ID {COURSE_RECORD.studentId} · {COURSE_RECORD.campus}.
                     </p>
+                    <p className="cv-edu-detail">{COURSE_RECORD.studyContext}</p>
                     <p className="cv-edu-detail">
                       Course components: {COURSE_RECORD.modules.join(", ")}.
                     </p>

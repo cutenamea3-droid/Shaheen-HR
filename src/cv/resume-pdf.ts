@@ -1,6 +1,6 @@
 import { jsPDF } from "jspdf";
 import signatureImage from "./yousaf-signature.png?inline";
-import { COURSE_RECORD, EDUCATION, EXPERIENCE, INTERESTS, LANGUAGES, PROFILE, PROJECTS, SKILL_GROUPS } from "./content";
+import { COURSE_RECORD, EDUCATION, EXPERIENCE, LANGUAGES, PROFILE, PROJECTS, SKILL_GROUPS } from "./content";
 
 const VIOLET = "#4c1d95";
 const VIOLET_MID = "#5b21b6";
@@ -8,7 +8,6 @@ const LAVENDER = "#a78bfa";
 const INK = "#1a1f2b";
 const MUTED = "#454d5b";
 const LINE = "#cfd3dd";
-const PALE = "#f1ebff";
 const WHITE = "#ffffff";
 const BODY_BOTTOM = 281;
 const SIGNATURE_TOP = 253;
@@ -68,33 +67,14 @@ function section(
 function job(doc: Doc, info: (typeof EXPERIENCE)[number], column: Column, top: number): number {
   top = paragraph(doc, info.role, column, top, { size: 11, bold: true, after: 0.4 });
   top = paragraph(doc, `${info.company}  |  ${info.time}`, column, top, { size: 9.5, bold: true, color: VIOLET_MID });
-  if (info.current) {
-    for (const text of info.bullets) top = bullet(doc, text, column, top);
-  } else {
-    top = paragraph(doc, info.text, column, top);
+  if (info.current) top = paragraph(doc, info.text, column, top, { after: 1.5 });
+  for (const group of info.details) {
+    if (group.heading) {
+      top = paragraph(doc, group.heading, column, top + 1, { bold: true, color: VIOLET_MID, after: 0.5 });
+    }
+    for (const text of group.bullets) top = bullet(doc, text, column, top);
   }
   return top + 3;
-}
-
-function skills(doc: Doc, groups: typeof SKILL_GROUPS, column: Column, top: number, bulletList: boolean): number {
-  for (const group of groups) {
-    top = paragraph(doc, group.label, column, top, { bold: true });
-    const labels = group.items.map((item) => item.label);
-    if (bulletList) {
-      const width = (column.width - 3) / 2;
-      const first = { ...column, width };
-      const second = { ...first, x: column.x + width + 3 };
-      for (let index = 0; index < labels.length; index += 2) {
-        const firstEnd = bullet(doc, labels[index]!, first, top);
-        const secondLabel = labels[index + 1];
-        top = secondLabel ? Math.max(firstEnd, bullet(doc, secondLabel, second, top)) : firstEnd;
-      }
-    } else {
-      top = paragraph(doc, labels.join(" · "), column, top);
-    }
-    top += 2;
-  }
-  return top;
 }
 
 function header(doc: Doc, portraitImage?: string) {
@@ -131,77 +111,52 @@ export function buildResumePdf(portraitImage?: string) {
   const margin = 11;
   const gutter = 5;
   const full: Column = { x: margin, width: 188, side: "full" };
-  const profileLeft: Column = { ...full, width: 104, side: "left" };
-  const profileRight: Column = { x: margin + profileLeft.width + gutter, width: 79, side: "right" };
-  const left: Column = { ...full, width: 91.5, side: "left" };
-  const right: Column = { x: margin + left.width + gutter, width: 91.5, side: "right" };
+  const left: Column = { ...full, width: 104, side: "left" };
+  const right: Column = { x: margin + left.width + gutter, width: 79, side: "right" };
+  const [current, ...previous] = EXPERIENCE;
 
   header(doc, portraitImage);
-  let leftTop = section(doc, "Professional Summary", profileLeft, 60, (col, y) =>
+  const workTop = section(doc, "Professional Summary", full, 60, (col, y) =>
     paragraph(doc, PROFILE.summary, col, y, { size: 11 }));
-  leftTop = section(doc, "Core Skills", profileLeft, leftTop, (col, y) =>
-    skills(doc, SKILL_GROUPS.slice(0, 2), col, y, true));
-  section(doc, "Education", profileLeft, leftTop, (col, y) => {
-    for (const item of EDUCATION) {
-      y = paragraph(doc, item.title, col, y, { size: 11, bold: true, after: 0.5 });
-      y = paragraph(doc, `${item.place}  |  ${item.note}`, col, y, { color: VIOLET_MID, size: 9.5 });
-      y = paragraph(doc, item.detail, col, y, { after: 3 });
-    }
-    return y;
-  });
-
-  let rightTop = section(doc, "Course Certificate", profileRight, 60, (col, y) => {
-    y = paragraph(doc, COURSE_RECORD.title, col, y, { size: 11.4, bold: true });
-    y = paragraph(doc, COURSE_RECORD.provider, col, y);
-    y = paragraph(doc, COURSE_RECORD.campus, col, y, { color: MUTED, after: 3 });
-    const details = [
-      ["Duration", COURSE_RECORD.duration], ["Grade", COURSE_RECORD.grade],
-      ["Issue date", COURSE_RECORD.date], ["Reference no.", COURSE_RECORD.reference],
-      ["Roll number", COURSE_RECORD.rollNumber],
-    ];
-    for (const [label, value] of details) {
-      doc.setFillColor(PALE).rect(col.x, y - 0.5, col.width, 6, "F");
-      paragraph(doc, label!, { ...col, x: col.x + 1.5, width: 29 }, y, { bold: true });
-      paragraph(doc, value!, { ...col, x: col.x + 30, width: col.width - 31 }, y);
-      y += 6.7;
-    }
-    y = paragraph(doc, "Course Components", col, y + 2.5, { bold: true });
-    for (const module of COURSE_RECORD.modules) y = bullet(doc, module, col, y);
-    return y;
-  });
-  rightTop = section(doc, "Languages", profileRight, rightTop, (col, y) => {
-    for (const lang of LANGUAGES) {
-      paragraph(doc, lang.name, col, y, { bold: true });
-      y = paragraph(doc, lang.level, { ...col, x: col.x + 29, width: col.width - 29 }, y);
-    }
-    return y;
-  });
-  section(doc, "Interests", profileRight, rightTop, (col, y) => {
-    for (const item of INTERESTS) {
-      y = bullet(doc, item.title, col, y);
-    }
-    return y;
-  });
+  section(doc, "Current Experience", full, workTop, (col, y) =>
+    job(doc, current!, col, y));
   footer(doc, 1);
 
   doc.addPage();
-  const lowerTop = section(doc, "Work Experience", full, 11, (col, y) => {
-    for (const role of EXPERIENCE.slice(0, 3)) y = job(doc, role, col, y);
+  const educationTop = section(doc, "Earlier Experience", left, 11, (col, y) => {
+    for (const role of previous) y = job(doc, role, col, y);
     return y;
   });
-  leftTop = section(doc, "Earlier Experience", left, lowerTop, (col, y) => {
-    for (const role of EXPERIENCE.slice(3)) y = job(doc, role, col, y);
+  const languageTop = section(doc, "Education", left, educationTop, (col, y) => {
+    for (const item of EDUCATION) {
+      y = paragraph(doc, item.title, col, y, { size: 11, bold: true, after: 0.5 });
+      y = paragraph(doc, `${item.place}  |  ${item.note}`, col, y, { color: VIOLET_MID, size: 9.5 });
+    }
     return y;
-  }, SIGNATURE_TOP - 4);
-  section(doc, "Additional Skills", left, leftTop, (col, y) =>
-    skills(doc, SKILL_GROUPS.slice(2), col, y, false));
+  });
 
-  section(doc, "Selected Projects", right, lowerTop, (col, y) => {
+  const certTop = section(doc, "Selected Projects", right, 11, (col, y) => {
     for (const project of PROJECTS) {
       y = paragraph(doc, project.name, col, y, { size: 11.1, bold: true });
-      y = paragraph(doc, project.summary, col, y, { size: 10.2 });
       for (const outcome of project.outcomes) y = bullet(doc, outcome, col, y);
-      y = paragraph(doc, project.stack.join(" · "), col, y + 0.5, { size: 9, color: MUTED, after: 2 });
+      y = paragraph(doc, project.stack.join(" · "), col, y + 0.5, { size: 9, color: MUTED, after: 2.5 });
+    }
+    return y;
+  }, SIGNATURE_TOP - 4);
+  const skillsTop = section(doc, "Course Certificate", right, certTop, (col, y) => {
+    y = paragraph(doc, COURSE_RECORD.title, col, y, { size: 11.4, bold: true });
+    y = paragraph(doc, COURSE_RECORD.provider, col, y);
+    y = paragraph(doc, COURSE_RECORD.campus, col, y, { color: MUTED, after: 3 });
+    y = paragraph(doc, `${COURSE_RECORD.duration}  |  Grade ${COURSE_RECORD.grade}`, col, y, { bold: true });
+    y = paragraph(doc, `Issued ${COURSE_RECORD.date}  |  Student ID ${COURSE_RECORD.studentId}`, col, y);
+    y = paragraph(doc, COURSE_RECORD.studyContext, col, y);
+    return paragraph(doc, COURSE_RECORD.modules.join(" · "), col, y);
+  }, SIGNATURE_TOP - 4);
+  section(doc, "Languages", left, languageTop, (col, y) =>
+    paragraph(doc, LANGUAGES.map((lang) => `${lang.name} (${lang.level})`).join(" · "), col, y));
+  section(doc, "Core Skills", right, skillsTop, (col, y) => {
+    for (const group of SKILL_GROUPS.slice(0, 2)) {
+      y = paragraph(doc, group.items.map((item) => item.label).join(" · "), col, y, { size: 9.6 });
     }
     return y;
   }, SIGNATURE_TOP - 4);
