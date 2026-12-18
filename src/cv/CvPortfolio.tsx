@@ -515,15 +515,15 @@ export function CvPortfolio({ dashboardHref }: CvPortfolioProps = {}) {
                       href={COURSE_RECORD.imageUrl}
                       target="_blank"
                       rel="noopener noreferrer"
-                      aria-label="View original Brains College certificate"
+                      aria-label="Open Brains College certificate"
                     >
-                      <img src={COURSE_RECORD.imageUrl} alt="Original Brains College Certificate in Office Management" loading="lazy" />
+                      <img src={COURSE_RECORD.imageUrl} alt="Brains College Certificate in Office Management" loading="lazy" />
                     </a>
                     <div className="cv-course-actions cv-no-print">
-                      <a href={COURSE_RECORD.imageUrl} target="_blank" rel="noopener noreferrer" aria-label="View original certificate">
+                      <a href={COURSE_RECORD.imageUrl} target="_blank" rel="noopener noreferrer" aria-label="View certificate">
                         <Eye className="cv-ico" aria-hidden /> View Certificate
                       </a>
-                      <a href={COURSE_RECORD.imageUrl} download={COURSE_RECORD.imageFilename} aria-label="Download original certificate image">
+                      <a href={COURSE_RECORD.imageUrl} download={COURSE_RECORD.imageFilename} aria-label="Download certificate image">
                         <Download className="cv-ico" aria-hidden /> Download Certificate
                       </a>
                     </div>

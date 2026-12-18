@@ -162,9 +162,9 @@ export const PROJECTS = [
   },
 ] as const;
 
-/** Transcribed from the original certificate image supplied by the CV owner.
+/** Certificate details and study context supplied by the CV owner.
  * Preserve the printed date as-is: 10/09/2023 (no month/day reinterpretation).
- * Original uploaded image is served unchanged from /public/cv.
+ * The supplied certificate image is served unchanged from /public/cv.
  */
 export const COURSE_RECORD = {
   title: "Certificate in Office Management",
@@ -186,8 +186,8 @@ export const COURSE_RECORD = {
     "Inpage",
     "Hardware Tips",
   ],
-  imageUrl: "/cv/brains-office-management-certificate.png",
-  imageFilename: "Brains-College-Office-Management-Certificate.png",
+  imageUrl: "/cv/brains-office-management-certificate.jpg",
+  imageFilename: "Brains-College-Office-Management-Certificate.jpg",
 } as const;
 
 export const EDUCATION = [
