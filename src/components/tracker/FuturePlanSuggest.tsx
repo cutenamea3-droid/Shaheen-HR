@@ -19,6 +19,7 @@ export function FuturePlanSuggest({
   rowId,
   planCol,
   compact,
+  driverCard,
   reminderActionable,
   suggestionTone,
 }: {
@@ -28,6 +29,7 @@ export function FuturePlanSuggest({
   rowId: string;
   planCol: number | null;
   compact?: boolean;
+  driverCard?: boolean;
   /**
    * True only when section lead rules say the reminder is due (not merely that a
    * suggestion text exists). Drives the suggestion-control highlight — never pink rows.
@@ -137,6 +139,7 @@ export function FuturePlanSuggest({
         className={cn(
           "ui-press flex w-full max-w-full items-center gap-1.5 rounded-md border px-2 py-1 text-left text-sm font-bold hover:bg-muted/40",
           compact && "py-0.5 text-[13px]",
+          driverCard && "min-h-10 gap-2 rounded-lg px-3 py-2 text-sm",
           due && suggestionTone === "danger"
             ? "border-danger/40 bg-danger-soft text-danger"
             : due
@@ -145,7 +148,9 @@ export function FuturePlanSuggest({
         )}
       >
         <span className="min-w-0 flex-1">
-          {due ? "Reminder due — View Automatic Suggestion" : "View Automatic Suggestion"}
+          {driverCard
+            ? (due ? "Reminder due · Automatic suggestion" : "Automatic suggestion")
+            : (due ? "Reminder due — View Automatic Suggestion" : "View Automatic Suggestion")}
         </span>
         <ChevronDown
           className={cn("size-4 shrink-0 text-muted-foreground transition", open && "rotate-180")}

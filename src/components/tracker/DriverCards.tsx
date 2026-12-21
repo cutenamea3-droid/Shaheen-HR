@@ -789,7 +789,7 @@ function DriverFile({
           {mute}
         </div>
       )}
-      <div className="space-y-4 px-6 py-5">
+      <div className="driver-file-sections space-y-4 px-6 py-5">
         <section className="tracker-profile-section">
           <h3 className="tracker-profile-section-h">Completion Details</h3>
           <div className="p-4">
@@ -847,11 +847,16 @@ function SectionFields({ sectionId, row }: { sectionId: string; row: Row }) {
         };
         const wide = t === "note" || t === "plan" || t === "tempnote";
         const planSuggestion = t === "plan" ? suggestPlanForCell(sectionId, i, safeRow) : null;
+        const label = (headers[i] ?? "").trim().replace(/^\|\s*|\s*!+$/g, "").replace(/\s+/g, " ");
         return (
-          <div key={i} className={cn(wide && "sm:col-span-2")}>
-            <div className="mb-1 text-xs font-bold tracking-wide text-muted-foreground uppercase">
-              {(headers[i] ?? "").trim()}
-            </div>
+          <div key={i} className={cn("min-w-0", wide && "sm:col-span-2")}>
+            {t === "plan" ? (
+              <h4 className="mb-2 text-sm font-extrabold text-foreground">{label}</h4>
+            ) : (
+              <div className="mb-1.5 text-[13px] font-bold leading-snug text-foreground">
+                {label}
+              </div>
+            )}
             {t === "text" && (
               <EditableText value={v} onSave={save} boxed tone={tone} />
             )}
@@ -875,6 +880,7 @@ function SectionFields({ sectionId, row }: { sectionId: string; row: Row }) {
                 suggestion={planSuggestion}
                 row={safeRow}
                 compact
+                driverCard
               />
             )}
             {(t === "note" || t === "tempnote") && (
@@ -926,7 +932,7 @@ function SectionFields({ sectionId, row }: { sectionId: string; row: Row }) {
             {t === "score" && (
               <div>
                 <div className="font-display text-lg font-extrabold">{complianceScore(row)}%</div>
-                <div className="mt-0.5 text-[11px] font-semibold text-muted-foreground">
+                <div className="mt-1 text-xs font-medium leading-normal text-muted-foreground">
                   Other Docs status (Valid÷12) — not profile completion
                 </div>
               </div>

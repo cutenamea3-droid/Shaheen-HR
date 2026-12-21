@@ -1,7 +1,10 @@
 import { daysUntil } from "@/lib/alerts";
+import { Info } from "lucide-react";
 import type { FuturePlanHighlight, FuturePlanSuggestion } from "@/lib/plan-dates";
 import { computeFuturePlanHighlight, planRuleFor } from "@/lib/plan-dates";
 import type { Row } from "@/lib/sections";
+import { cn } from "@/lib/utils";
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { EditableText } from "./cells";
 import { DmvEnrollmentControls } from "./DmvEnrollmentControls";
 import { ClearinghouseQueryControls } from "./ClearinghouseQueryControls";
@@ -86,6 +89,7 @@ export function FuturePlanCell({
   onSave,
   suggestion,
   compact,
+  driverCard,
   placeholder = "Add future plan",
   row,
 }: {
@@ -98,6 +102,7 @@ export function FuturePlanCell({
   tone?: unknown;
   suggestion: FuturePlanSuggestion | null;
   compact?: boolean;
+  driverCard?: boolean;
   placeholder?: string;
   row?: Row;
 }) {
@@ -110,28 +115,60 @@ export function FuturePlanCell({
   return (
     <div
       data-future-plan-cell
-      className={compact ? "space-y-1" : "space-y-1.5"}
+      className={cn(
+        compact ? "space-y-1" : "space-y-1.5",
+        driverCard && "driver-card-plan space-y-2 rounded-xl border border-border border-s-4 border-s-primary/80 bg-accent/35 p-3",
+      )}
     >
-      <div className="mb-0.5 text-[11px] font-semibold tracking-wide text-muted-foreground uppercase">
-        My Saved Future Plan
+      <div
+        className={driverCard
+          ? "text-xs font-bold text-foreground"
+          : "mb-0.5 text-[11px] font-semibold tracking-wide text-muted-foreground uppercase"}
+      >
+        {driverCard ? "Saved plan" : "My Saved Future Plan"}
       </div>
       <EditableText
         value={value}
         onSave={onSave}
         boxed
-        className="border-solid border-foreground/15 bg-background text-foreground"
+        className={cn(
+          "border-solid border-foreground/15 bg-background text-foreground",
+          driverCard && "min-h-11 border-foreground/20 px-3 py-2 font-bold leading-normal",
+        )}
         placeholder={placeholder}
       />
       {sectionId === "dmv" && row ? (
         <>
-          <p
-            data-dmv-lead-reminder
-            className="text-[10px] font-semibold leading-snug text-muted-foreground"
-            title="CA Pull Notices amber at 10 days; other states at 20 days"
-          >
-            Lead: CA 10 days · other states 20 days
-            {suggestion?.leadDays != null ? ` · this row ${suggestion.leadDays}d` : ""}
-          </p>
+          {driverCard ? (
+            <div data-dmv-lead-reminder className="flex flex-wrap items-center gap-1.5 text-xs font-semibold text-foreground">
+              {suggestion?.leadDays != null ? `${suggestion.leadDays}-day reminder` : "DMV reminder lead time"}
+              <TooltipProvider>
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <button
+                      type="button"
+                      aria-label="DMV reminder lead times"
+                      className="inline-flex size-6 items-center justify-center rounded-full border border-border bg-card text-foreground hover:border-primary focus-visible:outline-2 focus-visible:outline-primary"
+                    >
+                      <Info className="size-3.5" aria-hidden />
+                    </button>
+                  </TooltipTrigger>
+                  <TooltipContent className="border border-border bg-popover font-semibold text-popover-foreground">
+                    California: 10 days · Other states: 20 days
+                  </TooltipContent>
+                </Tooltip>
+              </TooltipProvider>
+            </div>
+          ) : (
+            <p
+              data-dmv-lead-reminder
+              className="text-[10px] font-semibold leading-snug text-muted-foreground"
+              title="CA Pull Notices amber at 10 days; other states at 20 days"
+            >
+              Lead: CA 10 days · other states 20 days
+              {suggestion?.leadDays != null ? ` · this row ${suggestion.leadDays}d` : ""}
+            </p>
+          )}
           <DmvEnrollmentControls row={row} {...(compact ? { compact: true } : {})} />
         </>
       ) : null}
@@ -149,6 +186,7 @@ export function FuturePlanCell({
         planCol={planCol}
         reminderActionable={Boolean(highlight?.actionable)}
         suggestionTone={highlight?.suggestionTone ?? null}
+        {...(driverCard ? { driverCard: true } : {})}
         {...(compact ? { compact: true } : {})}
       />
     </div>
