@@ -58,6 +58,7 @@ import {
   setRowHeight,
   useData,
 } from "@/lib/store";
+import { isLinkedPreEmploymentStatus } from "@/lib/driver-hr/preemployment-document-status";
 import { ActiveToggle, DateCell, EditableText, LicenseStateCell, StatusToggle } from "./cells";
 import { AddDriverDialog } from "./AddDriverDialog";
 import { FuturePlanCell } from "./FuturePlanCell";
@@ -1335,6 +1336,9 @@ export function DataTable({
                                 return exp != null ? cells[exp] : undefined;
                               })()}
                             />
+                          )}
+                          {t === "status" && isLinkedPreEmploymentStatus(row, ci) && (
+                            <p className="mt-1 text-xs text-muted-foreground">Linked to Pre-Employment paperwork</p>
                           )}
                           {t === "active" && <ActiveToggle value={v} onSave={save} />}
                           {t === "score" && <ScoreBar value={complianceScore(row)} />}
