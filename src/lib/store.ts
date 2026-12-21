@@ -14,6 +14,7 @@ import {
   uid,
   type AppData,
   type DriverClass,
+  type DriverOffboarding,
   type RosterKind,
   type SectionData,
 } from "./sections";
@@ -638,6 +639,7 @@ type DriverInactivationChecklist = {
   query: "" | "submitted" | "follow-up" | "not-required";
   loadStopRemoved: boolean;
   dmvRemoved: boolean;
+  reason?: string;
 };
 
 let pendingInactivation: DriverInactivationRequest | null = null;
@@ -681,7 +683,14 @@ export function confirmDriverInactivation(
     cancelDriverInactivation();
     return false;
   }
-  writeCell(request.sectionId, request.rowId, request.col, "Inactive");
+  const reason = checklist.reason?.trim().slice(0, 250);
+  writeCell(request.sectionId, request.rowId, request.col, "Inactive", {
+    at: Date.now(),
+    ...(reason ? { reason } : {}),
+    accident: checklist.accident === "yes",
+    dmvRemoved: checklist.dmvRemoved,
+    loadStopRemoved: checklist.loadStopRemoved,
+  });
   cancelDriverInactivation();
   return true;
 }
@@ -701,7 +710,7 @@ export function setCell(sectionId: string, rowId: string, col: number, value: st
   return true;
 }
 
-function writeCell(sectionId: string, rowId: string, col: number, value: string) {
+function writeCell(sectionId: string, rowId: string, col: number, value: string, offboarding?: DriverOffboarding) {
   update((d) => {
     const sec = d.sections[sectionId];
     if (!sec || !Array.isArray(sec.rows)) return d;
@@ -745,6 +754,7 @@ function writeCell(sectionId: string, rowId: string, col: number, value: string)
             return {
               ...r,
               status,
+              ...(sid === "inactive" && offboarding ? { offboarding } : {}),
               cells: cells.map((c, i) => (i === idx ? cellLabel : c)),
             };
           }),
@@ -766,6 +776,7 @@ function writeCell(sectionId: string, rowId: string, col: number, value: string)
                 driverId: row.driverId,
                 status: "inactive",
                 cells: buildInactiveCells(draft, row.driverId, "Inactive"),
+                ...(offboarding ? { offboarding } : {}),
                 addedAt: Date.now(),
               },
             ],

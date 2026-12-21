@@ -1990,3 +1990,38 @@ body:not(:has(.admin-theme)):not(:has(.cv-theme)) {
     color: #202a36;
   }
 }
+
+/* Keep the check-in launcher near the edges and stationary during interaction. */
+@keyframes check-in-roam {
+  0%, 20%, 100% { transform: translate(0, 0); }
+  30%, 44% { transform: translate(0, -32dvh); }
+  55%, 65% { transform: translate(calc(-100vw + 21rem), -32dvh); }
+  78%, 90% { transform: translate(calc(-100vw + 21rem), 0); }
+}
+
+@keyframes check-in-bot-prompt {
+  0%, 10%, 85%, 100% { opacity: 0; }
+  14%, 28% { opacity: 1; }
+  34% { opacity: 0; }
+  63%, 77% { opacity: 1; }
+}
+
+.check-in-roaming .check-in-bot-prompt {
+  animation: check-in-bot-prompt 48s linear infinite;
+}
+
+@media (min-width: 768px) and (prefers-reduced-motion: no-preference) {
+  .check-in-roaming {
+    animation: check-in-roam 48s ease-in-out infinite;
+  }
+  .check-in-roaming:hover,
+  .check-in-roaming:focus-within {
+    animation-play-state: paused;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .check-in-roaming .check-in-bot-prompt {
+    animation: none;
+  }
+}

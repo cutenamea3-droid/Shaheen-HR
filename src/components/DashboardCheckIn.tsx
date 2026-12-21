@@ -1,6 +1,7 @@
 import { useEffect, useId, useState } from "react";
-import { Check, ClipboardList, X } from "lucide-react";
+import { BellOff, Bot, Check, ClipboardList, ExternalLink, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { DashboardPersonalTasks, useDashboardTasks } from "./DashboardPersonalTasks";
 
 export type CheckInQuestion = {
   id: string;
@@ -10,6 +11,16 @@ export type CheckInQuestion = {
 };
 
 const SNOOZE_MINUTES = 30;
+const QUIET_MS = 60 * 60_000;
+
+function readQuietUntil(storageKey: string) {
+  try {
+    const value = Number(localStorage.getItem(`${storageKey}:quiet-until`));
+    return value > Date.now() ? value : 0;
+  } catch {
+    return 0;
+  }
+}
 const TWO_DIGITS = (n: number) => String(n).padStart(2, "0");
 
 function checkInDate(date = new Date()) {
@@ -54,11 +65,13 @@ export function DashboardCheckIn({
   const done = progress.date === date ? progress.done : [];
   const [open, setOpen] = useState(false);
   const [remindAt, setRemindAt] = useState(0);
+  const [quietUntil, setQuietUntil] = useState(() => readQuietUntil(storageKey));
   const panelId = useId();
+  const tasks = useDashboardTasks(storageKey, quietUntil);
   const remaining = questions.filter(({ id }) => !done.includes(id)).length;
 
   useEffect(() => {
-    if (!remaining) return;
+    if (!remaining || quietUntil > Date.now()) return;
     try {
       const seenKey = `${storageKey}:shown`;
       if (localStorage.getItem(seenKey) === date) return;
@@ -67,7 +80,7 @@ export function DashboardCheckIn({
     } catch {
       // The launcher remains available when browser storage is restricted.
     }
-  }, [date, remaining, storageKey]);
+  }, [date, remaining, storageKey, quietUntil]);
 
   useEffect(() => {
     if (!remindAt) return;
@@ -77,6 +90,24 @@ export function DashboardCheckIn({
     }, Math.max(0, remindAt - Date.now()));
     return () => window.clearTimeout(timer);
   }, [remindAt, remaining]);
+
+  useEffect(() => {
+    if (!quietUntil) return;
+    const timer = window.setTimeout(() => setQuietUntil(0), Math.max(0, quietUntil - Date.now()));
+    return () => window.clearTimeout(timer);
+  }, [quietUntil]);
+
+  function stopDisturbing() {
+    const until = Date.now() + QUIET_MS;
+    setQuietUntil(until);
+    setRemindAt(0);
+    setOpen(false);
+    try {
+      localStorage.setItem(`${storageKey}:quiet-until`, String(until));
+    } catch {
+      // The timer still works during this visit.
+    }
+  }
 
   function toggleDone(id: string) {
     const next = done.includes(id) ? done.filter((item) => item !== id) : [...done, id];
@@ -88,60 +119,90 @@ export function DashboardCheckIn({
     }
   }
 
+  const roaming = !open && remaining > 0 && !quietUntil && !remindAt;
   return (
-    <div className="tracker-no-print fixed right-3 bottom-3 z-30 flex max-w-[calc(100vw-1.5rem)] flex-col items-end gap-2 sm:right-5 sm:bottom-5">
+    <div className={`tracker-no-print fixed right-3 bottom-3 z-30 flex max-w-[calc(100vw-1.5rem)] flex-col items-end gap-2 sm:right-5 sm:bottom-5 ${roaming ? "check-in-roaming" : ""}`}>
       {open && (
         <section
           id={panelId}
           aria-label="Daily dashboard check-in"
-          className="flex max-h-[70dvh] w-[26rem] max-w-full flex-col rounded-xl border bg-card text-card-foreground shadow-xl"
+          className="flex max-h-[83dvh] w-[32rem] max-w-full flex-col overflow-hidden rounded-2xl border-2 border-primary/45 bg-card text-card-foreground shadow-xl"
         >
-          <header className="flex items-center justify-between gap-2 border-b px-4 py-3">
-            <div>
-              <h2 className="text-base font-bold">Daily check-in</h2>
-              <p className="text-xs text-muted-foreground" aria-live="polite">
+          <header className="flex items-center gap-3 border-b border-primary/30 bg-accent px-4 py-4">
+            <div className="rounded-xl bg-primary px-2.5 py-2 text-primary-foreground">
+              <Bot className="size-6" aria-hidden />
+            </div>
+            <div className="min-w-0 flex-1">
+              <h2 className="text-xl font-extrabold">Daily check-in</h2>
+              <p className="text-sm font-semibold text-muted-foreground" aria-live="polite">
                 {remaining === 0 ? "All caught up for today" : `${remaining} to review today`}
               </p>
             </div>
-            <Button variant="ghost" size="icon" aria-label="Close daily check-in" onClick={() => setOpen(false)}>
-              <X className="size-4" />
+            <Button variant="outline" size="sm" onClick={() => document.getElementById(`${panelId}-tasks`)?.scrollIntoView({ block: "start" })}>My tasks</Button>
+            <Button variant="outline" size="icon" aria-label="Close daily check-in" onClick={() => setOpen(false)}>
+              <X className="size-5" />
             </Button>
           </header>
-          <ul className="divide-y overflow-auto">
-            {questions.map(({ id, question, context, review }) => (
-              <li key={id} className="space-y-2 p-4">
-                <p className="text-sm font-semibold">{question}</p>
-                {context && <p className="text-sm text-muted-foreground">{context}</p>}
-                <div className="flex flex-wrap gap-2">
-                  <Button size="sm" variant="outline" aria-pressed={done.includes(id)} onClick={() => toggleDone(id)}>
-                    {done.includes(id) && <Check className="size-4" />}
-                    {done.includes(id) ? "Done" : "Yes, done"}
-                  </Button>
-                  {review && (
-                    <Button size="sm" variant="ghost" onClick={() => { setOpen(false); review(); }}>
-                      Review in dashboard
-                    </Button>
-                  )}
-                </div>
-              </li>
-            ))}
-          </ul>
-          {remaining > 0 && (
-            <div className="border-t px-4 py-2">
-              <Button size="sm" variant="ghost" onClick={() => {
+          <div className="min-h-0 overflow-y-auto p-3 sm:p-4">
+            <ul className="space-y-3">
+              {questions.map(({ id, question, context, review }) => {
+                const complete = done.includes(id);
+                return (
+                  <li key={id} className={`space-y-2 rounded-xl border border-s-4 p-3 sm:p-4 ${complete ? "border-ok/40 bg-ok-soft" : "border-primary/35 bg-accent/35"}`}>
+                    <p className="text-base font-bold leading-snug">{question}</p>
+                    {context && <p className="text-base leading-snug text-muted-foreground">{context}</p>}
+                    <div className="flex flex-wrap gap-2 pt-1">
+                      <Button variant="outline" className="min-h-10 border-ok/55 bg-ok-soft text-sm font-bold text-ok hover:bg-ok-soft/75 hover:text-ok"
+                        aria-pressed={complete} onClick={() => toggleDone(id)}>
+                        <Check className="size-4" />{complete ? "Done" : "Yes, done"}
+                      </Button>
+                      {review && (
+                        <Button variant="outline" className="min-h-10 border-info/55 bg-info-soft text-sm font-bold text-info hover:bg-info-soft/75 hover:text-info"
+                          onClick={() => { setOpen(false); review(); }}>
+                          <ExternalLink className="size-4" />Review in dashboard
+                        </Button>
+                      )}
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+            <DashboardPersonalTasks model={tasks} today={date} id={`${panelId}-tasks`} />
+          </div>
+          <div className="flex flex-wrap gap-2 border-t bg-muted/45 p-3">
+            {remaining > 0 && (
+              <Button size="sm" variant="outline" disabled={!!quietUntil} onClick={() => {
                 setRemindAt(Date.now() + SNOOZE_MINUTES * 60_000);
                 setOpen(false);
               }}>
                 Remind me in 30 minutes
               </Button>
-            </div>
-          )}
+            )}
+            <Button size="sm" variant="outline" disabled={!!quietUntil} onClick={stopDisturbing}>
+              <BellOff className="size-4" />{quietUntil ? "Quiet for 1 hour" : "Stop disturbing me for 1 hour"}
+            </Button>
+          </div>
         </section>
       )}
-      <Button aria-expanded={open} aria-controls={open ? panelId : undefined} onClick={() => setOpen(!open)}>
-        <ClipboardList className="size-4" />
-        Daily check-in{remaining > 0 ? ` (${remaining})` : ""}
-      </Button>
+      <div className="relative flex items-center gap-1">
+        {roaming && <span aria-hidden="true" className="check-in-bot-prompt pointer-events-none absolute right-1 bottom-full mb-2 whitespace-nowrap rounded-xl border border-primary/45 bg-card px-3 py-1.5 font-extrabold shadow-md">Open me!</span>}
+        <Button
+          aria-expanded={open}
+          aria-controls={open ? panelId : undefined}
+          onClick={() => setOpen(!open)}
+          className="min-h-12 rounded-full border-2 border-amber-600/70 px-4 shadow-lg"
+        >
+          {open ? <ClipboardList className="size-5" /> : <Bot className="size-6" />}
+          Daily check-in
+          {remaining > 0 && <span className="rounded-full bg-red-900 px-2 py-1 text-base font-extrabold leading-none text-white"> ({remaining})</span>}
+        </Button>
+        {roaming && (
+          <Button type="button" variant="outline" size="icon" className="rounded-full bg-card shadow" onClick={stopDisturbing}
+            aria-label="Stop disturbing me for 1 hour" title="Stop disturbing me for 1 hour">
+            <BellOff className="size-4" />
+          </Button>
+        )}
+      </div>
     </div>
   );
 }

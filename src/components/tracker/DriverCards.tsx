@@ -65,6 +65,8 @@ import { FilterGroup, FilterRack } from "./FilterRack";
 import { FuturePlanCell } from "./FuturePlanCell";
 import { ListScopeFilter } from "./ListScopeFilter";
 import { TempNotesBadge } from "./TempNotesBadge";
+import { useOptionalPortalAccount } from "./LockGate";
+import { DriverOtherDocuments } from "./DriverOtherDocuments";
 import { DriverManageControls } from "./DriverManageControls";
 import { isLinkedPreEmploymentStatus } from "@/lib/driver-hr/preemployment-document-status";
 import { DrugTestRegister } from "./driver-hr/DrugTestRegister";
@@ -116,6 +118,7 @@ export function DriverCards({
   const navigate = useNavigate();
   const prefs = loadDriverCardsPrefs();
   const [q, setQ] = useState("");
+  const [issuesOnly, setIssuesOnly] = useState(false);
   // Employment: universal Active on enter (temp-notes deep-link widens to All in-session).
   const [statusFilter, setStatusFilterState] = useState<StatusFilter>(() =>
     initialTempNotes ? "all" : COMPLIANCE_DEFAULT_EMPLOYMENT,
@@ -182,8 +185,10 @@ export function DriverCards({
     listScope === "company" &&
     exp === "all" &&
     !tempNotesOnly &&
+    !issuesOnly &&
     !asText(q).trim();
   const resetFilters = () => {
+    setIssuesOnly(false);
     setStatusFilterState(COMPLIANCE_DEFAULT_EMPLOYMENT);
     setListScopeState("company");
     setExpState("all");
@@ -197,6 +202,7 @@ export function DriverCards({
     syncDriversSearch({ scope: "company", exp: "all", tempNotesOnly: false });
   };
   const jumpExpired = () => {
+    setIssuesOnly(false);
     setTempNotesOnlyState(false);
     setListScopeState("company");
     setStatusFilterState(COMPLIANCE_DEFAULT_EMPLOYMENT);
@@ -276,6 +282,7 @@ export function DriverCards({
           return d.status === statusFilter;
         })
         .filter((d) => matchesExpFilter(data, d.driverId, exp))
+        .filter((d) => !issuesOnly || d.issues > 0)
         // Temp notes filter is UI-only — never an issue/alert category.
         .filter((d) => !tempNotesOnly || countTempNotes(data, d.driverId) > 0)
         .filter((d) =>
@@ -284,11 +291,12 @@ export function DriverCards({
             .includes(asText(q).trim().toLowerCase()),
         )
     );
-  }, [allDrivers, data, q, statusFilter, listScope, exp, tempNotesOnly]);
+  }, [allDrivers, data, q, statusFilter, listScope, exp, tempNotesOnly, issuesOnly]);
 
   // Quick Find / deep link: clear filters, open sheet, scroll+flash the row.
   useEffect(() => {
     if (!focusDriver) return;
+    setIssuesOnly(false);
     setStatusFilter("all");
     setListScope(listScopeOf(data, focusDriver));
     setExp("all");
@@ -391,6 +399,17 @@ export function DriverCards({
         <ExpirationFilter value={exp} onChange={setExp} />
         <button
           type="button"
+          aria-pressed={issuesOnly}
+          onClick={() => setIssuesOnly((current) => !current)}
+          className={cn(
+            "tracker-filter-btn inline-flex h-10 items-center gap-1.5 rounded-xl border-2 px-3 font-bold",
+            issuesOnly ? "tracker-filter-btn-on" : "border-danger/40 bg-card text-danger",
+          )}
+        >
+          <AlertTriangle className="size-4" /> Only Issues
+        </button>
+        <button
+          type="button"
           onClick={jumpExpired}
           className="inline-flex h-10 items-center gap-2 rounded-xl border-2 border-danger/40 bg-danger-soft px-3 text-sm font-bold text-danger shadow-card hover:border-danger"
           title="Show company drivers with expired documents"
@@ -403,7 +422,7 @@ export function DriverCards({
           onClick={resetFilters}
           disabled={filtersAtDefaults}
           className="inline-flex h-10 items-center gap-2 rounded-xl border-2 bg-card px-3 text-sm font-bold shadow-card hover:border-primary disabled:cursor-default disabled:opacity-50"
-          title="Reset scope, employment, expiration, temp notes, and search"
+          title="Reset scope, employment, expiration, issues, temp notes, and search"
           data-reset-filters
         >
           <RotateCcw className="size-4" /> Reset filters
@@ -685,6 +704,7 @@ function DriverFile({
   const safeCdl = cdl == null ? "" : typeof cdl === "string" ? cdl : String(cdl);
   const data = useData();
   const view = useViewMode();
+  const canViewFiles = useOptionalPortalAccount()?.account.role === "admin";
   const liveCompletion = useMemo(
     () => buildDriverProfileCompletion(data, driverId),
     [data, driverId],
@@ -816,6 +836,12 @@ function DriverFile({
             </section>
           );
         })}
+        {canViewFiles && (
+          <section className="tracker-profile-section">
+            <h3 className="tracker-profile-section-h">Other Documents</h3>
+            <DriverOtherDocuments driverId={driverId} />
+          </section>
+        )}
       </div>
     </>
   );

@@ -15,6 +15,9 @@ import {
 import { useViewMode } from "@/lib/viewmode";
 import { ActiveToggle, DateCell, EditableText, StatusToggle } from "./cells";
 import { cellsOf, type Row } from "@/lib/sections";
+import { allComplianceDriverIds, driverContact, driverDisplayName } from "@/lib/driver-selectors";
+import { useOptionalPortalAccount } from "./LockGate";
+import { DriverOtherDocuments } from "./DriverOtherDocuments";
 
 /** Manual record lists — kept separate from the driver sections (not counted in alerts or Driver Cards). */
 export const RECORD_TABS = [
@@ -62,6 +65,8 @@ function personCount(rows: Row[] | undefined) {
 export function Records() {
   const data = useData();
   const view = useViewMode();
+  const canViewFiles = useOptionalPortalAccount()?.account.role === "admin";
+  const [filesDriver, setFilesDriver] = useState("");
   const [tab, setTab] = useState(RECORD_TABS[0].id);
   const [q, setQ] = useState("");
   const [name, setName] = useState("");
@@ -72,6 +77,11 @@ export function Records() {
   const [open, setOpen] = useState<Record<string, boolean>>({});
   const cur = RECORD_TABS.find((t) => t.id === tab)!;
   const ownersTab = tab === "rec_owners";
+  const fileDrivers = useMemo(() => canViewFiles ? allComplianceDriverIds(data).map((id) => ({
+    id,
+    name: driverDisplayName(data, id),
+    cdl: driverContact(data, id).cdl,
+  })).sort((a, b) => a.name.localeCompare(b.name)) : [], [canViewFiles, data]);
 
   useEffect(() => {
     setActiveFilter("active");
@@ -146,6 +156,20 @@ export function Records() {
           );
         })}
       </div>
+      {tab === "rec_drivers" && canViewFiles && (
+        <details className="max-h-[48vh] shrink-0 overflow-y-auto rounded-xl border-2 border-primary/35 bg-card">
+          <summary className="cursor-pointer bg-accent/45 px-4 py-3 font-extrabold">Other Documents · uploaded files</summary>
+          <label className="block px-4 pt-3 text-sm font-bold">
+            Driver
+            <select className="mt-1 block w-full max-w-md rounded-lg border bg-card px-3 py-2"
+              value={filesDriver} onChange={(event) => setFilesDriver(event.target.value)}>
+              <option value="">Select a driver</option>
+              {fileDrivers.map(({ id, name, cdl }) => <option key={id} value={id}>{name}{cdl ? ` · ${cdl}` : ""}</option>)}
+            </select>
+          </label>
+          {fileDrivers.some(({ id }) => id === filesDriver) && <DriverOtherDocuments driverId={filesDriver} />}
+        </details>
+      )}
       <p className="text-sm leading-snug text-muted-foreground">
         Grouped by person — expand a card to edit documents. Owner Operators is the home for OO cards (new OOs added here, or auto-linked when someone is marked Owner Operator on Drivers). Use Move to shift between Driver Extra Docs, Owner Operator, and Mechanic without losing files.
       </p>

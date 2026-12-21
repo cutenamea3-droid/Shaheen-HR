@@ -263,11 +263,21 @@ export interface EmploymentPeriod {
   active: boolean;
 }
 
+export interface DriverOffboarding {
+  at: number;
+  reason?: string;
+  accident: boolean;
+  dmvRemoved: boolean;
+  loadStopRemoved: boolean;
+}
+
 export interface Row {
   id: string;
   driverId: string;
   cells: string[];
   height?: number;
+  /** Latest confirmed checklist on the Inactive Drivers row. */
+  offboarding?: DriverOffboarding;
   /** Legacy state values need a physical license check before DMV timing can use CA. */
   licenseStateNeedsReview?: true;
   /** ms timestamp when added via Add Driver; drivers from the sheet have none */

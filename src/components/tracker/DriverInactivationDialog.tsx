@@ -30,7 +30,8 @@ function InactivationChecklist({
   const [query, setQuery] = useState<"" | "submitted" | "follow-up" | "not-required">("");
   const [loadStopRemoved, setLoadStopRemoved] = useState(false);
   const [dmvRemoved, setDmvRemoved] = useState(false);
-  const checklist = { accident, query, loadStopRemoved, dmvRemoved };
+  const [reason, setReason] = useState("");
+  const checklist = { accident, query, loadStopRemoved, dmvRemoved, reason };
   const canConfirm = canConfirmDriverInactivation(checklist);
   const selectClass = "w-full rounded-lg border bg-card px-3 py-2 text-base";
 
@@ -49,6 +50,15 @@ function InactivationChecklist({
           </DialogDescription>
         </DialogHeader>
         <div className="space-y-4">
+          <label className="block space-y-1.5 text-sm font-semibold">
+            <span>Reason for inactivation (optional)</span>
+            <input
+              className={selectClass}
+              value={reason}
+              onChange={(event) => setReason(event.target.value)}
+              maxLength={250}
+            />
+          </label>
           <label className="block space-y-1.5 text-sm font-semibold">
             <span>Was this driver involved in an accident?</span>
             <select
