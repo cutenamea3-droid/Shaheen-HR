@@ -106,8 +106,7 @@ function safeSave(
 ) {
   try {
     if (value === previous) return;
-    setCell(sectionId, rowId, col, value);
-    toast.success(`${label} saved`);
+    if (setCell(sectionId, rowId, col, value)) toast.success(`${label} saved`);
   } catch (e) {
     toast.error(`Could not save ${label}`, {
       description: e instanceof Error ? e.message : "Original value kept — retry from the editor",
