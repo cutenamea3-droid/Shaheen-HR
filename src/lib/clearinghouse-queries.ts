@@ -46,6 +46,25 @@ export const QUERIES_COLS = {
 
 export type QuerySlot = "annual" | "pre_employment";
 
+export const NEW_DRIVER_QUERY_EXPIRY = "New driver";
+
+function isQueryCalendarDate(value: string | undefined): boolean {
+  const iso = value?.trim() ?? "";
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(iso)) return false;
+  const time = Date.parse(iso + "T00:00:00Z");
+  return Number.isFinite(time) && new Date(time).toISOString().slice(0, 10) === iso;
+}
+
+/** Initialize only the Annual waiting state. A real Pre-Employment date is optional at intake. */
+export function initializeNewDriverQueries(cells: string[]): string[] {
+  const next = [...cells];
+  const { annualStatus, annualExpiry, preEmpStatus, preEmpExpiry } = QUERIES_COLS;
+  next[annualStatus] = "Valid";
+  next[annualExpiry] = NEW_DRIVER_QUERY_EXPIRY;
+  next[preEmpStatus] = isQueryCalendarDate(next[preEmpExpiry]) ? "Valid" : "Missing";
+  return next;
+}
+
 export type ClearinghouseQueryFilter =
   | "all"
   | "pre_employment"
@@ -467,7 +486,9 @@ export function rowNeedsReview(row: Row | null | undefined): boolean {
 }
 
 export function rowHasMultipleActive(row: Row | null | undefined): boolean {
-  return currentActiveQueries(row).length > 1;
+  const current = currentActiveQueries(row);
+  if (row?.queryEntryMode !== "automatic") return current.length > 1;
+  return current.filter((q) => !isQueryDatePlaceholder(q.expiryDate)).length > 1;
 }
 
 /** Missing required Pre-Employment for new / returning (status Missing or empty). */
@@ -619,6 +640,55 @@ function snapshotSlotToHistory(
     lastUpdatedAt: at,
     needsReview: isAnnual && annualQueryTypeOf(row) == null,
     reviewReason: "Archived from current slot — original cells preserved in history",
+  };
+}
+
+export function editClearinghouseQueryCell(row: Row, cells: string[], col: number): Row {
+  const { annualStatus, annualExpiry, preEmpStatus, preEmpExpiry, preEmpPlan } = QUERIES_COLS;
+  const previous = cellsOf(row);
+  if (previous[col] === cells[col]) return row;
+  const automatic = row.queryEntryMode === "automatic";
+  const preStatus = peekStatus(cells[preEmpStatus]);
+  if (
+    automatic && col === preEmpExpiry && isQueryCalendarDate(cells[preEmpExpiry]) &&
+    (!preStatus || preStatus === "Missing")
+  ) {
+    cells[preEmpStatus] = "Valid";
+  }
+
+  const markedOld = col === preEmpExpiry && cells[preEmpExpiry]?.trim().toLowerCase() === "old";
+  const validAnnualSaved =
+    automatic &&
+    (col === annualExpiry || col === annualStatus) &&
+    peekStatus(cells[annualStatus]) === "Valid" &&
+    isQueryCalendarDate(cells[annualExpiry]) &&
+    preStatus === "Valid";
+  if (!(markedOld || validAnnualSaved) || !isQueryCalendarDate(previous[preEmpExpiry])) {
+    return { ...row, cells };
+  }
+
+  const at = Date.now();
+  const { periodId, periods } = ensureActivePeriodId(row, at);
+  const history = healClearinghouseQueries(row.clearinghouseQueries);
+  const currentPre = history.find((q) => q.lifecycle === "current" && q.slot === "pre_employment");
+  const archive = snapshotSlotToHistory(row, "pre_employment", periodId, at);
+  cells[preEmpExpiry] = "Old";
+  cells[preEmpPlan] = "";
+  return {
+    ...row,
+    cells,
+    employmentPeriods: periods,
+    clearinghouseQueries: [
+      ...history.filter((q) => q !== currentPre),
+      {
+        ...currentPre,
+        ...archive,
+        id: currentPre?.id ?? archive.id,
+        createdAt: currentPre?.createdAt ?? archive.createdAt,
+        ...(currentPre?.needsReview !== undefined ? { needsReview: currentPre.needsReview } : {}),
+        ...(currentPre?.reviewReason ? { reviewReason: currentPre.reviewReason } : {}),
+      },
+    ],
   };
 }
 

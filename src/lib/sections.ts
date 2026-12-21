@@ -88,6 +88,7 @@ export const SECTIONS: SectionDef[] = [
       "tempnote",
     ],
     rules: [
+      "New drivers start with the Pre-Employment expiry and an Annual New driver placeholder. Saving a valid Annual date moves the Pre-Employment date and plan to Query History. Turn on Manual entry to edit both queries independently.",
       "New driver: Pre-Employment Full first, then Annual. When Pre-Employment is Old/expired, Annual is the active Clearinghouse path. Annual Limited/Full = compact toggles; unset → Needs Review.",
       "Newer Annual does not delete Pre-Employment — use Query History for Old/Historical records. Returning drivers get a new Pre-Employment Full primary; prior Annual is retained.",
       "\"New driver\" and \"Old\" in an expiration are placeholders — not calendar dates. No fake expiry alerts or automatic Future Plans from them (distinct from lifecycle Old/Historical).",
@@ -314,6 +315,8 @@ export interface Row {
    * never invent on load. Pre-Employment is always Full by purpose.
    */
   annualQueryType?: QueryType | null;
+  /** Queries-only: automate the new-hire handoff, or edit both slots independently. */
+  queryEntryMode?: "automatic" | "manual";
   /** Queries-only: employment periods for returning drivers. */
   employmentPeriods?: EmploymentPeriod[];
   /**

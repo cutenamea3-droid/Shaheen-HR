@@ -4,6 +4,7 @@ import { toast } from "sonner";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
 import { SECTIONS, headersOf, type SectionDef } from "@/lib/sections";
+import { NEW_DRIVER_QUERY_EXPIRY, QUERIES_COLS } from "@/lib/clearinghouse-queries";
 import { licenseStateError, US_LICENSE_STATES } from "@/lib/driver-license-state";
 import { statusTone } from "@/lib/alerts";
 import {
@@ -31,6 +32,7 @@ export function AddDriverDialog({ open, onOpenChange }: { open: boolean; onOpenC
   const [step, setStep] = useState(0);
   const [base, setBase] = useState({ name: "", cdl: "", state: "" });
   const [vals, setVals] = useState<Record<string, string[]>>({});
+  const [manualQueries, setManualQueries] = useState(false);
   const [err, setErr] = useState("");
   const [dupAck, setDupAck] = useState(false);
   const [californiaConfirmed, setCaliforniaConfirmed] = useState(false);
@@ -55,6 +57,7 @@ export function AddDriverDialog({ open, onOpenChange }: { open: boolean; onOpenC
     setStep(0);
     setBase({ name: "", cdl: "", state: "" });
     setVals({});
+    setManualQueries(false);
     setErr("");
     setDupAck(false);
     setCaliforniaConfirmed(false);
@@ -72,6 +75,9 @@ export function AddDriverDialog({ open, onOpenChange }: { open: boolean; onOpenC
         if (t === "state") return b.state;
         if (t === "active") return "Active";
         if (t === "text" && /license/i.test(headers[i] ?? "")) return b.cdl;
+        if (def.id === "queries" && !manualQueries && i !== QUERIES_COLS.preEmpExpiry) {
+          return "";
+        }
         // A document left blank is not on file yet → Missing
         if (t === "status" && !c.trim()) return "Missing";
         return c;
@@ -83,6 +89,7 @@ export function AddDriverDialog({ open, onOpenChange }: { open: boolean; onOpenC
       licenseState: b.state,
       californiaConfirmed,
       acknowledgeIdentityDuplicate: dupAck,
+      queryEntryMode: manualQueries ? "manual" : "automatic",
     });
     if (!result.ok) {
       setStep(0);
@@ -245,15 +252,42 @@ export function AddDriverDialog({ open, onOpenChange }: { open: boolean; onOpenC
               )}
             </>
           )}
+          {def?.id === "queries" && (
+            <div className="space-y-2">
+              <label className="flex items-center gap-2 text-sm font-semibold">
+                <input
+                  type="checkbox"
+                  checked={manualQueries}
+                  onChange={(e) => setManualQueries(e.target.checked)}
+                  className="size-4 accent-primary"
+                />
+                Enter both queries manually
+              </label>
+              {!manualQueries && (
+                <p className="text-sm text-muted-foreground">
+                  Annual Query: <strong>Valid</strong> · {NEW_DRIVER_QUERY_EXPIRY}
+                </p>
+              )}
+            </div>
+          )}
           {def &&
             def.types.map((t, i) => {
               const sec = data.sections[def.id];
               if (!sec) return null;
               const headers = headersOf(sec);
               if (autoCol(def, i, headers)) return null;
+              if (def.id === "queries" && !manualQueries && i !== QUERIES_COLS.preEmpExpiry) {
+                return null;
+              }
+              const label =
+                def.id === "queries" && i === QUERIES_COLS.preEmpExpiry
+                  ? "Pre-Employment Query expiry"
+                  : def.id === "queries" && i === QUERIES_COLS.annualExpiry
+                    ? "Annual Query expiry"
+                    : (headers[i] ?? `Column ${i + 1}`).trim();
               const v = cellsFor(def)[i];
               return (
-                <Field key={i} label={(headers[i] ?? `Column ${i + 1}`).trim()}>
+                <Field key={i} label={label}>
                   {t === "status" ? (
                     <div className="flex flex-wrap gap-2">
                       {(Array.isArray(def.statusOptions) ? def.statusOptions : []).map((o) => (

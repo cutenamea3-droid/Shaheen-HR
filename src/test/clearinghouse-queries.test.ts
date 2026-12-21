@@ -28,6 +28,7 @@ import {
 } from "@/lib/clearinghouse-queries";
 import { buildFuturePlanSuggestion, planRuleFor } from "@/lib/plan-dates";
 import { buildComplianceHistory } from "@/lib/compliance-history";
+import { addDriver, getData, setCell, setQueryEntryMode } from "@/lib/store";
 import {
   buildSeed,
   SECTIONS,
@@ -77,6 +78,67 @@ const Q_HEADERS = [
   "Status",
   "Temporary Note",
 ];
+
+describe("new driver query entry", () => {
+  const { annualStatus, annualExpiry, preEmpStatus, preEmpExpiry, preEmpPlan } = QUERIES_COLS;
+
+  function addQueryRow(cells: string[], queryEntryMode: NonNullable<Row["queryEntryMode"]>, cdl: string) {
+    const result = addDriver(
+      { queries: cells },
+      { name: cells[0], cdl, licenseState: "NV", queryEntryMode },
+    );
+    if (!result.ok) throw new Error(result.error);
+    return () => getData().sections.queries.rows.find((row) => row.driverId === result.driverId)!;
+  }
+
+  test("guides intake, then archives the first date and plan when a valid annual query is saved", () => {
+    const read = addQueryRow(["Query Intake Fixture", "", "", "", "2027-12-21"], "automatic", "493028191");
+    const id = read().id;
+    expect(read().cells.slice(1, 5)).toEqual(["Valid", "New driver", "Valid", "2027-12-21"]);
+    expect(activeClearinghousePath(read(), Date.UTC(2027, 5, 1))).toBe("pre_employment");
+    setCell("queries", id, preEmpPlan, "2027-12-07");
+    setCell("queries", id, annualStatus, "Applied");
+    setCell("queries", id, annualExpiry, "2028-12-11");
+    expect(read().cells[preEmpExpiry]).toBe("2027-12-21");
+    setCell("queries", id, annualStatus, "Valid");
+    expect(read().cells.slice(1, 5)).toEqual(["Valid", "2028-12-11", "Valid", "Old"]);
+    expect(read().cells[preEmpPlan]).toBe("");
+    expect(activeClearinghousePath(read())).toBe("annual");
+    setCell("queries", id, annualExpiry, "2028-12-12");
+    expect(queryHistoryOf(read()).filter((q) => q.lifecycle === "historical")).toEqual([
+      expect.objectContaining({
+        purpose: "pre_employment", expiryDate: "2027-12-21", futurePlan: "2027-12-07", status: "Valid",
+      }),
+    ]);
+  });
+
+  test("accepts quick onboarding and keeps both dates and statuses independent in manual mode", () => {
+    const read = addQueryRow(["Query Quick Save Fixture"], "automatic", "493028192");
+    const id = read().id;
+    expect(read().cells.slice(1, 4)).toEqual(["Valid", "New driver", "Missing"]);
+    setCell("queries", id, preEmpExpiry, "2027-02-30");
+    expect(read().cells[preEmpStatus]).toBe("Missing");
+    setCell("queries", id, preEmpExpiry, "2027-12-21");
+    expect(read().cells[preEmpStatus]).toBe("Valid");
+    setQueryEntryMode(id, "manual");
+    setCell("queries", id, annualExpiry, "2028-12-20");
+    expect(read().cells[preEmpExpiry]).toBe("2027-12-21");
+    setCell("queries", id, annualStatus, "Invalid");
+    setCell("queries", id, preEmpStatus, "Invalid");
+    setCell("queries", id, preEmpExpiry, "2027-12-22");
+    expect(read().cells.slice(1, 5)).toEqual(["Invalid", "2028-12-20", "Invalid", "2027-12-22"]);
+  });
+
+  test("keeps both manually entered dates at intake", () => {
+    const read = addQueryRow(
+      ["Manual Query Fixture", "Valid", "2028-10-21", "Invalid", "2027-12-20"],
+      "manual",
+      "493028193",
+    );
+    expect(read().queryEntryMode).toBe("manual");
+    expect(read().cells.slice(1, 5)).toEqual(["Valid", "2028-10-21", "Invalid", "2027-12-20"]);
+  });
+});
 
 describe("placeholders", () => {
   test("New driver / Old are placeholders; ISO dates are not", () => {
