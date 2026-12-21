@@ -625,7 +625,83 @@ SECTIONS.forEach((s) => {
   if (i >= 0) ACTIVE_IDX[s.id] = i;
 });
 
-export function setCell(sectionId: string, rowId: string, col: number, value: string) {
+type DriverInactivationRequest = {
+  sectionId: string;
+  rowId: string;
+  col: number;
+  driverId: string;
+  name: string;
+};
+
+type DriverInactivationChecklist = {
+  accident: "" | "yes" | "no";
+  query: "" | "submitted" | "follow-up" | "not-required";
+  loadStopRemoved: boolean;
+  dmvRemoved: boolean;
+};
+
+let pendingInactivation: DriverInactivationRequest | null = null;
+const inactivationListeners = new Set<() => void>();
+
+function setInactivationRequest(request: DriverInactivationRequest | null) {
+  pendingInactivation = request;
+  inactivationListeners.forEach((listener) => listener());
+}
+
+export function useDriverInactivationRequest() {
+  return useSyncExternalStore(
+    (listener) => {
+      inactivationListeners.add(listener);
+      return () => inactivationListeners.delete(listener);
+    },
+    () => pendingInactivation,
+    () => null,
+  );
+}
+
+export function cancelDriverInactivation() {
+  setInactivationRequest(null);
+}
+
+export function canConfirmDriverInactivation(checklist: DriverInactivationChecklist): boolean {
+  return (
+    checklist.loadStopRemoved &&
+    checklist.dmvRemoved &&
+    (checklist.accident === "no" || (checklist.accident === "yes" && checklist.query !== ""))
+  );
+}
+
+export function confirmDriverInactivation(
+  request: DriverInactivationRequest,
+  checklist: DriverInactivationChecklist,
+): boolean {
+  if (pendingInactivation !== request || !canConfirmDriverInactivation(checklist)) return false;
+  const row = rowsOf(state.sections[request.sectionId]).find((r) => r.id === request.rowId);
+  if (row?.driverId !== request.driverId) {
+    cancelDriverInactivation();
+    return false;
+  }
+  writeCell(request.sectionId, request.rowId, request.col, "Inactive");
+  cancelDriverInactivation();
+  return true;
+}
+
+/** Returns false when the proposed status change is waiting for the inactivation checklist. */
+export function setCell(sectionId: string, rowId: string, col: number, value: string): boolean {
+  if (ACTIVE_IDX[sectionId] === col && parseDriverStatus(value) === "inactive") {
+    const row = rowsOf(state.sections[sectionId]).find((r) => r.id === rowId);
+    if (row && parseDriverStatus(cellsOf(row)[col]) !== "inactive") {
+      setInactivationRequest({
+        sectionId, rowId, col, driverId: row.driverId, name: cellsOf(row)[0] || "this driver",
+      });
+      return false;
+    }
+  }
+  writeCell(sectionId, rowId, col, value);
+  return true;
+}
+
+function writeCell(sectionId: string, rowId: string, col: number, value: string) {
   update((d) => {
     const sec = d.sections[sectionId];
     if (!sec || !Array.isArray(sec.rows)) return d;

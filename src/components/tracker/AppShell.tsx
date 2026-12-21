@@ -1,3 +1,4 @@
+import { DriverInactivationDialog } from "./DriverInactivationDialog";
 import {
   createContext,
   useContext,
@@ -631,6 +632,7 @@ function AppShellInner({ children }: { children: ReactNode }) {
           )}
         </div>
       </main>
+      <DriverInactivationDialog />
     </div>
   );
 }
