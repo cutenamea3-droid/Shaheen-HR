@@ -66,7 +66,7 @@ test("tasks have priority, an in-app reminder, completion, and removable entries
   expect(toast).toHaveBeenCalledWith("Task reminder: Call dispatch", { description: "High priority" });
   fireEvent.click(screen.getByRole("button", { name: /Daily check-in/ }));
   fireEvent.click(screen.getByRole("checkbox", { name: /Call dispatch/ }));
-  fireEvent.click(screen.getByRole("button", { name: "Completed", exact: true }));
+  fireEvent.click(screen.getByRole("button", { name: "Completed" }));
   fireEvent.click(screen.getByRole("button", { name: "Remove Call dispatch" }));
   expect(screen.queryByText("Call dispatch")).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Undo" }));
