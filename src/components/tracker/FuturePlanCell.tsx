@@ -90,6 +90,7 @@ export function FuturePlanCell({
   suggestion,
   compact,
   driverCard,
+  sectionTable,
   placeholder = "Add future plan",
   row,
 }: {
@@ -103,6 +104,7 @@ export function FuturePlanCell({
   suggestion: FuturePlanSuggestion | null;
   compact?: boolean;
   driverCard?: boolean;
+  sectionTable?: boolean;
   placeholder?: string;
   row?: Row;
 }) {
@@ -112,20 +114,24 @@ export function FuturePlanCell({
       ? computeFuturePlanHighlight(rule, row, suggestion)
       : highlightFromSuggestionOnly(sectionId, planCol, suggestion);
 
+  const styled = driverCard || sectionTable;
+
   return (
     <div
       data-future-plan-cell
       className={cn(
         compact ? "space-y-1" : "space-y-1.5",
-        driverCard && "driver-card-plan space-y-2 rounded-xl border border-border border-s-4 border-s-primary/80 bg-accent/35 p-3",
+        styled && "driver-card-plan rounded-xl border border-border border-s-4 border-s-primary/80 bg-accent/35",
+        driverCard && "space-y-2 p-3",
+        sectionTable && "space-y-1.5 p-2",
       )}
     >
       <div
-        className={driverCard
+        className={styled
           ? "text-xs font-bold text-foreground"
           : "mb-0.5 text-[11px] font-semibold tracking-wide text-muted-foreground uppercase"}
       >
-        {driverCard ? "Saved plan" : "My Saved Future Plan"}
+        {styled ? "Saved plan" : "My Saved Future Plan"}
       </div>
       <EditableText
         value={value}
@@ -133,13 +139,14 @@ export function FuturePlanCell({
         boxed
         className={cn(
           "border-solid border-foreground/15 bg-background text-foreground",
+          sectionTable && "border-foreground/20 font-semibold",
           driverCard && "min-h-11 border-foreground/20 px-3 py-2 font-bold leading-normal",
         )}
         placeholder={placeholder}
       />
       {sectionId === "dmv" && row ? (
         <>
-          {driverCard ? (
+          {styled ? (
             <div data-dmv-lead-reminder className="flex flex-wrap items-center gap-1.5 text-xs font-semibold text-foreground">
               {suggestion?.leadDays != null ? `${suggestion.leadDays}-day reminder` : "DMV reminder lead time"}
               <TooltipProvider>
@@ -186,7 +193,7 @@ export function FuturePlanCell({
         planCol={planCol}
         reminderActionable={Boolean(highlight?.actionable)}
         suggestionTone={highlight?.suggestionTone ?? null}
-        {...(driverCard ? { driverCard: true } : {})}
+        {...(styled ? { driverCard: true } : {})}
         {...(compact ? { compact: true } : {})}
       />
     </div>

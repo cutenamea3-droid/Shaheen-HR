@@ -18,6 +18,9 @@ test("Inactive requires both removals, then upserts Inactive Drivers and syncs s
   fireEvent.change(screen.getByLabelText("Was this driver involved in an accident?"), {
     target: { value: "no" },
   });
+  fireEvent.change(screen.getByLabelText("Reason for inactivation (optional)"), {
+    target: { value: "End of contract" },
+  });
   fireEvent.click(screen.getByLabelText(/removed this driver from LoadStop/));
   expect(confirm).toBeDisabled();
   expect(getData()).toBe(before);
@@ -26,7 +29,9 @@ test("Inactive requires both removals, then upserts Inactive Drivers and syncs s
 
   const after = getData();
   expect(after.sections.dmv.rows.find((r) => r.id === row!.id)!.cells[aidx]).toBe("Inactive");
-  expect(after.sections.inactive.rows.some((r) => r.driverId === row!.driverId)).toBe(true);
+  expect(after.sections.inactive.rows.find((r) => r.driverId === row!.driverId)?.offboarding).toMatchObject({
+    reason: "End of contract", accident: false, dmvRemoved: true, loadStopRemoved: true,
+  });
 
   const midx = SECTIONS.find((s) => s.id === "medical")!.types.indexOf("active");
   const med = after.sections.medical.rows.find((r) => r.driverId === row!.driverId);

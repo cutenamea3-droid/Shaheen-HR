@@ -1255,6 +1255,16 @@ export function DataTable({
                               )}
                             </span>
                           )}
+                          {t === "name" && sectionId === "inactive" && row.offboarding && (
+                            <div className="mt-2 space-y-1 rounded-md border border-border bg-card p-2 text-xs">
+                              {row.offboarding.reason && (
+                                <p className="break-words"><strong>Reason:</strong> {row.offboarding.reason}</p>
+                              )}
+                              <p><strong>Accident:</strong> {row.offboarding.accident ? "Yes" : "No"}</p>
+                              <p>Removed from DMV enrollment: {row.offboarding.dmvRemoved ? "Yes" : "No"}</p>
+                              <p>Removed from LoadStop: {row.offboarding.loadStopRemoved ? "Yes" : "No"}</p>
+                            </div>
+                          )}
                           {t === "text" && (
                             <EditableText
                               value={v}
@@ -1285,6 +1295,7 @@ export function DataTable({
                               suggestion={suggestPlanForCell(sectionId, ci, row)}
                               row={row}
                               compact
+                              sectionTable
                             />
                           )}
                           {(t === "note" || t === "tempnote") && (
@@ -1293,6 +1304,12 @@ export function DataTable({
                               onSave={save}
                               boxed
                               tone={tone}
+                              className={cn(
+                                "border-solid text-sm placeholder:text-muted-foreground",
+                                !tone && (t === "tempnote"
+                                  ? "border-info/35 bg-info-soft/50"
+                                  : "border-primary/30 bg-accent/40"),
+                              )}
                               placeholder={
                                 t === "tempnote"
                                   ? "Add temporary reminder (never highlights)"
