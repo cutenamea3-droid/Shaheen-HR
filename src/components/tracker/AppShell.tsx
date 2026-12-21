@@ -1,4 +1,5 @@
 import { DriverInactivationDialog } from "./DriverInactivationDialog";
+import { ComplianceCheckIn } from "./ComplianceCheckIn";
 import {
   createContext,
   useContext,
@@ -633,6 +634,9 @@ function AppShellInner({ children }: { children: ReactNode }) {
         </div>
       </main>
       <DriverInactivationDialog />
+      {loaded && account.role === "admin" && !view && (
+        <ComplianceCheckIn key={account.user_id} accountId={account.user_id} data={deferredData} />
+      )}
     </div>
   );
 }

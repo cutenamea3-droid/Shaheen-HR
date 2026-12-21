@@ -510,6 +510,7 @@ import { Team } from "@/admin/components/hr/Team";
 import { SettingsPanel } from "@/admin/components/hr/Settings";
 import { TaskGate, Tasks } from "@/admin/components/hr/Tasks";
 import { AdminLockGate } from "@/admin/components/AdminLockGate";
+import { AttendanceCheckIn } from "@/admin/components/hr/AttendanceCheckIn";
 import { useAdminNav } from "@/admin/lib/admin-nav";
 import { useDensity } from "@/lib/density";
 
@@ -1055,6 +1056,7 @@ export function AdminApp() {
           ) : null}
         </div>
       </main>
+      {isAdmin && <AttendanceCheckIn key={email} accountEmail={email} />}
     </div>
   );
 }
