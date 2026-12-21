@@ -132,7 +132,7 @@ export function DrugTestRegister({ driverId, driverName }: { driverId: string; d
           <p className="text-xs text-muted-foreground">
             Records only (no PDF). CCF/MRO link by testing event id, then unique specimen + reason
             (collection vs MRO review dates/sites may differ). Matched means documents line up — not
-            Negative, clearance, or approval. Other Documents / medical / duty stay untouched.
+            Negative, clearance, or approval. Pre-Employment paperwork updates its linked Other Docs fields.
             Incomplete entries stay editable. Remove is soft-delete (recoverable). Same logic as the
             Drug Test Records sidebar page.
           </p>

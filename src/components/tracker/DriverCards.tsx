@@ -66,6 +66,7 @@ import { FuturePlanCell } from "./FuturePlanCell";
 import { ListScopeFilter } from "./ListScopeFilter";
 import { TempNotesBadge } from "./TempNotesBadge";
 import { DriverManageControls } from "./DriverManageControls";
+import { isLinkedPreEmploymentStatus } from "@/lib/driver-hr/preemployment-document-status";
 import { DrugTestRegister } from "./driver-hr/DrugTestRegister";
 import { HireDateField } from "./driver-hr/HireDateField";
 import { RateCardPanel } from "./driver-hr/RateCardPanel";
@@ -917,6 +918,9 @@ function SectionFields({ sectionId, row }: { sectionId: string; row: Row }) {
                   return exp != null ? cells[exp] : undefined;
                 })()}
               />
+            )}
+            {t === "status" && isLinkedPreEmploymentStatus(row, i) && (
+              <p className="mt-1 text-xs text-muted-foreground">Linked to Pre-Employment paperwork</p>
             )}
             {t === "active" && <ActiveToggle value={v} onSave={save} />}
             {t === "score" && (

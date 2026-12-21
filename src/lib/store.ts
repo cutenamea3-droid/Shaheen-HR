@@ -42,10 +42,16 @@ import {
   type ReturningDriverOpts,
 } from "./clearinghouse-queries";
 import type { QueryType } from "./sections";
+import {
+  withPreEmploymentDocuments,
+  type PreEmploymentChecklist,
+} from "./driver-hr/preemployment-document-status";
+import { subscribeDriverHrRefresh } from "./driver-hr/refresh-bus";
 import { getDriverDrugTestMode } from "./driver-hr/drug-test-mode";
 import { useDrugTestMock } from "./driver-hr/drug-test-mock";
 import {
   cloudLoad,
+  cloudPreEmploymentDocumentPresence,
   cloudSave,
   cloudStamp,
   hasPortalSession,
@@ -86,6 +92,11 @@ export const RECORD_HEADERS = [
 /** Index of Active/Inactive on record rows (Owner Operators etc.). */
 export const RECORD_ACTIVE_COL = 5;
 let state: AppData = buildSeed();
+let preEmploymentDocuments: PreEmploymentChecklist = new Map();
+let preEmploymentRequest = 0;
+let viewSource: AppData | undefined;
+let viewPresence: PreEmploymentChecklist | undefined;
+let viewSnapshot: AppData = state;
 let loaded = false;
 const listeners = new Set<() => void>();
 
@@ -447,6 +458,28 @@ async function pullCloud(force = false) {
   }
 }
 
+function setPreEmploymentDocuments(next: PreEmploymentChecklist) {
+  if (next.size === preEmploymentDocuments.size && [...next].every(([driverId, docs]) => {
+    const prior = preEmploymentDocuments.get(driverId);
+    return prior?.chainOfCustody === docs.chainOfCustody && prior.drugTest === docs.drugTest;
+  })) return;
+  preEmploymentDocuments = next;
+  emit();
+}
+
+async function refreshPreEmploymentDocuments() {
+  if (getDriverDrugTestMode() !== "secure") return;
+  const request = ++preEmploymentRequest;
+  try {
+    const signedIn = await hasPortalSession();
+    const next = signedIn ? await cloudPreEmploymentDocumentPresence() : new Map();
+    if (request === preEmploymentRequest) setPreEmploymentDocuments(next);
+  } catch {
+    // No current evidence on a failed load. Keep manual Other Docs values and retry on refresh.
+    if (request === preEmploymentRequest) setPreEmploymentDocuments(new Map());
+  }
+}
+
 let pollStarted = false;
 export function startCloudSync() {
   if (typeof window === "undefined" || pollStarted) return;
@@ -459,17 +492,31 @@ export function startCloudSync() {
   }
   pollStarted = true;
   subscribePortalAuth((signedIn) => {
-    if (signedIn) window.setTimeout(() => void pullCloud(true), 0);
-    else {
+    if (signedIn) {
+      window.setTimeout(() => {
+        void pullCloud(true);
+        void refreshPreEmploymentDocuments();
+      }, 0);
+    } else {
+      ++preEmploymentRequest;
+      setPreEmploymentDocuments(new Map());
       cloudReady = false;
       setSync("local");
     }
   });
   void pullCloud(true);
+  void refreshPreEmploymentDocuments();
+  subscribeDriverHrRefresh(() => void refreshPreEmploymentDocuments());
+  setInterval(() => {
+    if (document.visibilityState === "visible") void refreshPreEmploymentDocuments();
+  }, 15_000);
   setInterval(() => {
     if (document.visibilityState === "visible") void pullCloud();
   }, 4000);
-  window.addEventListener("focus", () => void pullCloud());
+  window.addEventListener("focus", () => {
+    void pullCloud();
+    void refreshPreEmploymentDocuments();
+  });
 }
 
 export function loadFromStorage() {
@@ -520,13 +567,22 @@ export function getData() {
   return state;
 }
 
+function getViewSnapshot(): AppData {
+  if (viewSource !== state || viewPresence !== preEmploymentDocuments) {
+    viewSource = state;
+    viewPresence = preEmploymentDocuments;
+    viewSnapshot = withPreEmploymentDocuments(state, preEmploymentDocuments);
+  }
+  return viewSnapshot;
+}
+
 export function useData() {
   return useSyncExternalStore(
     (l) => {
       listeners.add(l);
       return () => listeners.delete(l);
     },
-    () => state,
+    getViewSnapshot,
     () => state,
   );
 }

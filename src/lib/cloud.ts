@@ -1,5 +1,6 @@
 // Driver Compliance uses its own Supabase client and account records.
 import { supabase } from "@/integrations/supabase/client";
+import type { PreEmploymentDocumentPresence } from "./driver-hr/preemployment-document-status";
 
 export const PORTAL_EMAIL = "hr.compliance@gmail.com";
 export const LEGACY_PASSWORD_PREFIX = "Shaheen-Driver-Portal::";
@@ -304,6 +305,21 @@ export async function updatePortalPassword(password: string, isOwner: boolean): 
     password: isOwner ? LEGACY_PASSWORD_PREFIX + password : password,
   });
   if (error) throw new Error(error.message);
+}
+
+export async function cloudPreEmploymentDocumentPresence() {
+  const { data, error } = await db.rpc("driver_preemployment_document_presence");
+  if (error) throw new Error(error.message);
+  const result = new Map<string, PreEmploymentDocumentPresence>();
+  if (!Array.isArray(data)) return result;
+  for (const row of data) {
+    if (typeof row?.driver_id !== "string" || !row.driver_id) continue;
+    result.set(row.driver_id, {
+      chainOfCustody: row.chain_of_custody === true,
+      drugTest: row.drug_test === true,
+    });
+  }
+  return result;
 }
 
 export async function cloudStamp() {
