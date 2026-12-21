@@ -37,11 +37,16 @@ import {
   applyAnnualQueryType,
   applyArchiveCurrentQueries,
   applyReturningDriverPeriod,
+  editClearinghouseQueryCell,
+  initializeNewDriverQueries,
+  isNewDriverQueryPlaceholder,
+  NEW_DRIVER_QUERY_EXPIRY,
+  QUERIES_COLS,
   queriesRowDriverName,
   typeLabel,
   type ReturningDriverOpts,
 } from "./clearinghouse-queries";
-import type { QueryType } from "./sections";
+import type { QueryType, Row } from "./sections";
 import {
   withPreEmploymentDocuments,
   type PreEmploymentChecklist,
@@ -703,6 +708,7 @@ export function setCell(sectionId: string, rowId: string, col: number, value: st
             ? cells.slice()
             : [...cells, ...Array(col - cells.length + 1).fill("")];
         next[col] = value == null ? "" : typeof value === "string" ? value : String(value);
+        if (sectionId === "queries") return editClearinghouseQueryCell(r, next, col);
         return { ...r, cells: next };
       }),
     };
@@ -773,6 +779,7 @@ export function addDriver(
     cdl?: string;
     licenseState?: string;
     californiaConfirmed?: boolean;
+    queryEntryMode?: Row["queryEntryMode"];
   },
 ): AddDriverResult {
   const valuesMap = values && typeof values === "object" && !Array.isArray(values) ? values : {};
@@ -822,6 +829,7 @@ export function addDriver(
       if (!prev || !Array.isArray(prev.rows)) continue;
       // Defense: never append a second compliance row for this brand-new id (shouldn't exist).
       if (wouldCreateSameIdMultiRow({ ...d, sections }, sid, driverId)) continue;
+      const queryEntryMode = sid === "queries" ? opts?.queryEntryMode : undefined;
       sections[sid] = {
         ...prev,
         rows: [
@@ -829,7 +837,8 @@ export function addDriver(
           {
             id: sid + "_" + uid(),
             driverId,
-            cells,
+            cells: queryEntryMode === "automatic" ? initializeNewDriverQueries(cells) : cells,
+            ...(queryEntryMode ? { queryEntryMode } : {}),
             addedAt,
             // New via wizard → exclusive onboarding list until "Move to Active Drivers".
             rosterKind: "new" as RosterKind,
@@ -907,6 +916,27 @@ export function setDmvEnrollment(rowId: string, patch: DmvEnrollmentPatch) {
       /* never block saves */
     }
   }
+}
+
+export function setQueryEntryMode(rowId: string, queryEntryMode: NonNullable<Row["queryEntryMode"]>) {
+  update((d) => {
+    const queries = d.sections.queries;
+    const row = rowsOf(queries).find((r) => r.id === rowId);
+    if (!queries || !row || row.queryEntryMode === queryEntryMode) return d;
+    const cells = cellsOf(row);
+    const status = cells[QUERIES_COLS.annualStatus]?.trim().toLowerCase();
+    const expiry = cells[QUERIES_COLS.annualExpiry]?.trim();
+    if (
+      queryEntryMode === "automatic" && row.rosterKind === "new" &&
+      (!status || status === "missing" || status === "valid") &&
+      (!expiry || isNewDriverQueryPlaceholder(expiry))
+    ) {
+      cells[QUERIES_COLS.annualStatus] = "Valid";
+      cells[QUERIES_COLS.annualExpiry] = NEW_DRIVER_QUERY_EXPIRY;
+    }
+    const rows = queries.rows.map((r) => r === row ? { ...r, cells, queryEntryMode } : r);
+    return { ...d, sections: { ...d.sections, queries: { ...queries, rows } } };
+  });
 }
 
 /**

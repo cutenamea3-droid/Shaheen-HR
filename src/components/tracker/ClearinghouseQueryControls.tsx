@@ -7,13 +7,15 @@ import {
   annualQueryTypeOf,
   consentLabel,
   designationLabel,
+  isNewDriverQueryPlaceholder,
   lifecycleLabel,
   purposeLabel,
+  QUERIES_COLS,
   queryHistoryOf,
   typeLabel,
 } from "@/lib/clearinghouse-queries";
-import { setAnnualQueryType, startReturningDriverPeriod } from "@/lib/store";
-import type { QueryType, Row } from "@/lib/sections";
+import { setAnnualQueryType, setQueryEntryMode, startReturningDriverPeriod } from "@/lib/store";
+import { cellsOf, type QueryType, type Row } from "@/lib/sections";
 import { cn } from "@/lib/utils";
 
 /**
@@ -32,6 +34,9 @@ export function ClearinghouseQueryControls({
 }) {
   const view = useViewMode();
   const annualType = annualQueryTypeOf(row);
+  const automatic = row.queryEntryMode === "automatic";
+  const waitingForAnnual =
+    automatic && isNewDriverQueryPlaceholder(cellsOf(row)[QUERIES_COLS.annualExpiry]);
   const path = activeClearinghousePath(row);
   const pathLabel = activePathLabel(row);
   const history = queryHistoryOf(row);
@@ -71,14 +76,14 @@ export function ClearinghouseQueryControls({
           disabled={view}
           onClick={() => setAnnualQueryType(row.id, annualType === "full" ? null : "full")}
         />
-        {annualType == null ? (
+        {annualType == null && !waitingForAnnual ? (
           <span
             data-ch-needs-review
             className="inline-flex h-6 items-center rounded-full bg-warn-soft px-2 text-[11px] font-bold leading-none text-warn"
           >
             Needs Review
           </span>
-        ) : !view ? (
+        ) : annualType != null && !view ? (
           <button
             type="button"
             data-ch-type-reset
@@ -100,6 +105,17 @@ export function ClearinghouseQueryControls({
       </div>
 
       <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+        {!view && (
+          <label className="inline-flex items-center gap-1 text-[11px] font-semibold text-foreground">
+            <input
+              type="checkbox"
+              checked={!automatic}
+              className="size-3 accent-primary"
+              onChange={(e) => setQueryEntryMode(row.id, e.target.checked ? "manual" : "automatic")}
+            />
+            Manual entry
+          </label>
+        )}
         {showHistory ? (
           <button
             type="button"
