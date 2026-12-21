@@ -391,6 +391,18 @@
 .dark .tracker-profile-section-h {
   background-color: color-mix(in oklab, var(--muted) 90%, var(--card));
 }
+.driver-file-sections .tracker-profile-section-h {
+  background-color: color-mix(in oklab, var(--accent) 44%, var(--card));
+  color: var(--foreground);
+  font-size: 1.1rem;
+  line-height: 1.4;
+  padding-block: 0.65rem;
+}
+.driver-card-plan [data-dmv-enrollment] button[aria-pressed="false"] {
+  border-color: color-mix(in oklab, var(--foreground) 25%, var(--border));
+  background-color: var(--card);
+  color: var(--foreground);
+}
 .dark .tracker-manage-panel {
   border-color: var(--border);
   background-color: var(--card);
