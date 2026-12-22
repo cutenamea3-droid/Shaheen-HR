@@ -169,26 +169,18 @@ export function buildResumePdf(portraitImage?: string) {
   return doc;
 }
 
-async function loadPortrait(): Promise<string> {
-  const image = new Image();
-  image.src = PROFILE.portraitUrl;
-  await image.decode();
-  const size = 480;
-  const cropSize = Math.min(image.naturalWidth, image.naturalHeight);
-  const x = (image.naturalWidth - cropSize) / 2;
-  const y = (image.naturalHeight - cropSize) * 0.24;
-  const canvas = document.createElement("canvas");
-  canvas.width = size;
-  canvas.height = size;
-  const context = canvas.getContext("2d");
-  if (!context) throw new Error("Could not prepare the CV portrait.");
-  context.beginPath();
-  context.arc(size / 2, size / 2, size / 2, 0, Math.PI * 2);
-  context.clip();
-  context.drawImage(image, x, y, cropSize, cropSize, 0, 0, size, size);
-  return canvas.toDataURL("image/png");
-}
+export const RESUME_DOWNLOAD_PATH = "/cv/yousaf-shahzad-resume.pdf";
 
 export async function downloadResumePdf() {
-  buildResumePdf(await loadPortrait()).save("Yousaf-Shahzad-CV.pdf");
+  const response = await fetch(RESUME_DOWNLOAD_PATH, { cache: "no-cache" });
+  if (!response.ok) throw new Error("Could not download the resume.");
+
+  const pdf = await response.blob();
+  if (await pdf.slice(0, 5).text() !== "%PDF-") throw new Error("Resume file is invalid.");
+  const url = URL.createObjectURL(pdf);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = "Yousaf-Shahzad-CV.pdf";
+  link.click();
+  window.setTimeout(() => URL.revokeObjectURL(url), 15_000);
 }
