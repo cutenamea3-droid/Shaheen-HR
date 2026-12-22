@@ -74,6 +74,15 @@ describe("Public CV and downloadable résumé", () => {
     expect(pdf.output("arraybuffer").byteLength).toBeGreaterThan(20000);
   });
 
+  it("publishes the same approved downloadable PDF from both public roots", async () => {
+    const { RESUME_DOWNLOAD_PATH } = await import("@/cv/resume-pdf");
+    const file = RESUME_DOWNLOAD_PATH.slice(1);
+    const embedded = readFileSync(resolve(process.cwd(), "public", file));
+    const standalone = readFileSync(resolve(process.cwd(), "cv-site/public", file));
+    expect(embedded.subarray(0, 5).toString()).toBe("%PDF-");
+    expect(standalone.equals(embedded)).toBe(true);
+  });
+
   it("publishes the expanded work history and the consolidated sales role", () => {
     const current = EXPERIENCE.find((job) => job.current);
     expect(current?.details.map((group) => group.heading)).toEqual([
