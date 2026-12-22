@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState, type PointerEvent } from "react";
 import { BellOff, Bot, Check, ClipboardList, ExternalLink, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { DashboardPersonalTasks, useDashboardTasks } from "./DashboardPersonalTasks";
@@ -12,6 +12,27 @@ export type CheckInQuestion = {
 
 const SNOOZE_MINUTES = 30;
 const QUIET_MS = 60 * 60_000;
+const DRAG_THRESHOLD = 5;
+const LAUNCHER_MARGIN = 8;
+
+type LauncherPosition = { x: number; y: number };
+
+function readLauncherPosition(key: string): LauncherPosition | null {
+  try {
+    const saved = JSON.parse(localStorage.getItem(key) ?? "null");
+    if (Number.isFinite(saved?.x) && Number.isFinite(saved?.y)) return saved;
+  } catch {
+    // A launcher can still be moved when browser storage is unavailable.
+  }
+  return null;
+}
+
+function fitLauncher({ x, y }: LauncherPosition, { width, height }: DOMRect): LauncherPosition {
+  return {
+    x: Math.max(LAUNCHER_MARGIN, Math.min(x, window.innerWidth - width - LAUNCHER_MARGIN)),
+    y: Math.max(LAUNCHER_MARGIN, Math.min(y, window.innerHeight - height - LAUNCHER_MARGIN)),
+  };
+}
 
 function readQuietUntil(storageKey: string) {
   try {
@@ -69,6 +90,76 @@ export function DashboardCheckIn({
   const panelId = useId();
   const tasks = useDashboardTasks(storageKey, quietUntil);
   const remaining = questions.filter(({ id }) => !done.includes(id)).length;
+  const canPrompt = !open && remaining > 0 && !quietUntil && !remindAt;
+  const positionKey = `${storageKey}:launcher-position`;
+  const [position, setPosition] = useState(() => readLauncherPosition(positionKey));
+  const [dragging, setDragging] = useState(false);
+  const launcher = useRef<HTMLDivElement>(null);
+  const gesture = useRef<{
+    id: number;
+    start: LauncherPosition;
+    rect: DOMRect;
+    latest: LauncherPosition | null;
+  } | null>(null);
+  const suppressClick = useRef(false);
+
+  useEffect(() => {
+    if (open) return;
+    function fitPosition() {
+      const rect = launcher.current?.getBoundingClientRect();
+      if (!rect) return;
+      setPosition((current) => {
+        if (!current) return current;
+        const next = fitLauncher(current, rect);
+        return next.x === current.x && next.y === current.y ? current : next;
+      });
+    }
+    fitPosition();
+    window.addEventListener("resize", fitPosition);
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(fitPosition);
+    if (launcher.current) observer?.observe(launcher.current);
+    return () => {
+      window.removeEventListener("resize", fitPosition);
+      observer?.disconnect();
+    };
+  }, [open]);
+
+  function startDrag(event: PointerEvent<HTMLButtonElement>) {
+    suppressClick.current = false;
+    if (open || !event.isPrimary || event.button !== 0 || !launcher.current) return;
+    gesture.current = {
+      id: event.pointerId,
+      start: { x: event.clientX, y: event.clientY },
+      rect: launcher.current.getBoundingClientRect(),
+      latest: null,
+    };
+    event.currentTarget.setPointerCapture(event.pointerId);
+  }
+
+  function moveLauncher(event: PointerEvent<HTMLButtonElement>) {
+    const drag = gesture.current;
+    if (!drag || drag.id !== event.pointerId || open) return;
+    const dx = event.clientX - drag.start.x;
+    const dy = event.clientY - drag.start.y;
+    if (!drag.latest && Math.hypot(dx, dy) < DRAG_THRESHOLD) return;
+    if (!drag.latest) setDragging(true);
+    drag.latest = fitLauncher({ x: drag.rect.left + dx, y: drag.rect.top + dy }, drag.rect);
+    setPosition(drag.latest);
+  }
+
+  function finishDrag(event: PointerEvent<HTMLButtonElement>) {
+    const drag = gesture.current;
+    if (!drag || drag.id !== event.pointerId) return;
+    gesture.current = null;
+    if (!drag.latest) return;
+    suppressClick.current = true;
+    setDragging(false);
+    try {
+      localStorage.setItem(positionKey, JSON.stringify(drag.latest));
+    } catch {
+      // Keep the selected position for this visit.
+    }
+  }
 
   useEffect(() => {
     if (!remaining || quietUntil > Date.now()) return;
@@ -119,9 +210,13 @@ export function DashboardCheckIn({
     }
   }
 
-  const roaming = !open && remaining > 0 && !quietUntil && !remindAt;
+  const roaming = canPrompt && !position;
+  const parked = !open ? position : null;
   return (
-    <div className={`tracker-no-print fixed right-3 bottom-3 z-30 flex max-w-[calc(100vw-1.5rem)] flex-col items-end gap-2 sm:right-5 sm:bottom-5 ${roaming ? "check-in-roaming" : ""}`}>
+    <div
+      ref={launcher}
+      style={parked ? { left: parked.x, top: parked.y, right: "auto", bottom: "auto" } : undefined}
+      className={`tracker-no-print fixed right-3 bottom-3 z-30 flex max-w-[calc(100vw-1.5rem)] flex-col items-end gap-2 sm:right-5 sm:bottom-5 ${roaming ? "check-in-roaming" : ""}`}>
       {open && (
         <section
           id={panelId}
@@ -189,14 +284,23 @@ export function DashboardCheckIn({
         <Button
           aria-expanded={open}
           aria-controls={open ? panelId : undefined}
-          onClick={() => setOpen(!open)}
-          className="min-h-12 rounded-full border-2 border-amber-600/70 px-4 shadow-lg"
+          onPointerDown={startDrag}
+          onPointerMove={moveLauncher}
+          onPointerUp={finishDrag}
+          onPointerCancel={finishDrag}
+          onLostPointerCapture={finishDrag}
+          onClick={(event) => {
+            if (!event.detail || !suppressClick.current) setOpen(!open);
+            suppressClick.current = false;
+          }}
+          title={open ? undefined : "Click to open or drag to move"}
+          className={`min-h-12 rounded-full border-2 border-amber-600/70 px-4 shadow-lg ${open ? "" : `touch-none select-none ${dragging ? "cursor-grabbing" : "cursor-grab"}`}`}
         >
           {open ? <ClipboardList className="size-5" /> : <Bot className="size-6" />}
           Daily check-in
           {remaining > 0 && <span className="rounded-full bg-red-900 px-2 py-1 text-base font-extrabold leading-none text-white"> ({remaining})</span>}
         </Button>
-        {roaming && (
+        {canPrompt && (
           <Button type="button" variant="outline" size="icon" className="rounded-full bg-card shadow" onClick={stopDisturbing}
             aria-label="Stop disturbing me for 1 hour" title="Stop disturbing me for 1 hour">
             <BellOff className="size-4" />
