@@ -116,7 +116,7 @@ function drawTable(
   doc: jsPDF,
   y: number,
   title: string,
-  head: CellDef[],
+  head: (string | CellDef)[],
   rows: Cell[][],
   weights: number[],
   numericFrom?: number,
