@@ -5,6 +5,7 @@ import {
   dailyAttendance, dailyCombined, dailyPerformance, downloadCsv, downloadExcel, downloadPdf, downloadPayrollCsv,
   monthlyAttendance, monthlyOvertime, monthlyPerformance, type Table,
 } from "@/admin/lib/reports";
+import { downloadStandaloneMonthlyPdf } from "@/admin/lib/standalone-monthly-pdf";
 import { downloadMonthlyPdf, loadLogoDataUrl, type MonthlyPdfMode } from "@/admin/lib/monthly-pdf";
 import { downloadDailyPdf } from "@/admin/lib/daily-pdf";
 import type { DailyReportKind } from "@/admin/lib/daily-pdf-model";
@@ -580,9 +581,9 @@ export function Reports() {
             )}
           </div>
 
-          <Card title="Monthly attendance" sub="Days, hours, late, over break, miss punches, leaves, notes" make={() => monthlyAttendance(data, month)} name={`monthly-attendance-${month}`} />
-          <Card title="Monthly performance" sub="Rating counts, violation days, notes" make={() => monthlyPerformance(data, month)} name={`monthly-performance-${month}`} />
-          <Card title="Overtime & additional days" sub="OT and HR-marked Additional Days only (never auto from Sunday)" make={() => monthlyOvertime(data, month)} name={`monthly-overtime-${month}`} />
+          <Card title="Monthly attendance" sub="Days, hours, late, over break, miss punches, leaves, notes" make={() => monthlyAttendance(data, month)} name={`monthly-attendance-${month}`} onPdf={() => downloadStandaloneMonthlyPdf(data, { kind: "attendance", month, company })} />
+          <Card title="Monthly performance" sub="Rating counts, violation days, notes" make={() => monthlyPerformance(data, month)} name={`monthly-performance-${month}`} onPdf={() => downloadStandaloneMonthlyPdf(data, { kind: "performance", month, company })} />
+          <Card title="Overtime & additional days" sub="OT and HR-marked Additional Days only (never auto from Sunday)" make={() => monthlyOvertime(data, month)} name={`monthly-overtime-${month}`} onPdf={() => downloadStandaloneMonthlyPdf(data, { kind: "overtime", month, company })} />
         </div>
       </section>
     </div>
