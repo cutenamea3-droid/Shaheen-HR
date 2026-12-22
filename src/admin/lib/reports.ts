@@ -173,7 +173,7 @@ export const shortName = (n: unknown) => {
 
 const list = (items: string[]) => (items.length ? `${items.length}\n${items.join("\n")}` : "0");
 
-export function monthlyAttendance(data: Data, month: string): Table[] {
+export function monthlyAttendance(data: Data, month: string, options?: { fullNoteNames?: boolean }): Table[] {
   const rows: Cell[][] = [];
   const notes: Cell[][] = [];
   rosterEmployees(data).forEach((e, i) => {
@@ -207,7 +207,7 @@ export function monthlyAttendance(data: Data, month: string): Table[] {
     ]);
     m.filter((x) => x.rec.note || x.p?.note).forEach((x) =>
       notes.push([
-        C(shortName(e.name)),
+        C(options?.fullNoteNames ? e.name : shortName(e.name)),
         C(shortDate(x.d)),
         C(x.rec.note, x.rec.note ? "note" : undefined),
         C(x.p?.note ?? "", x.p?.note ? "note" : undefined),
@@ -224,7 +224,7 @@ export function monthlyAttendance(data: Data, month: string): Table[] {
   ];
 }
 
-export function monthlyPerformance(data: Data, month: string): Table[] {
+export function monthlyPerformance(data: Data, month: string, options?: { fullNoteNames?: boolean }): Table[] {
   const rows: Cell[][] = [];
   const notes: Cell[][] = [];
   rosterEmployees(data).forEach((e, i) => {
@@ -245,7 +245,7 @@ export function monthlyPerformance(data: Data, month: string): Table[] {
     ]);
     m.filter((x) => x.p?.note).forEach((x) =>
       notes.push([
-        C(shortName(e.name)),
+        C(options?.fullNoteNames ? e.name : shortName(e.name)),
         C(shortDate(x.d)),
         C(x.p?.rating ? RATING_LABEL[x.p.rating] : "—", ratingTone(x.p!.rating)),
         C(x.p!.note, "note"),
