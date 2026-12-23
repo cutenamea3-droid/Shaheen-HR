@@ -19,3 +19,11 @@ export function driverRateCardModeLabel(mode: DriverRateCardMode = getDriverRate
     ? "Secure backend (admin-only rate table)"
     : "Mock session only — rates not persisted to cloud";
 }
+
+/** New onboarding wage cards can use secure storage independently of legacy cards. */
+export function getOnboardingWageMode(): DriverRateCardMode {
+  if (isPreviewIsolated()) return "mock";
+  return import.meta.env.VITE_DRIVER_NEW_WAGE_STORAGE_SECURE === "1"
+    ? "secure"
+    : getDriverRateCardMode();
+}

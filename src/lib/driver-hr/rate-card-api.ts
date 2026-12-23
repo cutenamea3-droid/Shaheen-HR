@@ -1,15 +1,17 @@
 /**
  * Shared Rate Card API — mock by default; secure when flag + migration applied.
  */
-import { getDriverRateCardMode } from "./rate-card-mode";
+import { getDriverRateCardMode, getOnboardingWageMode } from "./rate-card-mode";
 import { useRateCardMock } from "./rate-card-mock";
 import { secureGetRateCard, secureUpsertRateCard } from "./rate-card-secure";
 import {
   emptyRateCard,
   normalizeRateInput,
+  RATE_PAY_METHOD_OPTIONS,
   type DriverRateCard,
   type RatePayMethod,
 } from "./rate-card-types";
+import { normalizeWageRate, WAGE_RATE_FIELDS } from "./required-wages";
 import { recordSensitiveAudit } from "./sensitive-audit";
 import { notifyDriverHrRefresh, subscribeDriverHrRefresh } from "./refresh-bus";
 
@@ -91,4 +93,48 @@ export function subscribeRateCardMock(listener: () => void): () => void {
 
 export function peekRateCardMock(driverId: string): DriverRateCard {
   return useRateCardMock.getState().get(driverId);
+}
+
+/** A failed secure read must stay distinguishable from an empty wage card. */
+export async function getOnboardingWages(driverId: string): Promise<DriverRateCard> {
+  if (getOnboardingWageMode() === "secure") return secureGetRateCard(driverId);
+  return peekRateCardMock(driverId);
+}
+
+export async function saveOnboardingWages(
+  previous: DriverRateCard,
+  values: FormData,
+  actor: string,
+): Promise<DriverRateCard> {
+  const edits = new Map<string, string>();
+  for (const { key, label } of WAGE_RATE_FIELDS) {
+    const next = normalizeWageRate(key, String(values.get(key) ?? ""));
+    if (next === null) {
+      throw new Error(key === "stopCount"
+        ? "Number of stops must be a whole number of zero or more."
+        : label + " must be a nonnegative number.");
+    }
+    if (next !== (previous.rates?.[key] ?? "")) edits.set(key, next);
+  }
+  const method = String(values.get("payMethod") ?? "") as RatePayMethod;
+  if (!RATE_PAY_METHOD_OPTIONS.some(({ value }) => method === value)) {
+    throw new Error("Choose a valid pay method.");
+  }
+
+  // Merge just the edited fields with the latest secure record. Legacy keys are preserved.
+  const secure = getOnboardingWageMode() === "secure";
+  const current = await getOnboardingWages(previous.driverId);
+  if (!edits.size && method === previous.payMethod) return current;
+  const rates = { ...current.rates };
+  for (const [key, value] of edits) {
+    if (value === "") delete rates[key];
+    else rates[key] = value;
+  }
+  const payMethod = method === previous.payMethod ? current.payMethod : method;
+  const card = secure
+    ? await secureUpsertRateCard({ ...current, rates, payMethod })
+    : useRateCardMock.getState().upsert(previous.driverId, { rates, payMethod });
+  recordSensitiveAudit({ actor, action: "rate_card_upsert", driverId: previous.driverId });
+  if (secure) notifyDriverHrRefresh();
+  return card;
 }

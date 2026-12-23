@@ -148,7 +148,7 @@ export function AddDriverDialog({ open, onOpenChange }: { open: boolean; onOpenC
           <DialogHeader>
             <DialogTitle className="font-display text-2xl text-primary-foreground">Add New Driver</DialogTitle>
             <DialogDescription className="text-base text-primary-foreground/90">
-              Enter the driver’s name, license number, and the issuing state printed on the card.
+              Enter the driver’s name, license number, and the issuing state printed on the card. You can complete the Rate Card after saving.
             </DialogDescription>
           </DialogHeader>
           <div className="mt-4 flex flex-wrap gap-2">
