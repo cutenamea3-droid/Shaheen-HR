@@ -54,7 +54,7 @@ const CommandDialog = ({ children, contentClassName, commandKey, filter, ...prop
           <DialogTitle className="sr-only">Smart Driver Finder</DialogTitle>
           <Command
             key={commandKey}
-            filter={filter}
+            {...(filter ? { filter } : {})}
             className="flex min-h-0 flex-1 flex-col [&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:font-medium [&_[cmdk-group-heading]]:text-muted-foreground [&_[cmdk-group]:not([hidden])_~[cmdk-group]]:pt-0 [&_[cmdk-group]]:px-2 [&_[cmdk-input-wrapper]_svg]:h-5 [&_[cmdk-input-wrapper]_svg]:w-5 [&_[cmdk-input]]:h-12 [&_[cmdk-item]]:px-2 [&_[cmdk-item]]:py-3 [&_[cmdk-item]_svg]:h-5 [&_[cmdk-item]_svg]:w-5"
           >
             {children}
