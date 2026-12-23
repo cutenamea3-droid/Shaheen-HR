@@ -169,9 +169,3 @@ export function buildFinderDrivers(data: AppData): FinderDriver[] {
       return asN(a.name).localeCompare(asN(b.name), undefined, { sensitivity: "base" });
     });
 }
-
-/** cmdk value string — name, CDL, and stable driver ID. */
-export function finderSearchValue(d: FinderDriver): string {
-  const asN = (v: unknown) => (v == null ? "" : typeof v === "string" ? v : String(v));
-  return `${asN(d.name)} ${asN(d.cdl)} ${asN(d.driverId)}`;
-}

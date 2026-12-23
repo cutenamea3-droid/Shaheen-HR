@@ -5,10 +5,10 @@ import { expect, test } from "vitest";
 import { applyRosterKind, applyDriverClass } from "@/lib/driver-meta";
 import {
   buildFinderDrivers,
-  finderSearchValue,
   formatExpiringLabel,
   formatScopeShort,
 } from "@/lib/quick-find";
+import { buildDriverSearchIndex, driverSearch } from "@/lib/driver-search";
 import { buildSeed, SECTIONS, type AppData, type Row } from "@/lib/sections";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -43,8 +43,9 @@ test("buildFinderDrivers indexes name, CDL, id and real meta from seed", () => {
   const withCdl = list.find((d) => d.cdl.trim().length > 0);
   expect(withCdl).toBeTruthy();
   expect(withCdl!.expiryChecked).toBe(true);
-  expect(finderSearchValue(withCdl!)).toContain(withCdl!.driverId);
-  expect(finderSearchValue(withCdl!)).toContain(withCdl!.name);
+  const entry = buildDriverSearchIndex(data).get(withCdl!.driverId);
+  expect(driverSearch(withCdl!.driverId)(entry)).toBe(1);
+  expect(driverSearch(withCdl!.name)(entry)).toBe(1);
 
   // Every entry has stable id; selecting would navigate by that id only.
   for (const d of list.slice(0, 30)) {
@@ -102,7 +103,7 @@ test("missing docs counted from Other Docs status cells only", () => {
 
 test("QuickFind UI keeps Search drivers placeholder and read-only actions", () => {
   const src = readFileSync(resolve(process.cwd(), "src/components/tracker/QuickFind.tsx"), "utf8");
-  expect(src).toMatch(/Search drivers by name, CDL, or ID/);
+  expect(src).toMatch(/Search drivers by name, CDL, phone, or ID/);
   expect(src).toMatch(/Open Driver Card/);
   expect(src).toMatch(/Driver Information/);
   expect(src).toMatch(/View Alerts/);

@@ -27,6 +27,7 @@ import {
   rowIssueSurfaceClass,
   statusExpiryCol,
 } from "@/lib/alerts";
+import { buildDriverSearchIndex, driverSearch } from "@/lib/driver-search";
 import { suggestPlanForCell } from "@/lib/plan-dates";
 import { isNewDriver, listScopeOf, matchesListScope, type ListScope } from "@/lib/driver-meta";
 import {
@@ -277,6 +278,8 @@ export function DataTable({
     for (const a of analyzed) c[listScopeOf(data, a.row.driverId)]++;
     return c;
   }, [analyzed, data]);
+  const searchIndex = useMemo(() => buildDriverSearchIndex(data), [data]);
+  const matchSearch = driverSearch(asText(q));
   const rows = analyzed
     .filter((a) => {
       // reactivated drivers no longer appear in Inactive Drivers
@@ -314,11 +317,10 @@ export function DataTable({
           return false;
         }
       }
-      if (asText(q).trim()) {
-        const s = asText(q).toLowerCase();
-        return cellsOf(a.row).some((c) => asText(c).toLowerCase().includes(s));
-      }
-      return true;
+      const searchableCells = asText(q).trim()
+        ? cellsOf(a.row).filter((_, column) => def.types[column] !== "secret")
+        : [];
+      return matchSearch(searchIndex.get(a.row.driverId), searchableCells) > 0;
     })
     .sort((a, b) =>
       // A–Z by the driver's main name, same in every section (display only; stored order unchanged)
@@ -340,11 +342,7 @@ export function DataTable({
   }, [data, sec, sectionId, nameOf, listScope, safeRows]);
   const showMissing = listScope !== "new" && filter === "all" && !alertsOnly;
   const shownMissing = showMissing
-    ? missing.filter((m) => {
-        const asText = (v: unknown) => (v == null ? "" : typeof v === "string" ? v : String(v));
-        const needle = asText(q).trim().toLowerCase();
-        return !needle || asText(m.name).toLowerCase().includes(needle);
-      })
+    ? missing.filter((m) => matchSearch(searchIndex.get(m.driverId)) > 0)
     : [];
   type Item =
     { kind: "row"; a: (typeof rows)[number] } | { kind: "missing"; driverId: string; name: string };
@@ -1395,7 +1393,7 @@ export function DataTable({
                   colSpan={def.types.length + 2}
                   className="p-10 text-center text-lg text-muted-foreground"
                 >
-                  No rows match.
+                  No rows match the search and current filters.
                 </td>
               </tr>
             )}
