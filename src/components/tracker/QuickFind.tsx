@@ -12,11 +12,11 @@ import {
 import { cn } from "@/lib/utils";
 import {
   buildFinderDrivers,
-  finderSearchValue,
   formatExpiringLabel,
   formatScopeShort,
   type FinderDriver,
 } from "@/lib/quick-find";
+import { buildDriverSearchIndex, driverSearch } from "@/lib/driver-search";
 import { useData } from "@/lib/store";
 
 const STATUS_BADGE: Record<FinderDriver["employmentLabel"], string> = {
@@ -54,6 +54,8 @@ export function QuickFind() {
     const list = buildFinderDrivers(data);
     return Array.isArray(list) ? list : [];
   }, [data]);
+
+  const searchIndex = useMemo(() => buildDriverSearchIndex(data), [data]);
 
   function close() {
     setPicked(null);
@@ -106,6 +108,7 @@ export function QuickFind() {
 
       <CommandDialog
         open={open}
+        filter={picked ? undefined : (driverId, query) => driverSearch(query)(searchIndex.get(driverId))}
         commandKey={picked ? `actions-${picked.driverId}` : "results"}
         onOpenChange={(v) => {
           if (!v && picked) {
@@ -128,20 +131,20 @@ export function QuickFind() {
           <p className="mt-1 text-[13px] leading-snug text-primary-foreground/80">
             {picked
               ? `Choose where to open ${picked.name || "this driver"} — selection never edits records.`
-              : "Search by name, CDL, or driver ID. Enter opens the Driver Card; then pick Info, Alerts, or Docs."}
+              : "Search by name, CDL, phone, or driver ID. Select a driver to choose Card, Info, Alerts, or Docs."}
           </p>
         </div>
 
         {!picked ? (
           <>
-            <CommandInput placeholder="Search drivers by name, CDL, or ID…" autoFocus />
+            <CommandInput placeholder="Search drivers by name, CDL, phone, or ID…" autoFocus />
             <CommandList className="max-h-[min(58vh,480px)]">
               <CommandEmpty>No drivers found.</CommandEmpty>
               <CommandGroup heading="Drivers">
                 {drivers.map((d) => (
                   <CommandItem
                     key={d.driverId}
-                    value={finderSearchValue(d)}
+                    value={d.driverId}
                     onSelect={() => setPicked(d)}
                     className="items-start gap-3 py-2.5 aria-selected:bg-secondary data-[selected=true]:bg-secondary"
                   >

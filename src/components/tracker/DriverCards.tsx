@@ -30,6 +30,7 @@ import {
   type ExpFilter,
   type RowIssueBorderKind,
 } from "@/lib/alerts";
+import { buildDriverSearchIndex, driverSearch } from "@/lib/driver-search";
 import { suggestPlanForCell } from "@/lib/plan-dates";
 import { countTempNotes, listScopeOf, matchesListScope, type ListScope } from "@/lib/driver-meta";
 import { dateOfHireOf, formatHireDateDisplay, lengthOfService } from "@/lib/driver-hr/hire-date";
@@ -271,7 +272,9 @@ export function DriverCards({
     return c;
   }, [allDrivers]);
 
+  const searchIndex = useMemo(() => buildDriverSearchIndex(data), [data]);
   const drivers = useMemo(() => {
+    const matchSearch = driverSearch(asText(q));
     return (
       allDrivers
         .filter((d) => matchesListScope(data, d.driverId, listScope))
@@ -285,13 +288,9 @@ export function DriverCards({
         .filter((d) => !issuesOnly || d.issues > 0)
         // Temp notes filter is UI-only — never an issue/alert category.
         .filter((d) => !tempNotesOnly || countTempNotes(data, d.driverId) > 0)
-        .filter((d) =>
-          `${asText(d.name)} ${asText(d.cdl)} ${asText(d.phone)} ${asText(d.state)}`
-            .toLowerCase()
-            .includes(asText(q).trim().toLowerCase()),
-        )
+        .filter((d) => matchSearch(searchIndex.get(d.driverId), [d.state]) > 0)
     );
-  }, [allDrivers, data, q, statusFilter, listScope, exp, tempNotesOnly, issuesOnly]);
+  }, [allDrivers, data, q, statusFilter, listScope, exp, tempNotesOnly, issuesOnly, searchIndex]);
 
   // Quick Find / deep link: clear filters, open sheet, scroll+flash the row.
   useEffect(() => {
@@ -660,7 +659,7 @@ export function DriverCards({
             })}
           </tbody>
         </table>
-        {!drivers.length && <p className="p-4 text-muted-foreground">No drivers found.</p>}
+        {!drivers.length && <p className="p-4 text-muted-foreground">No drivers match the search and current filters.</p>}
       </div>
 
       <Sheet open={!!open} onOpenChange={(o) => !o && setOpenId(null)}>
