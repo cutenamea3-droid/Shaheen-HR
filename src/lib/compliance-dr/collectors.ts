@@ -7,8 +7,9 @@ import { listPortalAccounts, listPortalActivity } from "@/lib/cloud";
 import { listDrugTestsForDrivers } from "@/lib/driver-hr/drug-test-api";
 import { getDriverDrugTestMode } from "@/lib/driver-hr/drug-test-mode";
 import { useDrugTestMock } from "@/lib/driver-hr/drug-test-mock";
-import { getRateCard } from "@/lib/driver-hr/rate-card-api";
-import { getDriverRateCardMode } from "@/lib/driver-hr/rate-card-mode";
+import { secureGetRateCard } from "@/lib/driver-hr/rate-card-secure";
+import { wageDriverIds } from "@/lib/driver-hr/required-wages";
+import { getDriverRateCardMode, getOnboardingWageMode } from "@/lib/driver-hr/rate-card-mode";
 import { useRateCardMock } from "@/lib/driver-hr/rate-card-mock";
 import { SECTIONS } from "@/lib/sections";
 import { getData, getDirtySectionIdsForTests } from "@/lib/store";
@@ -92,21 +93,20 @@ async function defaultListDrug(
 async function defaultListRates(
   driverIds: string[],
 ): Promise<{ cards: unknown[]; error: string | null; mode: "mock" | "secure" | "none" }> {
-  const mode = getDriverRateCardMode();
-  if (mode === "secure") {
-    const cards: unknown[] = [];
-    let error: string | null = null;
-    for (const id of driverIds) {
-      try {
-        cards.push(await getRateCard(id, "compliance-dr-backup"));
-      } catch (e) {
-        error = e instanceof Error ? e.message : "rate card fetch failed";
-      }
+  const legacySecure = getDriverRateCardMode() === "secure";
+  const secureIds = getOnboardingWageMode() === "secure" ? wageDriverIds(getData()) : new Set();
+  const cards: unknown[] = [];
+  let error: string | null = null;
+  for (const id of driverIds) {
+    try {
+      cards.push(legacySecure || secureIds.has(id)
+        ? await secureGetRateCard(id)
+        : useRateCardMock.getState().get(id));
+    } catch (e) {
+      error = e instanceof Error ? e.message : "rate card fetch failed";
     }
-    return { cards, error, mode: "secure" };
   }
-  const cards = driverIds.map((id) => useRateCardMock.getState().get(id));
-  return { cards, error: null, mode: "mock" };
+  return { cards, error, mode: legacySecure || secureIds.size ? "secure" : "mock" };
 }
 
 async function defaultFetchAttachment(

@@ -296,6 +296,8 @@ export interface Row {
   driverClass?: DriverClass;
   /** Onboarding category. "new" = exclusive New Drivers list. Missing = roster. */
   rosterKind?: RosterKind;
+  /** Wage checklist applies only to drivers created after the requirement was introduced. */
+  wageDetailsRequired?: true;
   /** Full history of Company ↔ Owner Operator changes (no delete/recreate). */
   classHistory?: ClassHistoryEntry[];
   /** History of New ↔ roster (Move to Active / reverse). */

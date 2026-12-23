@@ -72,6 +72,8 @@ import { DriverManageControls } from "./DriverManageControls";
 import { isLinkedPreEmploymentStatus } from "@/lib/driver-hr/preemployment-document-status";
 import { DrugTestRegister } from "./driver-hr/DrugTestRegister";
 import { HireDateField } from "./driver-hr/HireDateField";
+import { wageDriverIds } from "@/lib/driver-hr/required-wages";
+import { OnboardingWageCard, useOnboardingWageCards, wageCardIssue } from "./driver-hr/OnboardingWageCard";
 import { RateCardPanel } from "./driver-hr/RateCardPanel";
 
 const asText = (v: unknown) => (v == null ? "" : typeof v === "string" ? v : String(v));
@@ -238,6 +240,9 @@ export function DriverCards({
 
   const duplicateWarnings = useMemo(() => findDuplicateDriverWarnings(data), [data]);
 
+  const canViewWages = useOptionalPortalAccount()?.account.role === "admin";
+  const wageIds = useMemo(() => wageDriverIds(data), [data]);
+  const wageCards = useOnboardingWageCards(wageIds, canViewWages);
   const allDrivers = useMemo(() => {
     const asName = (v: unknown) =>
       (v == null ? "" : typeof v === "string" ? v : String(v)).trim();
@@ -250,7 +255,7 @@ export function DriverCards({
           name: m.name,
           active: m.active,
           status: m.status,
-          issues: m.issues,
+          issues: m.issues + (wageIds.has(driverId) && wageCardIssue(wageCards?.get(driverId)) ? 1 : 0),
           issueBorder: m.issueBorder,
           phone: m.phone,
           cdl: m.cdl,
@@ -264,7 +269,7 @@ export function DriverCards({
       .sort((a, b) =>
         asName(a.name).localeCompare(asName(b.name), undefined, { sensitivity: "base" }),
       );
-  }, [data]);
+  }, [data, wageIds, wageCards]);
 
   const scopeCounts = useMemo(() => {
     const c: Record<ListScope, number> = { company: 0, owner_operator: 0, new: 0 };
@@ -447,6 +452,8 @@ export function DriverCards({
           <tbody>
             {drivers.map((d) => {
               const pct = d.completion.percent;
+              const wageIssue = wageIds.has(d.driverId) ? wageCardIssue(wageCards?.get(d.driverId)) : undefined;
+              const wageLoading = canViewWages && wageIds.has(d.driverId) && !wageCards?.has(d.driverId);
               const dup = duplicateWarningForDriver(duplicateWarnings, d.driverId);
               const mute = alertsMuteBanner(d.status);
               return (
@@ -597,10 +604,11 @@ export function DriverCards({
                       </div>
                     )}
                     <div
-                      className={cn("mt-1 text-sm font-bold", d.issues ? "text-danger" : "text-ok")}
+                      className={cn("mt-1 text-sm font-bold", d.issues ? "text-danger" : wageLoading ? "text-muted-foreground" : "text-ok")}
                     >
-                      {d.issues ? `${d.issues} action item${d.issues > 1 ? "s" : ""}` : "All clear"}
+                      {d.issues ? `${d.issues} action item${d.issues > 1 ? "s" : ""}` : wageLoading ? "Checking wage details…" : "All clear"}
                     </div>
+                    {wageIssue && <p className="mt-1 text-xs font-bold text-danger">{wageIssue}</p>}
                   </td>
                   <td className="tracker-no-print px-4 py-3">
                     <div className="flex flex-wrap items-center gap-2">
@@ -677,6 +685,7 @@ export function DriverCards({
               name={open.name}
               cdl={open.cdl}
               completion={open.completion}
+              wageCard={wageIds.has(open.driverId) ? <OnboardingWageCard key={open.driverId} card={wageCards?.get(open.driverId)} /> : undefined}
               duplicate={duplicateWarningForDriver(duplicateWarnings, open.driverId) ?? null}
             />
           )}
@@ -692,12 +701,14 @@ function DriverFile({
   cdl,
   completion,
   duplicate,
+  wageCard,
 }: {
   driverId: string;
   name: string;
   cdl: string;
   completion: DriverProfileCompletion;
   duplicate: DuplicateDriverWarning | null;
+  wageCard?: React.ReactNode;
 }) {
   const safeName = name == null ? "" : typeof name === "string" ? name : String(name);
   const safeCdl = cdl == null ? "" : typeof cdl === "string" ? cdl : String(cdl);
@@ -816,7 +827,7 @@ function DriverFile({
           </div>
         </section>
         <HireDateField driverId={driverId} />
-        <RateCardPanel driverId={driverId} />
+        {wageCard ?? <RateCardPanel driverId={driverId} />}
         <DrugTestRegister driverId={driverId} driverName={safeName} />
         {CARD_SECTIONS.map((def) => {
           const row = primaryRowForDriver(data, def.id, driverId);

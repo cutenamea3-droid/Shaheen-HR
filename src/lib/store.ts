@@ -929,6 +929,7 @@ export function addDriver(
             addedAt,
             // New via wizard → exclusive onboarding list until "Move to Active Drivers".
             rosterKind: "new" as RosterKind,
+            wageDetailsRequired: true as const,
             driverClass: "company" as DriverClass,
           },
         ],

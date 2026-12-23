@@ -4,7 +4,7 @@
  */
 
 import { getDriverDrugTestMode } from "@/lib/driver-hr/drug-test-mode";
-import { getDriverRateCardMode } from "@/lib/driver-hr/rate-card-mode";
+import { getDriverRateCardMode, getOnboardingWageMode } from "@/lib/driver-hr/rate-card-mode";
 import { SECTIONS } from "@/lib/sections";
 import { extractAttachmentUrls, safeAttachmentFilename } from "./attachments";
 import { createDefaultCollectors } from "./collectors";
@@ -312,6 +312,7 @@ export async function buildCompleteArchive(opts: DrBuildOptions = {}): Promise<D
     viteModes: {
       drugTestsSecure: getDriverDrugTestMode() === "secure",
       rateCardSecure: getDriverRateCardMode() === "secure",
+      onboardingWagesSecure: getOnboardingWageMode() === "secure",
     },
   };
   await push("application-version.json", jsonBytes(appVersion), "application/json");
