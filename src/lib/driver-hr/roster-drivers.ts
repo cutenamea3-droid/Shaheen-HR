@@ -38,7 +38,7 @@ export function listRosterDrivers(data: AppData): RosterDriverRef[] {
   );
 }
 
-export function filterRosterDrivers(drivers: RosterDriverRef[], q: unknown): RosterDriverRef[] {
+export function filterRosterDrivers<T extends RosterDriverRef>(drivers: T[], q: unknown): T[] {
   const list = Array.isArray(drivers) ? drivers : [];
   const needle = (q == null ? "" : typeof q === "string" ? q : String(q)).trim().toLowerCase();
   if (!needle) return list;

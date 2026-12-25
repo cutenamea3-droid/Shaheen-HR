@@ -69,8 +69,8 @@ describe("Isolated PGlite Driver Rate/Drug SQL (admin + ordinary)", () => {
       CREATE SCHEMA IF NOT EXISTS auth;
       CREATE TABLE IF NOT EXISTS auth.users (id uuid PRIMARY KEY, email text);
       INSERT INTO auth.users (id, email) VALUES
-        ('${adminId}', 'hr.compliance@gmail.com'),
-        ('${ordinaryId}', 'driver.user@example.com')
+        ('${adminId}', 'admin@example.test'),
+        ('${ordinaryId}', 'driver-user@example.test')
       ON CONFLICT DO NOTHING;
 
       CREATE OR REPLACE FUNCTION auth.uid()
@@ -97,8 +97,8 @@ describe("Isolated PGlite Driver Rate/Drug SQL (admin + ordinary)", () => {
         active boolean NOT NULL DEFAULT true
       );
       INSERT INTO public.driver_portal_accounts (user_id, email, display_name, role, active) VALUES
-        ('${adminId}', 'hr.compliance@gmail.com', 'HR owner', 'admin', true),
-        ('${ordinaryId}', 'driver.user@example.com', 'Standard', 'standard', true);
+        ('${adminId}', 'admin@example.test', 'HR owner', 'admin', true),
+        ('${ordinaryId}', 'driver-user@example.test', 'Standard', 'standard', true);
 
       CREATE OR REPLACE FUNCTION public.driver_portal_is_admin()
       RETURNS boolean
@@ -118,6 +118,7 @@ describe("Isolated PGlite Driver Rate/Drug SQL (admin + ordinary)", () => {
 
     await exec(db, stripAuthUserFks(migrationSql("20261106140000_driver_rate_cards_secure.sql")));
     await exec(db, stripAuthUserFks(migrationSql("20261106140100_driver_drug_tests_secure.sql")));
+    await exec(db, migrationSql("20261225120000_driver_drug_paperwork_reviews.sql"));
   }, 60_000);
 
   it("get/list are VOLATILE (not STABLE) because they write audit", async () => {
@@ -143,7 +144,7 @@ describe("Isolated PGlite Driver Rate/Drug SQL (admin + ordinary)", () => {
     let drugRows: { id: string; testing_event_id: string; specimen_id: string; deleted_at: string | null }[] = [];
     let auditCountBefore = 0;
 
-    await asUser(db, adminId, "hr.compliance@gmail.com", async () => {
+    await asUser(db, adminId, "admin@example.test", async () => {
       const before = await db.query<{ c: number }>(`SELECT count(*)::int AS c FROM driver_sensitive_audit_log`);
       auditCountBefore = before.rows[0]!.c;
 
@@ -253,7 +254,7 @@ describe("Isolated PGlite Driver Rate/Drug SQL (admin + ordinary)", () => {
   });
 
   it("ordinary user is denied rate/drug RPCs; table SELECT blocked by RLS", async () => {
-    await asUser(db, ordinaryId, "driver.user@example.com", async () => {
+    await asUser(db, ordinaryId, "driver-user@example.test", async () => {
       await expect(
         db.query(`SELECT * FROM driver_rate_card_get($1)`, ["drv-a"]),
       ).rejects.toThrow(/Admin Driver Compliance/);
@@ -282,7 +283,7 @@ describe("Isolated PGlite Driver Rate/Drug SQL (admin + ordinary)", () => {
       ON CONFLICT (id) DO NOTHING;
     `);
     const before = await db.query<{ data: unknown }>(`SELECT data FROM tracker_sections WHERE id='dmv'`);
-    await asUser(db, adminId, "hr.compliance@gmail.com", async () => {
+    await asUser(db, adminId, "admin@example.test", async () => {
       await db.query(`SELECT * FROM driver_rate_card_get($1)`, ["drv-a"]);
       await db.query(`SELECT * FROM driver_drug_test_list($1)`, ["drv-a"]);
     });
@@ -292,7 +293,7 @@ describe("Isolated PGlite Driver Rate/Drug SQL (admin + ordinary)", () => {
 
   it("rejects cross-driver testing_event_id and duplicate active FD/MR; soft-delete frees slot", async () => {
     const te = "cccccccc-cccc-cccc-cccc-cccccccccccc";
-    await asUser(db, adminId, "hr.compliance@gmail.com", async () => {
+    await asUser(db, adminId, "admin@example.test", async () => {
       await db.query(
         `SELECT * FROM driver_drug_test_add($1,$2,$3,$4,$5,$6,$7,$8::uuid)`,
         ["drv-guard", "federal_drug", "777", "Random", "Lab", "2024-03-01", "", te],
@@ -349,7 +350,7 @@ describe("Isolated PGlite Driver Rate/Drug SQL (admin + ordinary)", () => {
     const teSpec = "eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee";
     const teR1 = "ffffffff-ffff-ffff-ffff-ffffffffffff";
     const teR2 = "12121212-1212-1212-1212-121212121212";
-    await asUser(db, adminId, "hr.compliance@gmail.com", async () => {
+    await asUser(db, adminId, "admin@example.test", async () => {
       await db.query(
         `SELECT * FROM driver_drug_test_add($1,$2,$3,$4,$5,$6,$7,$8::uuid)`,
         ["drv-pair", "federal_drug", "A1", "Random", "C1", "2024-04-01", "", teMiss],
@@ -422,4 +423,37 @@ describe("Isolated PGlite Driver Rate/Drug SQL (admin + ordinary)", () => {
       2,
     );
   });
+  it("saves admin review separately and invalidates it when source records change", async () => {
+    const add = (kind: string, date: string) => db.query<{ id: string; updated_at: string }>(
+      "SELECT id, updated_at::text FROM driver_drug_test_add($1,$2,$3,$4,$5,$6,$7,$8)",
+      ["review-fixture", kind, "00123", "Pre-Employment", "Fixture", date, "", null],
+    );
+    const confirm = "SELECT * FROM driver_drug_paperwork_confirm($1,$2,$3,$4)";
+    const list = "SELECT * FROM driver_drug_paperwork_reviews_list()";
+    let ids: string[] = [];
+    await asUser(db, adminId, "admin@example.test", async () => {
+      const ccf = (await add("federal_drug", "2026-06-04")).rows[0]!;
+      const mro = (await add("medical_review", "2026-06-03")).rows[0]!;
+      ids = [ccf.id, mro.id, ccf.updated_at, mro.updated_at];
+      expect((await db.query(confirm, ids)).rows).toHaveLength(1);
+      expect((await db.query(confirm, ids)).rows).toHaveLength(1);
+      expect((await db.query(list)).rows).toHaveLength(1);
+      const original = await db.query<{ event_date: string; notes: string }>(
+        "SELECT event_date,notes FROM driver_drug_test_events WHERE id=$1", [mro.id],
+      );
+      expect(original.rows).toEqual([{ event_date: "2026-06-03", notes: "" }]);
+    });
+    await asUser(db, ordinaryId, "ordinary@example.test", async () => {
+      await expect(db.query(list)).rejects.toThrow("Admin Driver Compliance");
+      await expect(db.query(confirm, ids)).rejects.toThrow("Admin Driver Compliance");
+    });
+    await db.query("UPDATE driver_drug_test_events SET updated_at = updated_at + interval '1 second' WHERE id=$1", [ids[1]]);
+    await asUser(db, adminId, "admin@example.test", async () => {
+      expect((await db.query(list)).rows).toHaveLength(0);
+      await expect(db.query(confirm, ids)).rejects.toThrow("records changed");
+    });
+    const audit = await db.query("SELECT * FROM driver_sensitive_audit_log WHERE action='drug_paperwork_review_ok' AND driver_id='review-fixture'");
+    expect(audit.rows).toHaveLength(1);
+  });
+
 });
