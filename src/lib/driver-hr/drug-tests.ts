@@ -41,6 +41,7 @@ export const DRUG_REASON_SUGGESTIONS = [
  */
 export type DrugPairStatus =
   | "matched"
+  | "reviewed"
   | "missing_fd"
   | "missing_mr"
   | "review_needed"
@@ -51,6 +52,7 @@ export type DrugPairStatus =
 
 export const DRUG_PAIR_STATUS_LABEL: Record<DrugPairStatus, string> = {
   matched: "Matched",
+  reviewed: "Reviewed · OK",
   missing_fd: "Missing CCF",
   missing_mr: "Missing MRO",
   review_needed: "Review Needed",
@@ -63,6 +65,7 @@ export const DRUG_PAIR_STATUS_LABEL: Record<DrugPairStatus, string> = {
 /** Primary filter statuses shown in Drug Test Records UI. */
 export const DRUG_PAIR_STATUS_PRIMARY: DrugPairStatus[] = [
   "matched",
+  "reviewed",
   "missing_fd",
   "missing_mr",
   "review_needed",
@@ -148,6 +151,8 @@ export interface DrugTestEvent {
   eventDate: string;
   notes: string;
   createdAt: number;
+  /** Exact server version for paperwork review confirmations. */
+  updatedAt?: string;
   /** Soft-delete timestamp (ms). Active rows omit / 0. */
   deletedAt?: number;
 }
@@ -167,6 +172,7 @@ export interface DrugPairRow {
   /** True when view-model paired across distinct testing_event_id values. */
   logicalPair?: boolean;
   warning?: string;
+  reviewedAt?: string;
 }
 
 export function newTestingEventId(): string {
@@ -341,7 +347,7 @@ export function pairDrugTestEvents(events: DrugTestEvent[]): DrugPairRow[] {
     if (f.used) continue;
     const tid = asDrugText(f.ev.testingEventId).trim();
     if (!tid) continue;
-    const m = mrs.find((x) => !x.used && asDrugText(x.ev.testingEventId).trim() === tid);
+    const m = mrs.find((x) => !x.used && x.ev.driverId === f.ev.driverId && asDrugText(x.ev.testingEventId).trim() === tid);
     if (!m) continue;
     f.used = true;
     m.used = true;
@@ -364,6 +370,7 @@ export function pairDrugTestEvents(events: DrugTestEvent[]): DrugPairRow[] {
 
   /** Classic key pairing only when ids are not both set to different testing events. */
   const classicCompatible = (a: DrugTestEvent, b: DrugTestEvent) => {
+    if (a.driverId !== b.driverId) return false;
     const ta = asDrugText(a.testingEventId).trim();
     const tb = asDrugText(b.testingEventId).trim();
     if (ta && tb && ta !== tb) return false; // independent testing events

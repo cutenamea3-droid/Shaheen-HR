@@ -22,6 +22,7 @@ import {
 /** Pair-status chips — borders + alert theme (Missing CCF/MRO red; review/incomplete amber; Matched green). */
 export const DRUG_STATUS_TONE: Record<DrugPairStatus, string> = {
   matched: "border border-ok/40 bg-ok-soft text-ok",
+  reviewed: "border border-ok/40 bg-ok-soft text-ok",
   missing_fd: "border border-danger/40 bg-danger-soft text-danger",
   missing_mr: "border border-danger/40 bg-danger-soft text-danger",
   review_needed: "border border-warn/40 bg-warn-soft text-warn",
@@ -56,6 +57,7 @@ export function DrugTestEventEditor({
   showAddAnother = false,
   compact = false,
   enablePairing = false,
+  fixedKind = false,
   existingEvents = [],
   driverId = "",
   pairingHint,
@@ -74,6 +76,7 @@ export function DrugTestEventEditor({
   compact?: boolean;
   /** Smart Hybrid pairing radios (Add New only). */
   enablePairing?: boolean;
+  fixedKind?: boolean;
   existingEvents?: DrugTestEvent[];
   driverId?: string;
   pairingHint?: string | null | undefined;
@@ -315,7 +318,7 @@ export function DrugTestEventEditor({
           <span className="mb-1 block font-bold text-muted-foreground">Doc type</span>
           <select
             value={kind}
-            disabled={disabled || busy}
+            disabled={disabled || busy || fixedKind}
             onChange={(e) => setKind(parseDrugDocKind(e.target.value) || ("" as const))}
             className={fieldCls}
           >
@@ -325,7 +328,7 @@ export function DrugTestEventEditor({
           </select>
         </label>
         <label className={labelCls}>
-          <span className="mb-1 block font-bold text-muted-foreground">Collection / event date</span>
+          <span className="mb-1 block font-bold text-muted-foreground">{kind === "medical_review" ? "MRO review date" : "Collection / event date"}</span>
           <input
             ref={eventDateRef}
             data-testid="drug-event-date"

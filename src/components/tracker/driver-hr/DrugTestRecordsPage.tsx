@@ -2,12 +2,25 @@
  * Sidebar Drug Test Records — searchable multi-driver register.
  * Same secure RPCs as the in-card Drug panel. Matched ≠ clearance.
  */
-import { useEffect, useMemo, useState } from "react";
-import { Bell, ChevronDown, Eye, Lock, Pencil, Plus, RotateCcw, Search, Trash2, X } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  Bell,
+  ChevronDown,
+  Eye,
+  Lock,
+  Pencil,
+  Plus,
+  RotateCcw,
+  Search,
+  Trash2,
+  X,
+} from "lucide-react";
 import { toast } from "sonner";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
 import { useOptionalPortalAccount } from "@/components/tracker/LockGate";
 import { useViewMode } from "@/lib/viewmode";
+import { buildDriverSearchIndex, driverSearch } from "@/lib/driver-search";
 import { useData } from "@/lib/store";
 import {
   addDrugTestEvent,
@@ -26,6 +39,7 @@ import {
   getDriverDrugTestMode,
 } from "@/lib/driver-hr/drug-test-mode";
 import {
+  listManualMatchOptions,
   resolvePairing,
   type MatchCandidate,
   type PairingMode,
@@ -38,7 +52,6 @@ import {
   countDrugPairIssues,
   filterDrugPairs,
   formatDrugDocKind,
-  listLinkableOpposites,
   newTestingEventId,
   pairDrugTestEvents,
   type DrugDocKind,
@@ -46,6 +59,16 @@ import {
   type DrugPairStatus,
   type DrugTestEvent,
 } from "@/lib/driver-hr/drug-tests";
+import {
+  applyPaperworkReviews,
+  canConfirmPaperwork,
+  preEmploymentGaps,
+  type DrugPaperworkReview,
+} from "@/lib/driver-hr/drug-paperwork-review";
+import {
+  secureConfirmDrugPaperwork,
+  secureListDrugPaperworkReviews,
+} from "@/lib/driver-hr/drug-test-secure";
 import { filterRosterDrivers, listRosterDrivers } from "@/lib/driver-hr/roster-drivers";
 import {
   DrugTestEventEditor,
@@ -70,6 +93,17 @@ export function DrugTestRecordsPage() {
   const persistOk = canPersistDrugTests();
   const blocked = drugTestPersistBlockedReason(mode);
 
+  const actionTrigger = useRef<HTMLElement | null>(null);
+  const rememberTrigger = () => {
+    if (document.activeElement instanceof HTMLElement)
+      actionTrigger.current = document.activeElement;
+  };
+  const [reviews, setReviews] = useState<DrugPaperworkReview[]>([]);
+  const [reviewsAvailable, setReviewsAvailable] = useState(false);
+  const [confirming, setConfirming] = useState(false);
+  const [showCoverage, setShowCoverage] = useState(false);
+  const [coverageQuery, setCoverageQuery] = useState("");
+  const [addReason, setAddReason] = useState("");
   const [events, setEvents] = useState<DrugTestEvent[]>([]);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -92,6 +126,8 @@ export function DrugTestRecordsPage() {
     driverId: string;
     testingEventId: string;
     kind: DrugDocKind;
+    specimenId: string;
+    reason: string;
   } | null>(null);
   const [pendingRestore, setPendingRestore] = useState<{ id: string; label: string } | null>(null);
   const [ambiguousCandidates, setAmbiguousCandidates] = useState<MatchCandidate[] | undefined>();
@@ -106,9 +142,11 @@ export function DrugTestRecordsPage() {
   }, [roster]);
 
   useEffect(() => {
+    let request = 0;
     let alive = true;
     const reload = () => {
-      if (!persistOk) {
+      const current = ++request;
+      if (!isAdmin || !persistOk) {
         if (alive) {
           setEvents([]);
           setLoadError(blocked);
@@ -117,11 +155,16 @@ export function DrugTestRecordsPage() {
         return;
       }
       setLoading(true);
-      void listDrugTestsForDrivers(
-        roster.map((d) => d.driverId),
-        actor,
-      ).then((res) => {
-        if (!alive) return;
+      void Promise.all([
+        listDrugTestsForDrivers(
+          roster.map((d) => d.driverId),
+          actor,
+        ),
+        secureListDrugPaperworkReviews().catch(() => null),
+      ]).then(([res, savedReviews]) => {
+        if (!alive || current !== request) return;
+        setReviewsAvailable(savedReviews !== null);
+        if (savedReviews) setReviews(savedReviews);
         setEvents(Array.isArray(res.events) ? res.events : []);
         setLoadError(res.error);
         setLoading(false);
@@ -133,7 +176,7 @@ export function DrugTestRecordsPage() {
       alive = false;
       unsub();
     };
-  }, [roster, actor, persistOk, blocked]);
+  }, [roster, actor, persistOk, blocked, isAdmin]);
 
   const safeEvents = Array.isArray(events) ? events : [];
 
@@ -163,8 +206,42 @@ export function DrugTestRecordsPage() {
         sensitivity: "base",
       });
     });
-    return rows;
-  }, [safeEvents, nameById]);
+    return applyPaperworkReviews(rows, reviews);
+  }, [safeEvents, nameById, reviews]);
+
+  const coverage = useMemo(() => preEmploymentGaps(roster, pairsByDriver), [roster, pairsByDriver]);
+  const shownCoverage = filterRosterDrivers(coverage, coverageQuery);
+  const currentViewRow = viewRow
+    ? (pairsByDriver.find((row) => row.driverId === viewRow.driverId && row.id === viewRow.id) ??
+      viewRow)
+    : null;
+
+  const confirmReview = async (row: TableRow) => {
+    if (
+      !isAdmin ||
+      view ||
+      !persistOk ||
+      !reviewsAvailable ||
+      confirming ||
+      !canConfirmPaperwork(row) ||
+      !row.federal ||
+      !row.medical
+    )
+      return;
+    setConfirming(true);
+    try {
+      const saved = await secureConfirmDrugPaperwork(row.federal, row.medical);
+      setReviews((current) => [
+        ...current.filter((r) => r.ccfId !== saved.ccfId || r.mroId !== saved.mroId),
+        saved,
+      ]);
+      toast.success("Paperwork review confirmed");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not confirm review");
+    } finally {
+      setConfirming(false);
+    }
+  };
 
   const reasonOptions = useMemo(() => {
     const s = new Set<string>();
@@ -191,14 +268,14 @@ export function DrugTestRecordsPage() {
 
   /** Real totals from loaded events (not filter-scoped). */
   const totalEvents = pairsByDriver.length;
-  const totalDrivers = useMemo(() => new Set(pairsByDriver.map((r) => r.driverId)).size, [pairsByDriver]);
+  const totalDrivers = useMemo(
+    () => new Set(pairsByDriver.map((r) => r.driverId)).size,
+    [pairsByDriver],
+  );
   const showingEvents = filtered.length;
   const showingDrivers = useMemo(() => new Set(filtered.map((r) => r.driverId)).size, [filtered]);
   const isFiltered =
-    asDrugText(q).trim() !== "" ||
-    statusFilter !== "all" ||
-    reasonFilter !== "all" ||
-    onlyIssues;
+    asDrugText(q).trim() !== "" || statusFilter !== "all" || reasonFilter !== "all" || onlyIssues;
 
   const grouped = useMemo(() => {
     if (!groupByDriver) return null;
@@ -215,10 +292,12 @@ export function DrugTestRecordsPage() {
     });
   }, [filtered, groupByDriver, nameById]);
 
-  const driverChoices = useMemo(
-    () => filterRosterDrivers(roster, driverPickQ),
-    [roster, driverPickQ],
-  );
+  const driverIndex = useMemo(() => buildDriverSearchIndex(data), [data]);
+  const driverChoices = useMemo(() => {
+    const matches = driverSearch(driverPickQ);
+    return roster.filter(({ driverId, name }) =>
+      driverId === pickedDriverId || matches(driverIndex.get(driverId), [name]) > 0);
+  }, [driverIndex, driverPickQ, pickedDriverId, roster]);
 
   const clearPairingFeedback = () => {
     setAmbiguousCandidates(undefined);
@@ -232,14 +311,13 @@ export function DrugTestRecordsPage() {
     setDriverPickQ("");
     setPickedDriverId("");
     setAddKind("federal_drug");
+    setAddReason("");
     clearPairingFeedback();
   };
 
   const driverEvents = useMemo(
     () =>
-      pickedDriverId
-        ? safeEvents.filter((e) => e.driverId === pickedDriverId && !e.deletedAt)
-        : [],
+      pickedDriverId ? safeEvents.filter((e) => e.driverId === pickedDriverId && !e.deletedAt) : [],
     [safeEvents, pickedDriverId],
   );
 
@@ -374,14 +452,18 @@ export function DrugTestRecordsPage() {
       return;
     }
     const sameTe =
-      asDrugText(row.federal.testingEventId).trim() === asDrugText(row.medical.testingEventId).trim() &&
+      asDrugText(row.federal.testingEventId).trim() ===
+        asDrugText(row.medical.testingEventId).trim() &&
       asDrugText(row.federal.testingEventId).trim() !== "";
     if (sameTe) {
       toast.message("Already linked on the same testing event.");
       return;
     }
-    const target = asDrugText(row.federal.testingEventId).trim() || asDrugText(row.medical.testingEventId).trim();
-    const moving = asDrugText(row.federal.testingEventId).trim() === target ? row.medical : row.federal;
+    const target =
+      asDrugText(row.federal.testingEventId).trim() ||
+      asDrugText(row.medical.testingEventId).trim();
+    const moving =
+      asDrugText(row.federal.testingEventId).trim() === target ? row.medical : row.federal;
     if (!target || !moving) {
       toast.error("Missing testing event id for link.");
       return;
@@ -413,7 +495,11 @@ export function DrugTestRecordsPage() {
     }
     const ev = side === "federal" ? row.federal : row.medical;
     if (!ev) return;
-    if (!confirm(`Unlink this ${side === "federal" ? "CCF" : "MRO"} into its own testing event? Docs are kept.`)) {
+    if (
+      !confirm(
+        `Unlink this ${side === "federal" ? "CCF" : "MRO"} into its own testing event? Docs are kept.`,
+      )
+    ) {
       return;
     }
     try {
@@ -424,29 +510,55 @@ export function DrugTestRecordsPage() {
     }
   };
 
-  /** Add Missing: prefer attaching to an existing opposite (link-to-existing first). */
   const startAddMissing = (row: TableRow, kind: DrugDocKind) => {
-    const existingSide = kind === "federal_drug" ? row.medical : row.federal;
-    let te = asDrugText(row.testingEventId).trim();
-    if (existingSide) {
-      const linkable = listLinkableOpposites(existingSide, safeEvents.filter((e) => e.driverId === row.driverId));
-      // Prefer current row's event; else first linkable opposite's event.
-      te = asDrugText(existingSide.testingEventId).trim() || te;
-      if (!te && linkable[0]) te = asDrugText(linkable[0].testingEventId).trim();
-    }
+    const existing = kind === "federal_drug" ? row.medical : row.federal;
+    if (!existing?.testingEventId) return;
+    if (!showCoverage) rememberTrigger();
+    setShowCoverage(false);
+    setViewRow(null);
     setAddSideFor({
       driverId: row.driverId,
-      testingEventId: te || newTestingEventId(),
+      testingEventId: existing.testingEventId,
       kind,
+      specimenId: existing.specimenId,
+      reason: existing.reason,
     });
-    setPickedDriverId(row.driverId);
-    setAddKind(kind);
-    setAdding(true);
-    setPairingHint(
-      te
-        ? "Add Missing — linking to the existing testing event first (Automatic Matching)."
-        : "Add Missing — no existing event id; Automatic Matching will search by specimen + reason.",
+  };
+
+  const openView = (row: TableRow) => {
+    rememberTrigger();
+    setViewRow(row);
+  };
+  const openEdit = (ev: DrugTestEvent) => {
+    rememberTrigger();
+    setEditEv(ev);
+    setViewRow(null);
+  };
+  const closeRecordDialog = () => {
+    if (confirming) return;
+    setEditEv(null);
+    setViewRow(null);
+    setAddSideFor(null);
+    setShowCoverage(false);
+    if (adding) closeAdd();
+  };
+  const startPreEmployment = (driverId: string, kind: DrugDocKind) => {
+    const gap = coverage.find((entry) => entry.driverId === driverId);
+    const opposite = gap?.rows.filter((r) =>
+      kind === "federal_drug" ? !r.federal && r.medical : r.federal && !r.medical,
     );
+    if (opposite?.length === 1 && opposite[0]) {
+      startAddMissing({ ...opposite[0], driverId, driverName: gap?.name ?? driverId }, kind);
+      return;
+    }
+    setShowCoverage(false);
+    setPickedDriverId(driverId);
+    setDriverPickQ("");
+    setAddKind(kind);
+    setAddReason("Pre-Employment");
+    setAddFormKey((k) => k + 1);
+    clearPairingFeedback();
+    setAdding(true);
   };
 
   if (!isAdmin) {
@@ -454,7 +566,9 @@ export function DrugTestRecordsPage() {
       <div className="flex w-full min-w-0 items-start gap-3 rounded-xl border border-foreground/10 bg-card p-6 text-[15px] text-muted-foreground">
         <Lock className="mt-0.5 size-5 shrink-0 text-brand" aria-hidden />
         <div>
-          <h2 className="font-display text-xl font-extrabold text-foreground sm:text-[22px]">Drug Test Records</h2>
+          <h2 className="font-display text-xl font-extrabold text-foreground sm:text-[22px]">
+            Drug Test Records
+          </h2>
           <p className="mt-1">Authorized admin accounts only. Not stored in shared driver JSON.</p>
         </div>
       </div>
@@ -475,7 +589,8 @@ export function DrugTestRecordsPage() {
             </span>
           </div>
           <p className="mt-0.5 truncate text-xs text-sidebar-foreground/65 sm:text-[13px]">
-            Paperwork pairing only — not Negative, clearance, or approval. {driverDrugTestModeLabel(mode)}.
+            Paperwork pairing only — not Negative, clearance, or approval.{" "}
+            {driverDrugTestModeLabel(mode)}.
           </p>
         </div>
         <div className="flex shrink-0 items-center gap-3 text-right">
@@ -513,9 +628,9 @@ export function DrugTestRecordsPage() {
           {blocked ?? loadError}
           {!persistOk && (
             <span className="mt-1 block text-[14px] font-normal text-danger/90">
-              Enable <code className="font-mono">VITE_DRIVER_DRUG_TESTS_SECURE=1</code> on Cloudflare Pages
-              (Preview/Production) after Driver SQL is applied, then redeploy. Do not use mock/localStorage as a
-              real save.
+              Enable <code className="font-mono">VITE_DRIVER_DRUG_TESTS_SECURE=1</code> on
+              Cloudflare Pages (Preview/Production) after Driver SQL is applied, then redeploy. Do
+              not use mock/localStorage as a real save.
             </span>
           )}
         </div>
@@ -588,6 +703,18 @@ export function DrugTestRecordsPage() {
           />
           Group by driver
         </label>
+        <button
+          type="button"
+          disabled={loading || Boolean(loadError) || !persistOk}
+          onClick={() => {
+            rememberTrigger();
+            setCoverageQuery("");
+            setShowCoverage(true);
+          }}
+          className="rounded-lg border bg-card px-2.5 py-1.5 text-[13px] font-bold disabled:opacity-50"
+        >
+          Pre-employment gaps ({coverage.length})
+        </button>
         {!view && (
           <button
             type="button"
@@ -597,6 +724,7 @@ export function DrugTestRecordsPage() {
               if (adding) {
                 closeAdd();
               } else {
+                rememberTrigger();
                 setAdding(true);
                 setAddFormKey((k) => k + 1);
               }
@@ -625,221 +753,344 @@ export function DrugTestRecordsPage() {
         )}
       </div>
 
-      {/* Compact Add — collapsed by default; CCF-first or MRO-first OK */}
-      {adding && !view && (
-        <div className="w-full min-w-0 space-y-2 rounded-lg border border-[color-mix(in_srgb,var(--brand-orange)_35%,transparent)] bg-card px-3 py-2.5 sm:px-4">
-          <div className="flex items-center justify-between gap-2">
-            <h3 className="font-display text-base font-extrabold text-[var(--brand-slate)] sm:text-lg">
-              Add drug test event
-            </h3>
-            <span className="text-xs font-semibold text-muted-foreground sm:text-[13px]">
-              Automatic / Manual / Separate · CCF↔MRO · Matched ≠ clearance
-            </span>
-          </div>
-          <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-            <label className="block text-[13px] sm:col-span-2 lg:col-span-2">
-              <span className="mb-1 block font-bold text-muted-foreground">Driver (searchable)</span>
-              <input
-                value={driverPickQ}
-                onChange={(e) => setDriverPickQ(e.target.value)}
-                placeholder="Type driver name…"
-                className="mb-1.5 w-full rounded-lg border px-2.5 py-1.5 text-[14px]"
-                aria-label="Search drivers"
-              />
-              <select
-                value={pickedDriverId}
-                onChange={(e) => {
-                  setPickedDriverId(e.target.value);
-                  clearPairingFeedback();
-                }}
-                className="w-full rounded-lg border px-2.5 py-1.5 text-[14px]"
-                aria-label="Select driver"
-              >
-                <option value="">Select driver…</option>
-                {driverChoices.map((d) => (
-                  <option key={d.driverId} value={d.driverId}>
-                    {d.name || d.driverId}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="block text-[13px]">
-              <span className="mb-1 block font-bold text-muted-foreground">Starting doc</span>
-              <select
-                value={addKind}
-                onChange={(e) => setAddKind((e.target.value || "") as DrugDocKind | "")}
-                className="w-full rounded-lg border px-2.5 py-1.5 text-[14px]"
-              >
-                <option value="federal_drug">{DRUG_DOC_KIND_LABEL.federal_drug}</option>
-                <option value="medical_review">{DRUG_DOC_KIND_LABEL.medical_review}</option>
-                <option value="">Incomplete (no kind yet)</option>
-              </select>
-            </label>
-          </div>
-          {pickedDriverId ? (
-            <DrugTestEventEditor
-              key={addFormKey}
-              compact
-              showAddAnother
-              enablePairing
-              driverId={pickedDriverId}
-              existingEvents={driverEvents}
-              ambiguousCandidates={ambiguousCandidates}
-              similarCandidates={similarCandidates}
-              conflictMessage={conflictMessage}
-              pairingHint={pairingHint}
-              disabled={!persistOk}
-              initial={{
-                id: "",
-                driverId: pickedDriverId,
-                testingEventId: "",
-                kind: addKind,
-                specimenId: "",
-                reason: "",
-                collectionContext: "",
-                eventDate: "",
-                notes: "",
-                createdAt: 0,
-              }}
-              onCancel={closeAdd}
-              onSave={async (draft, opts) => {
-                await saveNewEvent(draft, opts);
-              }}
-            />
-          ) : (
-            <p className="text-[15px] text-muted-foreground">Pick a driver to continue.</p>
-          )}
-        </div>
-      )}
-
-      {addSideFor && !view && (
-        <div className="w-full min-w-0 rounded-lg border border-[color-mix(in_srgb,var(--brand-orange)_35%,transparent)] bg-card px-3 py-2.5 sm:px-4">
-          <h3 className="mb-2 font-display text-base font-extrabold text-[var(--brand-slate)] sm:text-lg">
-            Add {formatDrugDocKind(addSideFor.kind)} to testing event
-          </h3>
-          <DrugTestEventEditor
-            compact
-            disabled={!persistOk}
-            initial={{
-              id: "",
-              driverId: addSideFor.driverId,
-              testingEventId: addSideFor.testingEventId,
-              kind: addSideFor.kind,
-              specimenId: "",
-              reason: "",
-              collectionContext: "",
-              eventDate: "",
-              notes: "",
-              createdAt: 0,
-            }}
-            onCancel={() => setAddSideFor(null)}
-            onSave={async (draft) => {
-              try {
-                // Link to the existing testing event — do not mint a replacement id.
-                await addDrugTestEvent(
-                  {
-                    ...draft,
-                    driverId: addSideFor.driverId,
-                    testingEventId: addSideFor.testingEventId,
-                    kind: addSideFor.kind,
-                  },
-                  actor,
-                );
-                setAddSideFor(null);
-                toast.success("Event saved");
-              } catch (e) {
-                toast.error(e instanceof Error ? e.message : "Save failed");
-              }
-            }}
-          />
-        </div>
-      )}
-
-      {editEv && !view && (
-        <div className="w-full min-w-0 rounded-lg border border-[color-mix(in_srgb,var(--brand-orange)_35%,transparent)] bg-card px-3 py-2.5 sm:px-4">
-          <h3 className="mb-2 font-display text-base font-extrabold text-[var(--brand-slate)] sm:text-lg">Edit event</h3>
-          <DrugTestEventEditor
-            compact
-            disabled={!persistOk}
-            initial={editEv}
-            linkOptions={safeEvents
-              .filter((e) => e.driverId === editEv.driverId && e.kind === "federal_drug" && e.testingEventId)
-              .map((e) => ({
-                id: e.testingEventId,
-                label: `Link FD ${e.specimenId || "incomplete"} · ${e.reason || "—"}`,
-              }))}
-            onCancel={() => setEditEv(null)}
-            onSave={async (draft) => {
-              try {
-                await updateDrugTestEvent(editEv.id, draft, actor);
-                setEditEv(null);
-                toast.success("Event updated");
-              } catch (e) {
-                toast.error(e instanceof Error ? e.message : "Update failed");
-              }
-            }}
-          />
-        </div>
-      )}
-
-      {viewRow && (
-        <div className="w-full min-w-0 rounded-lg border bg-card px-3 py-2.5 text-[15px] sm:px-4">
-          <div className="mb-2 flex items-center justify-between gap-2">
-            <h3 className="font-display text-base font-extrabold text-[var(--brand-slate)] sm:text-lg">View testing event</h3>
-            <button
-              type="button"
-              className="rounded-lg border px-2.5 py-1 text-[14px] font-bold"
-              onClick={() => setViewRow(null)}
-            >
-              Close
-            </button>
-          </div>
-          <dl className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-            <div>
-              <dt className="text-[13px] font-bold text-muted-foreground">Driver</dt>
-              <dd>{asDrugText(viewRow.driverName)}</dd>
-            </div>
-            <div>
-              <dt className="text-[13px] font-bold text-muted-foreground">Pair status</dt>
-              <dd>{asDrugText(DRUG_PAIR_STATUS_LABEL[viewRow.status])}</dd>
-            </div>
-            <div>
-              <dt className="text-[13px] font-bold text-muted-foreground">Reason</dt>
-              <dd>{asDrugText(viewRow.reason) || "—"}</dd>
-            </div>
-            <div>
-              <dt className="text-[13px] font-bold text-muted-foreground">Collection date</dt>
-              <dd>
-                {asDrugText(viewRow.eventDate) || asDrugText(viewRow.collectionContext) || "—"}
-                {viewRow.mroReviewDate ? (
-                  <span className="mt-1 block text-[13px] font-normal text-muted-foreground">
-                    MRO review {asDrugText(viewRow.mroReviewDate)}
+      <Dialog
+        open={Boolean(adding || addSideFor || editEv || currentViewRow || showCoverage)}
+        onOpenChange={(open) => {
+          if (!open) closeRecordDialog();
+        }}
+      >
+        <DialogContent
+          className="max-h-[90dvh] max-w-4xl overflow-y-auto"
+          onCloseAutoFocus={(event) => {
+            event.preventDefault();
+            actionTrigger.current?.focus({ preventScroll: true });
+            actionTrigger.current = null;
+          }}
+        >
+          <DialogDescription className="sr-only">
+            Drug test paperwork record management.
+          </DialogDescription>
+          {adding && !view && (
+            <div className="w-full min-w-0 space-y-2 rounded-lg border border-[color-mix(in_srgb,var(--brand-orange)_35%,transparent)] bg-card px-3 py-2.5 sm:px-4">
+              <div className="flex items-center justify-between gap-2">
+                <DialogTitle className="font-display text-lg font-extrabold text-foreground">
+                  Add drug test event
+                </DialogTitle>
+                <span className="text-xs font-semibold text-muted-foreground sm:text-[13px]">
+                  Automatic / Manual / Separate · CCF↔MRO · Matched ≠ clearance
+                </span>
+              </div>
+              <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                <label className="block text-[13px] sm:col-span-2 lg:col-span-2">
+                  <span className="mb-1 block font-bold text-muted-foreground">
+                    Driver (searchable)
                   </span>
-                ) : null}
-              </dd>
+                  <input
+                    value={driverPickQ}
+                    onChange={(e) => setDriverPickQ(e.target.value)}
+                    placeholder="Search name, CDL, or phone…"
+                    className="mb-1.5 w-full rounded-lg border px-2.5 py-1.5 text-[14px]"
+                    aria-label="Search drivers"
+                  />
+                  <select
+                    value={pickedDriverId}
+                    onChange={(e) => {
+                      setPickedDriverId(e.target.value);
+                      clearPairingFeedback();
+                    }}
+                    className="w-full rounded-lg border px-2.5 py-1.5 text-[14px]"
+                    aria-label="Select driver"
+                  >
+                    <option value="">Select driver…</option>
+                    {driverChoices.map((d) => (
+                      <option key={d.driverId} value={d.driverId}>
+                        {d.name || d.driverId}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="block text-[13px]">
+                  <span className="mb-1 block font-bold text-muted-foreground">Starting doc</span>
+                  <select
+                    value={addKind}
+                    onChange={(e) => setAddKind((e.target.value || "") as DrugDocKind | "")}
+                    className="w-full rounded-lg border px-2.5 py-1.5 text-[14px]"
+                  >
+                    <option value="federal_drug">{DRUG_DOC_KIND_LABEL.federal_drug}</option>
+                    <option value="medical_review">{DRUG_DOC_KIND_LABEL.medical_review}</option>
+                    <option value="">Incomplete (no kind yet)</option>
+                  </select>
+                </label>
+              </div>
+              {pickedDriverId ? (
+                <DrugTestEventEditor
+                  key={pickedDriverId + ":" + addKind + ":" + addFormKey}
+                  compact
+                  showAddAnother
+                  enablePairing
+                  driverId={pickedDriverId}
+                  existingEvents={driverEvents}
+                  ambiguousCandidates={ambiguousCandidates}
+                  similarCandidates={similarCandidates}
+                  conflictMessage={conflictMessage}
+                  pairingHint={pairingHint}
+                  disabled={!persistOk}
+                  initial={{
+                    id: "",
+                    driverId: pickedDriverId,
+                    testingEventId: "",
+                    kind: addKind,
+                    specimenId: "",
+                    reason: addReason,
+                    collectionContext: "",
+                    eventDate: "",
+                    notes: "",
+                    createdAt: 0,
+                  }}
+                  onCancel={closeAdd}
+                  onSave={async (draft, opts) => {
+                    await saveNewEvent(draft, opts);
+                  }}
+                />
+              ) : (
+                <p className="text-[15px] text-muted-foreground">Pick a driver to continue.</p>
+              )}
             </div>
-            <div>
-              <dt className="text-[13px] font-bold text-muted-foreground">Specimen</dt>
-              <dd className="font-mono">{asDrugText(viewRow.specimenId) || "—"}</dd>
+          )}
+
+          {addSideFor && !view && (
+            <div className="w-full min-w-0 rounded-lg border border-[color-mix(in_srgb,var(--brand-orange)_35%,transparent)] bg-card px-3 py-2.5 sm:px-4">
+              <DialogTitle className="mb-2 text-foreground">
+                Add {formatDrugDocKind(addSideFor.kind)}
+              </DialogTitle>
+              <p className="mb-3 text-sm text-muted-foreground">
+                {nameById.get(addSideFor.driverId) ?? addSideFor.driverId} · Linked to existing
+                testing event
+              </p>
+              <DrugTestEventEditor
+                compact
+                fixedKind
+                disabled={!persistOk}
+                initial={{
+                  id: "",
+                  driverId: addSideFor.driverId,
+                  testingEventId: addSideFor.testingEventId,
+                  kind: addSideFor.kind,
+                  specimenId: addSideFor.specimenId,
+                  reason: addSideFor.reason,
+                  collectionContext: "",
+                  eventDate: "",
+                  notes: "",
+                  createdAt: 0,
+                }}
+                onCancel={() => setAddSideFor(null)}
+                onSave={async (draft) => {
+                  try {
+                    // Link to the existing testing event — do not mint a replacement id.
+                    await addDrugTestEvent(
+                      {
+                        ...draft,
+                        driverId: addSideFor.driverId,
+                        testingEventId: addSideFor.testingEventId,
+                        kind: addSideFor.kind,
+                      },
+                      actor,
+                    );
+                    setAddSideFor(null);
+                    toast.success("Event saved");
+                  } catch (e) {
+                    toast.error(e instanceof Error ? e.message : "Save failed");
+                  }
+                }}
+              />
             </div>
-            <div>
-              <dt className="text-[13px] font-bold text-muted-foreground">Testing event id</dt>
-              <dd className="font-mono text-[13px]">{asDrugText(viewRow.testingEventId) || "—"}</dd>
+          )}
+
+          {editEv && !view && (
+            <div className="w-full min-w-0 rounded-lg border border-[color-mix(in_srgb,var(--brand-orange)_35%,transparent)] bg-card px-3 py-2.5 sm:px-4">
+              <DialogTitle className="mb-2 text-foreground">
+                Edit {formatDrugDocKind(editEv.kind) || "event"}
+              </DialogTitle>
+              <p className="mb-3 text-sm text-muted-foreground">
+                {nameById.get(editEv.driverId) ?? editEv.driverId}
+              </p>
+              <DrugTestEventEditor
+                compact
+                disabled={!persistOk}
+                key={editEv.id}
+                initial={editEv}
+                linkOptions={listManualMatchOptions(editEv.driverId, editEv.kind, safeEvents)
+                  .filter((candidate) => !candidate.hasIncomingKind)
+                  .map((candidate) => ({ id: candidate.testingEventId, label: candidate.label }))}
+                onCancel={() => setEditEv(null)}
+                onSave={async (draft) => {
+                  try {
+                    await updateDrugTestEvent(editEv.id, draft, actor);
+                    setEditEv(null);
+                    toast.success("Event updated");
+                  } catch (e) {
+                    toast.error(e instanceof Error ? e.message : "Update failed");
+                  }
+                }}
+              />
             </div>
-            <div>
-              <dt className="text-[13px] font-bold text-muted-foreground">Federal Drug (CCF)</dt>
-              <dd>{viewRow.federal ? formatDrugDocKind(viewRow.federal.kind) : "—"}</dd>
+          )}
+
+          {currentViewRow && (
+            <div className="space-y-4">
+              <DialogTitle>Testing event · {currentViewRow.driverName}</DialogTitle>
+              <div className="flex flex-wrap items-center gap-2 text-sm">
+                <span
+                  className={cn(
+                    "rounded-md px-2 py-1 font-bold",
+                    DRUG_STATUS_TONE[currentViewRow.status],
+                  )}
+                >
+                  {DRUG_PAIR_STATUS_LABEL[currentViewRow.status]}
+                </span>
+                <span>{currentViewRow.reason || "No reason entered"}</span>
+                {currentViewRow.reviewedAt && (
+                  <span className="text-muted-foreground">
+                    Reviewed {new Date(currentViewRow.reviewedAt).toLocaleString()}
+                  </span>
+                )}
+              </div>
+              {currentViewRow.warning && (
+                <p className="rounded-lg border px-3 py-2 text-sm">{currentViewRow.warning}</p>
+              )}
+              <div className="grid gap-3 sm:grid-cols-2">
+                {(
+                  [
+                    ["federal_drug", currentViewRow.federal],
+                    ["medical_review", currentViewRow.medical],
+                  ] as const
+                ).map(([kind, event]) => (
+                  <section key={kind} className="space-y-2 rounded-lg border p-3">
+                    <h3 className="font-bold">{DRUG_DOC_KIND_LABEL[kind]}</h3>
+                    {event ? (
+                      <>
+                        <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-sm">
+                          <dt className="text-muted-foreground">Specimen</dt>
+                          <dd>{event.specimenId || "—"}</dd>
+                          <dt className="text-muted-foreground">Reason</dt>
+                          <dd>{event.reason || "—"}</dd>
+                          <dt className="text-muted-foreground">
+                            {kind === "federal_drug" ? "Collection date" : "Review date"}
+                          </dt>
+                          <dd>{event.eventDate || "—"}</dd>
+                          <dt className="text-muted-foreground">Context</dt>
+                          <dd className="break-words">{event.collectionContext || "—"}</dd>
+                          <dt className="text-muted-foreground">Notes</dt>
+                          <dd className="whitespace-pre-wrap break-words">{event.notes || "—"}</dd>
+                        </dl>
+                        {!view && persistOk && (
+                          <button
+                            type="button"
+                            className="rounded-md border px-2 py-1 text-sm font-bold"
+                            onClick={() => {
+                              setEditEv(event);
+                              setViewRow(null);
+                            }}
+                          >
+                            Edit {kind === "federal_drug" ? "CCF" : "MRO"}
+                          </button>
+                        )}
+                      </>
+                    ) : (
+                      <p className="text-sm font-semibold text-danger">
+                        Missing {kind === "federal_drug" ? "CCF" : "MRO"}
+                      </p>
+                    )}
+                  </section>
+                ))}
+              </div>
+              <p className="text-sm text-muted-foreground">
+                This review covers paperwork only and does not indicate a test result or clearance.
+              </p>
+              {!view && persistOk && canConfirmPaperwork(currentViewRow) && (
+                <button
+                  type="button"
+                  disabled={confirming || !reviewsAvailable}
+                  onClick={() => void confirmReview(currentViewRow)}
+                  className="rounded-lg bg-brand px-3 py-2 text-sm font-bold text-primary-foreground disabled:opacity-50"
+                >
+                  {confirming ? "Saving review…" : "Confirm reviewed · OK"}
+                </button>
+              )}
+              {!view && canConfirmPaperwork(currentViewRow) && !reviewsAvailable && (
+                <p role="status" className="text-sm text-warn">
+                  Review confirmations could not be loaded from secure storage.
+                </p>
+              )}
             </div>
-            <div>
-              <dt className="text-[13px] font-bold text-muted-foreground">Medical Review (MRO)</dt>
-              <dd>{viewRow.medical ? formatDrugDocKind(viewRow.medical.kind) : "—"}</dd>
+          )}
+          {showCoverage && (
+            <div className="space-y-3">
+              <DialogTitle>Pre-employment paperwork gaps</DialogTitle>
+              <p className="text-sm text-muted-foreground">
+                Drivers without a matched or reviewed pre-employment CCF and MRO pair.
+              </p>
+              <input
+                value={coverageQuery}
+                onChange={(e) => setCoverageQuery(e.target.value)}
+                aria-label="Find driver with missing paperwork"
+                placeholder="Find a driver…"
+                className="w-full rounded-lg border bg-card px-3 py-2"
+              />
+              {!shownCoverage.length && (
+                <p className="text-sm">No paperwork gaps match this search.</p>
+              )}
+              <ul className="divide-y rounded-lg border">
+                {shownCoverage.map((driver) => (
+                  <li
+                    key={driver.driverId}
+                    className="flex flex-wrap items-center justify-between gap-2 p-3"
+                  >
+                    <div>
+                      <p className="font-bold">{driver.name || driver.driverId}</p>
+                      <p className="text-sm font-semibold text-warn">
+                        {driver.missing.length
+                          ? "Missing " +
+                            driver.missing
+                              .map((kind) => (kind === "federal_drug" ? "CCF" : "MRO"))
+                              .join(" and ")
+                          : "Pair needs review"}
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      {(!view && persistOk ? driver.missing : []).map((kind) => (
+                        <button
+                          key={kind}
+                          type="button"
+                          className="rounded-lg border px-3 py-1.5 text-sm font-bold"
+                          onClick={() => startPreEmployment(driver.driverId, kind)}
+                        >
+                          Add {kind === "federal_drug" ? "CCF" : "MRO"}
+                        </button>
+                      ))}
+                      {!driver.missing.length && (
+                        <button
+                          type="button"
+                          className="rounded-lg border px-3 py-1.5 text-sm font-bold"
+                          onClick={() => {
+                            setShowCoverage(false);
+                            setQ(driver.name || driver.driverId);
+                            setOnlyIssues(false);
+                            setStatusFilter("all");
+                            setReasonFilter("all");
+                          }}
+                        >
+                          Show driver records
+                        </button>
+                      )}
+                    </div>
+                  </li>
+                ))}
+              </ul>
             </div>
-          </dl>
-          <p className="mt-3 text-xs text-muted-foreground sm:text-[13px]">
-            Matched means documents line up for this testing event — not clearance or approval.
-          </p>
-        </div>
-      )}
+          )}
+        </DialogContent>
+      </Dialog>
 
       {/* Full-width table */}
       <div className="w-full min-w-0 overflow-x-auto rounded-lg border bg-card">
@@ -857,23 +1108,22 @@ export function DrugTestRecordsPage() {
             </tr>
           </thead>
           <tbody>
-            {loading && (
+            {loading && !safeEvents.length && (
               <tr>
                 <td colSpan={8} className="px-3 py-6 text-muted-foreground">
                   Loading drug test records…
                 </td>
               </tr>
             )}
-            {!loading &&
-              !groupByDriver &&
+            {!groupByDriver &&
               filtered.map((row) => (
                 <RecordRow
                   key={`${row.driverId}_${row.id}`}
                   row={row}
                   view={view}
                   persistOk={persistOk}
-                  onView={() => setViewRow(row)}
-                  onEdit={(ev) => setEditEv(ev)}
+                  onView={() => openView(row)}
+                  onEdit={openEdit}
                   onAddCcf={() => startAddMissing(row, "federal_drug")}
                   onAddMro={() => startAddMissing(row, "medical_review")}
                   onLink={() => void persistLink(row)}
@@ -881,8 +1131,7 @@ export function DrugTestRecordsPage() {
                   onDelete={softDelete}
                 />
               ))}
-            {!loading &&
-              groupByDriver &&
+            {groupByDriver &&
               grouped?.flatMap(([driverId, rows]) => [
                 <tr key={`g_${driverId}`} className="border-t border-foreground/10 bg-muted/40">
                   <td colSpan={8} className="px-3 py-2.5 text-base font-extrabold text-foreground">
@@ -899,8 +1148,8 @@ export function DrugTestRecordsPage() {
                     hideDriver
                     view={view}
                     persistOk={persistOk}
-                    onView={() => setViewRow(row)}
-                    onEdit={(ev) => setEditEv(ev)}
+                    onView={() => openView(row)}
+                    onEdit={openEdit}
                     onAddCcf={() => startAddMissing(row, "federal_drug")}
                     onAddMro={() => startAddMissing(row, "medical_review")}
                     onLink={() => void persistLink(row)}
@@ -969,18 +1218,19 @@ function RecordRow({
   const linkedSameTe =
     Boolean(row.federal && row.medical) &&
     asDrugText(row.federal?.testingEventId).trim() !== "" &&
-    asDrugText(row.federal?.testingEventId).trim() === asDrugText(row.medical?.testingEventId).trim();
+    asDrugText(row.federal?.testingEventId).trim() ===
+      asDrugText(row.medical?.testingEventId).trim();
 
   return (
     <tr className="border-t border-foreground/10 align-top">
-      <td className="px-3 py-2.5 font-semibold">
-        {hideDriver ? "" : asDrugText(row.driverName)}
-      </td>
+      <td className="px-3 py-2.5 font-semibold">{hideDriver ? "" : asDrugText(row.driverName)}</td>
       <td className="px-3 py-2.5">{asDrugText(row.reason) || "—"}</td>
       <td className="px-3 py-2.5 text-[14px]">
         <div>{asDrugText(row.eventDate) || asDrugText(row.collectionContext) || "—"}</div>
         {row.mroReviewDate ? (
-          <div className="text-[12px] text-muted-foreground">MRO review {asDrugText(row.mroReviewDate)}</div>
+          <div className="text-[12px] text-muted-foreground">
+            MRO review {asDrugText(row.mroReviewDate)}
+          </div>
         ) : null}
       </td>
       <td className="px-3 py-2.5 font-mono text-[14px] font-semibold">
@@ -1021,11 +1271,18 @@ function RecordRow({
         )}
       </td>
       <td className="px-3 py-2.5">
-        <span className={cn("inline-flex rounded-md px-2 py-0.5 text-[13px] font-bold", DRUG_STATUS_TONE[row.status])}>
+        <span
+          className={cn(
+            "inline-flex rounded-md px-2 py-0.5 text-[13px] font-bold",
+            DRUG_STATUS_TONE[row.status],
+          )}
+        >
           {asDrugText(DRUG_PAIR_STATUS_LABEL[row.status])}
         </span>
         {row.warning ? (
-          <div className="mt-1 max-w-[220px] text-[11px] leading-snug text-muted-foreground">{asDrugText(row.warning)}</div>
+          <div className="mt-1 max-w-[220px] text-[11px] leading-snug text-muted-foreground">
+            {asDrugText(row.warning)}
+          </div>
         ) : null}
       </td>
       <td className="px-3 py-2.5">

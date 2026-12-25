@@ -3,6 +3,7 @@
  */
 import { supabase } from "@/integrations/supabase/client";
 import type { DrugDocKind, DrugTestEvent } from "./drug-tests";
+import type { DrugPaperworkReview } from "./drug-paperwork-review";
 import { parseDrugDocKind } from "./drug-tests";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -19,6 +20,7 @@ function mapRow(row: {
   event_date: string | null;
   notes: string | null;
   created_at: string;
+  updated_at?: string;
   deleted_at?: string | null;
 }): DrugTestEvent {
   const deletedMs = row.deleted_at ? Date.parse(row.deleted_at) : NaN;
@@ -33,6 +35,7 @@ function mapRow(row: {
     eventDate: row.event_date ?? "",
     notes: row.notes ?? "",
     createdAt: Date.parse(row.created_at) || 0,
+    ...(row.updated_at ? { updatedAt: row.updated_at } : {}),
   };
   if (Number.isFinite(deletedMs)) base.deletedAt = deletedMs;
   return base;
@@ -98,4 +101,38 @@ export async function secureRestoreDrugTest(id: string): Promise<DrugTestEvent> 
   if (error) throw new Error(error.message);
   const row = Array.isArray(data) ? data[0] : data;
   return mapRow(row);
+}
+
+type ReviewRow = {
+  ccf_id: string;
+  mro_id: string;
+  ccf_version: string;
+  mro_version: string;
+  reviewed_at: string;
+};
+
+function mapReview(row: ReviewRow): DrugPaperworkReview {
+  return {
+    ccfId: row.ccf_id, mroId: row.mro_id, ccfVersion: row.ccf_version,
+    mroVersion: row.mro_version, reviewedAt: row.reviewed_at,
+  };
+}
+
+export async function secureListDrugPaperworkReviews(): Promise<DrugPaperworkReview[]> {
+  const { data, error } = await db.rpc("driver_drug_paperwork_reviews_list");
+  if (error) throw new Error(error.message);
+  return (Array.isArray(data) ? data : []).map(mapReview);
+}
+
+export async function secureConfirmDrugPaperwork(
+  ccf: DrugTestEvent, mro: DrugTestEvent,
+): Promise<DrugPaperworkReview> {
+  const { data, error } = await db.rpc("driver_drug_paperwork_confirm", {
+    p_ccf_id: ccf.id, p_mro_id: mro.id,
+    p_ccf_version: ccf.updatedAt, p_mro_version: mro.updatedAt,
+  });
+  if (error) throw new Error(error.message);
+  const row = Array.isArray(data) ? data[0] : data;
+  if (!row) throw new Error("The server did not confirm this review.");
+  return mapReview(row);
 }
