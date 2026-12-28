@@ -183,7 +183,7 @@ export function buildHrToday(opts: {
         openTab: "attendance",
       });
     }
-    if (c.missPunch || (rec.in != null && rec.out == null)) {
+    if (c.missPunch || (rec.in != null && rec.out == null && !(c.isSun && c.manualWorked))) {
       missPunch++;
       issues.push({
         kind: "miss_punch",

@@ -162,6 +162,7 @@ export function collectPerfFacts(input: {
   if (c.lateLevel === "grace") facts.push({ ...base, kind: "Within grace", detail: `${c.lateMin}m` });
   if (v.earlyOutMin > 0) facts.push({ ...base, kind: "Early out", detail: `${v.earlyOutMin}m` });
   if (c.breakLevel === "over") facts.push({ ...base, kind: "Over break", detail: `${c.overBreak}m` });
+  if (c.isSun && c.shortMin > 0) facts.push({ ...base, kind: "Sunday shortfall", detail: c.shortMin + "m" });
   if (c.satTargetMiss) {
     const detail = saturdayTargetMissMessage(c);
     if (detail) facts.push({ ...base, kind: "Saturday shortfall", detail });

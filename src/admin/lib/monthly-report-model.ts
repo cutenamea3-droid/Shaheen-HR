@@ -183,6 +183,7 @@ function collectExceptions(emp: EmpMonth): ExceptionItem[] {
     if (x.rec.status === "absent") out.push({ ...base, kind: "Absent", detail: "—" });
     if (x.rec.status === "leave" && !x.rec.leavePaid) out.push({ ...base, kind: "Unpaid leave", detail: "—" });
     if (x.rec.status === "half") out.push({ ...base, kind: "Half day", detail: x.rec.halfReason || "—" });
+    if (x.c.isSun && x.c.shortMin > 0) out.push({ ...base, kind: "Sunday shortfall", detail: x.c.shortMin + "m" });
     if (x.c.satTargetMiss) out.push({ ...base, kind: "Sat target missed", detail: "—" });
   }
   return out;

@@ -126,14 +126,17 @@ export type DayCalc = {
   hrVerified?: boolean;
 };
 
+export const SUNDAY_MIN_HOURS = 9;
+
 const LABEL = { in: "punch in", bin: "break in", bout: "break out", out: "punch out" } as const;
 
 /**
  * Core day calculation.
  * - Worked hours = punch out − punch in. Break is company time, so it is NOT subtracted.
- * - After-hours (overnight) employees only: any punch numerically smaller than punch in is moved +24h.
+ * - Overnight punches wrap after midnight for After Hours and flexible Sunday shifts.
  * - Saturday: no late, no break; only a target (default 4h) must be met.
- * - Sunday / any weekday: normal working day unless HR explicitly marks Additional Day
+ * - Sunday: flexible clock times, optional breaks, and a nine-hour minimum for full days.
+ * - Any day: normal pay rules unless HR explicitly marks Additional Day
  *   (`extraMarked`) or Double shift (`doubleShift`). Never auto-count as Additional Day.
  * - Holiday work does not auto-create Additional Day pay — use Comp Off credit / convert.
  * - Overtime only counts when HR marks it (auto = worked − shift, or custom hours).
@@ -224,7 +227,7 @@ export function calcDay(
   let bout = noBreakDay ? null : rec.bout;
   let pout = rec.out;
 
-  if (emp.afterHours && pin != null) {
+  if ((emp.afterHours || isSun) && pin != null) {
     const adj = (v: number | null) => (v != null && v < pin! ? v + 1440 : v);
     pout = adj(pout);
     bin = adj(bin);
@@ -235,7 +238,7 @@ export function calcDay(
 
   // Missing punches (one miss-punch per day, no matter how many are missing)
   if (pin == null) c.missing.push("in");
-  if (!noBreakDay) {
+  if (!noBreakDay && (!isSun || bin != null || bout != null)) {
     if (bin == null) c.missing.push("bin");
     if (bout == null) c.missing.push("bout");
   }
@@ -266,7 +269,7 @@ export function calcDay(
   if (verifiedMin != null) {
     c.worked = verifiedMin;
     c.manualWorked = true;
-  } else if (pin != null && pout != null && pout > pin) {
+  } else if (pin != null && pout != null && (pout > pin || (isSun && pout === pin))) {
     c.worked = pout - pin;
   } else if (provisional) {
     // Never invent total hours for provisional
@@ -280,6 +283,13 @@ export function calcDay(
   }
 
   const half = rec.status === "half";
+  if (isSun && !half && !provisional && c.worked != null && !c.missPunch &&
+    c.worked < SUNDAY_MIN_HOURS * 60) {
+    c.shortMin = SUNDAY_MIN_HOURS * 60 - c.worked;
+    const warning = "Sunday minimum missed by " + durationInHoursMinutes(c.shortMin);
+    c.flags.push(warning);
+    c.violations.push(warning);
+  }
   if (half) c.flags.push(`Half day${rec.halfReason ? `: ${rec.halfReason}` : ""}`);
   if (c.hrVerified) c.flags.push("HR Verified");
   if (provisional && !c.flags.some((f) => f.includes("Provisional"))) {
@@ -318,10 +328,10 @@ export function calcDay(
     }
     applyOtClaim(c, rec, c.expected);
   } else {
-    c.expected = half ? Math.round(shiftLen / 2) : shiftLen;
+    c.expected = isSun ? SUNDAY_MIN_HOURS * (half ? 30 : 60) : half ? Math.round(shiftLen / 2) : shiftLen;
     // Late / early-start — overnight after-hours morning-side punch-in uses +24h.
     // Resolved warnings stay in DayRec audit but are not active violations.
-    if (pin != null && !half) {
+    if (!isSun && pin != null && !half) {
       const overnightGap =
         !!emp.afterHours &&
         !!dept &&
@@ -356,7 +366,7 @@ export function calcDay(
     if (rec.noBreak) c.flags.push("No break");
     else if (bin != null && bout != null && bout >= bin) {
       c.breakTaken = bout - bin;
-      const over = c.breakTaken - s.breakMin;
+      const over = isSun ? 0 : c.breakTaken - s.breakMin;
       if (over > 0) {
         c.overBreak = over;
         if (over <= s.breakLeeway) {
@@ -370,6 +380,7 @@ export function calcDay(
       }
     }
     if (
+      !isSun &&
       c.worked != null &&
       c.worked < c.expected &&
       !c.missPunch &&
@@ -394,7 +405,7 @@ export function calcDay(
   }
   // Provisional incomplete day: still surface independent Custom OT claim.
   if (provisional && rec.otMarked && rec.otMode === "custom") {
-    applyOtClaim(c, rec, c.expected || shiftLen);
+    applyOtClaim(c, rec, isSun ? shiftLen : c.expected || shiftLen);
   }
   if (c.overtimeMin > 0) c.flags.push(`Over time ${fmtHours(c.overtimeMin)} h`);
   return c;

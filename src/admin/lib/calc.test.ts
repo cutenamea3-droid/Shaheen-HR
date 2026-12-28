@@ -87,6 +87,43 @@ describe("attendance rules", () => {
     expect(sun.worked).toBe(600);
     expect(calcDay(night, dept, SUN, rec("5:00 AM", "9:00 AM", "9:45 AM", "3:00 PM"), s).extraDay).toBe(false);
   });
+  it.each([
+    ["8:00 PM", "5:00 AM", 540],
+    ["2:00 PM", "11:30 PM", 570],
+    ["9:00 AM", "7:00 PM", 600],
+  ])("Sunday %s–%s is clear without a scheduled start or break punches", (start, end, minutes) => {
+    const c = calcDay(emp, dept, SUN, rec(start, "", "", end), s);
+    expect(c.worked).toBe(minutes);
+    expect(c.expected).toBe(540);
+    expect(c.violations).toEqual([]);
+    expect(c.overtimeMin).toBe(0);
+    expect(c.extraDay).toBe(false);
+  });
+
+  it("flags an 8h59m Sunday shift and a missing punch-out", () => {
+    const short = calcDay(emp, dept, SUN, rec("8:00 PM", "", "", "4:59 AM"), s);
+    expect(short.shortMin).toBe(1);
+    expect(short.violations).toEqual(["Sunday minimum missed by 1m"]);
+    const pending = calcDay(emp, dept, SUN, rec("8:00 PM", "", "", ""), s);
+    expect(pending.missing).toEqual(["out"]);
+    expect(pending.missPunch).toBe(true);
+    expect(pending.shortMin).toBe(0);
+  });
+
+  it("counts a verified Sunday total without requiring punch times", () => {
+    const c = calcDay(emp, dept, SUN, rec("", "", "", "", {
+      entryMode: "manual_override", hrVerified: true, verifiedWorkedHours: 9.5,
+    }), s);
+    expect(c.worked).toBe(570);
+    expect(c.violations).toEqual([]);
+    const short = calcDay(emp, dept, SUN, rec("", "", "", "", {
+      entryMode: "manual_override", hrVerified: true, verifiedWorkedHours: 8.5,
+      resolvedWarnings: ["short"],
+    }), s);
+    expect(short.shortMin).toBe(30);
+    expect(short.violations).toEqual(["Sunday minimum missed by 30m"]);
+  });
+
   it("Saturday after-hours with hours only is not auto Additional Day", () => {
     const c = calcDay(night, dept, SAT, rec("9:00 AM", "", "", "1:00 PM", { extraHours: 3.5 }), s);
     expect(c.extraDay).toBe(false);
