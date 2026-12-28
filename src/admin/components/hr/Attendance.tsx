@@ -1082,7 +1082,10 @@ export function Attendance() {
             setRec(date, e.id, p);
           };
           const setPunch = (field: "in" | "bin" | "bout" | "out", v: number | null) => {
-            const iso = punchInstantIso(date, v, machineTz);
+            const punchDate = sunday && field === "out" && v != null && r.in != null && v < r.in
+              ? shiftIsoDay(date, 1)
+              : date;
+            const iso = punchInstantIso(punchDate, v, machineTz);
             if (field === "in") set({ in: v, punchInAt: iso });
             else if (field === "out") set({ out: v, punchOutAt: iso });
             else set({ [field]: v });
@@ -1516,6 +1519,27 @@ export function Attendance() {
                           onChange={(v) => setPunch("out", v)}
                         />
                       </div>
+                      {sunday && (
+                        <div className="mt-2 flex justify-end">
+                          <button
+                            type="button"
+                            className="btn-ghost"
+                            disabled={monthClosed || r.in == null}
+                            title="Set Punch Out to 10 hours after Punch In"
+                            onClick={() => {
+                              if (r.in == null) return;
+                              const out = (r.in + 10 * 60) % 1440;
+                              if (r.out === out) return;
+                              if (r.out != null && !confirm(
+                                "Replace Punch Out " + fmtTime(r.out) + " with " + fmtTime(out) + "?",
+                              )) return;
+                              setPunch("out", out);
+                            }}
+                          >
+                            Fill Punch Out +10 hours
+                          </button>
+                        </div>
+                      )}
                       <div className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-2">
                         {!c.isSat && (
                           <Toggle

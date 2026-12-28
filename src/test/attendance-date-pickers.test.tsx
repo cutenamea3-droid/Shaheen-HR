@@ -1,7 +1,8 @@
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
-import { afterEach, expect, test } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import { Attendance } from "@/admin/components/hr/Attendance";
 import { normalizeEmployee, useApp } from "@/admin/lib/store";
+import { dateIsoInTimeZone, DEFAULT_MACHINE_TZ } from "@/admin/lib/punch-tz";
 import { emptyRec } from "@/admin/lib/types";
 import { useWorkDate } from "@/admin/lib/workdate";
 
@@ -10,6 +11,7 @@ const initialWorkDate = useWorkDate.getState().date;
 
 afterEach(() => {
   cleanup();
+  vi.restoreAllMocks();
   useApp.setState(initialApp, true);
   useWorkDate.getState().setDate(initialWorkDate);
 });
@@ -62,4 +64,43 @@ test("Attendance shows a Sunday shortfall and only disables scheduled autofill o
   });
   expect(fill).toBeEnabled();
   expect(screen.queryByText("Sunday shortfall · 60 min")).not.toBeInTheDocument();
+});
+
+test("Sunday +10 hours fills next-day punch out and protects an existing manually entered time", () => {
+  const employee = normalizeEmployee({ id: "sunday-autofill", name: "Sunday Autofill" });
+  const sunday = "2026-12-27";
+  useApp.setState({
+    employees: [employee],
+    records: {},
+    settings: { ...initialApp.settings, machineTimeZone: DEFAULT_MACHINE_TZ },
+  });
+  useWorkDate.getState().setDate(sunday);
+  render(<Attendance />);
+  const card = within(screen.getByTestId("att-card-sunday-autofill"));
+  const fill = card.getByRole("button", { name: "Fill Punch Out +10 hours" });
+  const punchIn = card.getByLabelText("Punch in");
+  const punchOut = card.getByLabelText("Punch out");
+
+  expect(fill).toBeDisabled();
+  fireEvent.input(punchIn, { target: { value: "5:00 PM" } });
+  expect(fill).toBeEnabled();
+  fireEvent.click(fill);
+  expect(punchOut).toHaveValue("3:00 AM");
+  const firstOut = useApp.getState().records[sunday]?.[employee.id];
+  expect(firstOut?.out).toBe(180);
+  expect(dateIsoInTimeZone(new Date(firstOut!.punchOutAt!), DEFAULT_MACHINE_TZ)).toBe("2026-12-28");
+
+  fireEvent.input(punchIn, { target: { value: "8:00 PM" } });
+  expect(punchOut).toHaveValue("3:00 AM");
+  const replace = vi.spyOn(window, "confirm").mockReturnValueOnce(false).mockReturnValueOnce(true);
+  fireEvent.click(fill);
+  expect(punchOut).toHaveValue("3:00 AM");
+  fireEvent.click(fill);
+  expect(replace).toHaveBeenCalledTimes(2);
+  expect(punchOut).toHaveValue("6:00 AM");
+
+  fireEvent.change(screen.getByLabelText("Attendance date near employee cards"), {
+    target: { value: "2026-12-28" },
+  });
+  expect(card.queryByRole("button", { name: "Fill Punch Out +10 hours" })).not.toBeInTheDocument();
 });
