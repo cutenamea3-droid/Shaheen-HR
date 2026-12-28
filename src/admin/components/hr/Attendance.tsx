@@ -150,8 +150,8 @@ function LeaveDecision({
             status: "leave",
             holidayWorked: false,
             leavePaid: choice !== "unpaid",
-            leavePaidFromMonth: choice === "paid" ? source : undefined,
-            leaveEmergencyReason: choice === "emergency" ? reason.trim() : undefined,
+            leavePaidFromMonth: choice === "paid" ? source : null,
+            leaveEmergencyReason: choice === "emergency" ? reason.trim() : null,
             ...(request.note ? { note: request.note } : {}),
           });
         }}>

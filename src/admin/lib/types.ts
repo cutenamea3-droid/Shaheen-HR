@@ -56,8 +56,8 @@ export type DayRec = {
   extraMarked?: boolean; // HR manually marks any day as an additional day
   leavePaid: boolean;
   presentOnly?: boolean;
-  leavePaidFromMonth?: string;
-  leaveEmergencyReason?: string;
+  leavePaidFromMonth?: string | null;
+  leaveEmergencyReason?: string | null;
   halfReason: string;
   note: string;
   /** Default automatic when missing (legacy records). */
