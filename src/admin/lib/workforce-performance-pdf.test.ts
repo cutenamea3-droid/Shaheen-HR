@@ -16,11 +16,11 @@ import { validateWorkforcePerformanceModel } from "./workforce-performance-valid
 
 const MONTH = "2026-11";
 
-/** Full HR Audit headline targets with Toqeer excluded (live Nov validation). */
+/** November fixture totals with automatic ratings applied to blank working days. */
 const NOV_TARGETS = {
   staff: 13,
   workingDays: 304,
-  good: 203,
+  good: 235,
   avg: 61,
   poor: 8,
   poorStaff: 3,
@@ -37,7 +37,7 @@ describe("workforce performance model — Nov 2026", () => {
     expect(other).toEqual([]);
   });
 
-  it("matches Full HR Audit headline totals when Toqeer excluded", () => {
+  it("counts automatic and manual ratings when Toqeer is excluded", () => {
     const data = fixtureNovember2026Workforce();
     const excludeIds = resolveMonthExcludeIds(data, MONTH, undefined);
     const model = buildWorkforcePerformanceModel(data, MONTH, { excludeEmployeeIds: excludeIds });

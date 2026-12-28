@@ -1,3 +1,5 @@
+import { resolveDeptAsOf } from "./shift-assignment";
+import { attendanceAssessment } from "./attendance-assessment";
 /**
  * Live selected-date model for sharp Daily Attendance / Performance / Combined PDFs.
  * Reuses calcDay — no formula changes; no hardcoded employee figures.
@@ -216,9 +218,9 @@ function buildRows(data: Data, date: string): DailyRow[] {
   rosterEmployees(data).forEach((e, i) => {
     const rec = day[e.id];
     if (!rec) return;
-    const dept = depts.find((d) => d.id === e.deptId);
+    const dept = resolveDeptAsOf(e, depts, date);
     const c = calcDay(e, dept, date, rec, data.settings);
-    const p = data.perf?.[date]?.[e.id];
+    const p = attendanceAssessment(rec, c, data.perf?.[date]?.[e.id]);
     const lateViolation = c.lateLevel === "late";
     const overViolation = c.breakLevel === "over";
     const miss = !!c.missPunch;

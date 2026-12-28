@@ -117,10 +117,12 @@ export function workforceMonthFingerprint(
     id: e.id,
     name: e.name,
     deptId: e.deptId,
+    deptAssignments: e.deptAssignments,
     afterHours: !!e.afterHours,
     inactive: !!e.inactive,
   }));
   const payload = JSON.stringify({
+    attendanceRatingRulesVersion: 1,
     month,
     excludeIds: [...excludeIds].sort(),
     includeIds: [...includeIds].sort(),

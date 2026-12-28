@@ -3,7 +3,7 @@
  *
  * - Facts: derived only from attendance calcDay / shift variance (never invented).
  * - Statements: recorded human text (attendance notes / HR statements).
- * - Assessment: rating judgment — labeled separately; never auto-filled from facts.
+ * - Assessment: the effective rating is displayed separately from attendance facts.
  *
  * Follow-ups are desk reminders linked to an employee — not push/email.
  * Dedicated local key — never HR_SYNC_KEYS / banking / salary.

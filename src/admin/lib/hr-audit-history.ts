@@ -26,7 +26,8 @@ export type HrAuditKind =
   | "attendance_provisional_remove"
   | "attendance_provisional_reconcile"
   | "attendance_bulk_absent"
-  | "attendance_copy_leave";
+  | "attendance_copy_leave"
+  | "attendance_leave";
 
 export type HrAuditEvent = {
   id: string;
@@ -64,6 +65,7 @@ const KIND_SET = new Set<string>(Object.keys({
   attendance_provisional_reconcile: 1,
   attendance_bulk_absent: 1,
   attendance_copy_leave: 1,
+  attendance_leave: 1,
 } satisfies Record<HrAuditKind, 1>));
 
 /** Coerce audit event scalars so React never receives object children. */
@@ -112,6 +114,7 @@ export const AUDIT_KIND_LABEL: Record<HrAuditKind, string> = {
   attendance_provisional_reconcile: "Provisional reconciled",
   attendance_bulk_absent: "Bulk Absent for Missing",
   attendance_copy_leave: "Copied yesterday leave",
+  attendance_leave: "Leave decision",
 };
 
 type State = {
