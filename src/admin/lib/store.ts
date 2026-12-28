@@ -74,6 +74,7 @@ export function normalizeEmployee(raw: Partial<Employee> & Pick<Employee, "id">)
     name: asText(raw.name),
     deptId: asText(raw.deptId),
     afterHours: Boolean(raw.afterHours),
+    ...(raw.presentOnlyAttendance === true ? { presentOnlyAttendance: true } : {}),
     joinMonth,
     openingLeave: opening,
     ...(email ? { email } : {}),
@@ -188,6 +189,12 @@ export function normalizeDayRec(raw: unknown): DayRec {
     ...(r.doubleShift != null ? { doubleShift: Boolean(r.doubleShift) } : {}),
     ...(r.extraMarked != null ? { extraMarked: Boolean(r.extraMarked) } : {}),
     leavePaid: r.leavePaid !== false,
+    ...(status === "present" && r.presentOnly === true ? { presentOnly: true } : {}),
+    ...(status === "leave" && r.leavePaid !== false && typeof r.leavePaidFromMonth === "string" &&
+      /^(?:opening|\d{4}-(?:0[1-9]|1[0-2]))$/.test(r.leavePaidFromMonth)
+      ? { leavePaidFromMonth: r.leavePaidFromMonth } : {}),
+    ...(status === "leave" && r.leavePaid !== false && asText(r.leaveEmergencyReason).trim()
+      ? { leaveEmergencyReason: asText(r.leaveEmergencyReason).trim() } : {}),
     halfReason: asText(r.halfReason),
     note: asText(r.note),
     entryMode,

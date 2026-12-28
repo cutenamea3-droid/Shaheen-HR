@@ -1,3 +1,4 @@
+import { isOfficeBoyDept } from "@/admin/lib/types";
 import { useMemo, useRef, useState } from "react";
 import { normalizeDept, normalizeEmployee, useApp } from "@/admin/lib/store";
 import { fmtTime, leaveBalance } from "@/admin/lib/calc";
@@ -275,6 +276,13 @@ export function Team() {
                   onChange={(v) => updateEmployee(e.id, { afterHours: v })}
                   label="After-hours"
                 />
+                {isOfficeBoyDept(dept) && (
+                  <Toggle
+                    checked={!!e.presentOnlyAttendance}
+                    onChange={(v) => updateEmployee(e.id, { presentOnlyAttendance: v })}
+                    label="Present only"
+                  />
+                )}
                 <label>
                   <span className="lbl">Leave from</span>
                   <input

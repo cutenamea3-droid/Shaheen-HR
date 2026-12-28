@@ -1,3 +1,5 @@
+import { resolveDeptAsOf } from "@/admin/lib/shift-assignment";
+import { attendanceAssessment } from "@/admin/lib/attendance-assessment";
 import { useMemo, useRef, useState } from "react";
 import { useApp } from "@/admin/lib/store";
 import { calcDay, prettyDate } from "@/admin/lib/calc";
@@ -87,7 +89,7 @@ export function Performance() {
     <div className="space-y-6">
       <SectionTitle
         title="Performance & Follow-Ups"
-        sub={`${prettyDate(date)} · Facts (attendance) ≠ Statements (text) ≠ Assessment (rating). Violations appear as facts only.`}
+        sub={`${prettyDate(date)} · Facts (attendance) ≠ Statements (text) ≠ Assessment (rating). Automatic ratings use attendance when HR has not selected a rating.`}
         right={<input type="date" className="field w-auto" value={asText(date)} onChange={(e) => e.target.value && setDate(e.target.value)} />}
       />
 
@@ -158,9 +160,10 @@ export function Performance() {
       <div className="space-y-3">
         {list.map((e) => {
           const rec = records[date]![e.id]!;
-          const c = calcDay(e, depts.find((d) => d.id === e.deptId), date, rec, settings);
+          const c = calcDay(e, resolveDeptAsOf(e, depts, date), date, rec, settings);
           const p = perf[date]?.[e.id] ?? { rating: "", note: "" };
-          const tone = ratingTone(p.rating);
+          const effective = attendanceAssessment(rec, c, p);
+          const tone = ratingTone(effective.rating);
           const auto = autoNote(c);
           const facts = collectPerfFacts({ employee: e, depts, date, rec, settings });
           const statements = collectPerfStatements({
@@ -170,7 +173,7 @@ export function Performance() {
             perf: p,
             hrStatements,
           });
-          const assessment = collectPerfAssessment({ employeeId: e.id, date, perf: p });
+          const assessment = collectPerfAssessment({ employeeId: e.id, date, perf: effective });
           void assertLayersDistinct(facts, assessment);
 
           return (
@@ -180,20 +183,20 @@ export function Performance() {
                   <span className="mr-2 text-muted-foreground">{employees.indexOf(e) + 1}.</span>
                   {asText(e.name)}
                 </span>
-                <select
+                {rec.status !== "leave" && <select
                   className="field w-auto"
                   value={asText(p.rating)}
                   disabled={closed}
                   onChange={(ev) => setPerf(date, e.id, { rating: ev.target.value as Rating })}
                   aria-label={`${asText(e.name)} assessment rating`}
                 >
-                  <option value="">Select assessment</option>
+                  <option value="">Automatic assessment</option>
                   {(Object.keys(RATING_LABEL) as Rating[]).map((r) => (
                     <option key={r} value={r}>
                       {RATING_LABEL[r]}
                     </option>
                   ))}
-                </select>
+                </select>}
               </div>
 
               <div className="grid gap-3 md:grid-cols-3">
@@ -267,7 +270,10 @@ export function Performance() {
                       <span className="text-muted-foreground">Not assessed</span>
                     )}
                   </p>
-                  <p className="mt-2 text-xs text-muted-foreground">Assessment is never auto-filled from facts.</p>
+                  <p className="mt-2 text-xs text-muted-foreground">
+                    {rec.status === "leave" ? "On leave" : p.rating ? "Selected by HR"
+                      : assessment.rating ? "Automatic from attendance" : "Awaiting assessment"}
+                  </p>
                 </div>
               </div>
 
@@ -279,6 +285,9 @@ export function Performance() {
                 onChange={(ev) => setPerf(date, e.id, { note: ev.target.value })}
                 onInput={(ev) => setPerf(date, e.id, { note: (ev.target as HTMLInputElement).value })}
               />
+              {c.violations.includes("Miss punch") && (
+                <p className="text-xs text-muted-foreground">Automatic note · Missing punch</p>
+              )}
               {auto && !asText(p.note) && !closed && (
                 <button className="mt-1 text-xs font-semibold text-primary underline" onClick={() => setPerf(date, e.id, { note: auto })}>
                   Use auto note as statement

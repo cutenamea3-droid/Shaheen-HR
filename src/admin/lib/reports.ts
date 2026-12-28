@@ -1,3 +1,5 @@
+import { resolveDeptAsOf } from "./shift-assignment";
+import { attendanceAssessment } from "./attendance-assessment";
 import { jsPDF } from "jspdf";
 import autoTable from "jspdf-autotable";
 import { calcDay, fmtHours, fmtTime, monthDays, prettyDate, shortDate, type DayCalc } from "./calc";
@@ -63,9 +65,12 @@ function dayRows(data: Data, date: string) {
       : {};
   const depts = rosterDepts(data);
   return rosterEmployees(data)
-    .map((e, i) => ({ e, i, rec: day[e.id], dept: depts.find((d) => d.id === e.deptId) }))
+    .map((e, i) => ({ e, i, rec: day[e.id], dept: resolveDeptAsOf(e, depts, date) }))
     .filter((x) => x.rec)
-    .map((x) => ({ ...x, c: calcDay(x.e, x.dept, date, x.rec!, data.settings), p: data.perf?.[date]?.[x.e.id] }));
+    .map((x) => {
+      const c = calcDay(x.e, x.dept, date, x.rec!, data.settings);
+      return { ...x, c, p: attendanceAssessment(x.rec!, c, data.perf?.[date]?.[x.e.id]) };
+    });
 }
 
 function attendanceCells(x: ReturnType<typeof dayRows>[number]): Cell[] {
@@ -155,12 +160,13 @@ export function dailyCombined(data: Data, date: string): Table {
 }
 
 function monthCalcs(data: Data, month: string, e: Employee) {
-  const dept = rosterDepts(data).find((d) => d.id === e.deptId);
+  const depts = rosterDepts(data);
   return monthDays(month)
     .filter((d) => data.records[d]?.[e.id])
     .map((d) => {
       const rec = data.records[d]![e.id]!;
-      return { d, rec, c: calcDay(e, dept, d, rec, data.settings), p: data.perf[d]?.[e.id] };
+      const c = calcDay(e, resolveDeptAsOf(e, depts, d), d, rec, data.settings);
+      return { d, rec, c, p: attendanceAssessment(rec, c, data.perf[d]?.[e.id]) };
     });
 }
 

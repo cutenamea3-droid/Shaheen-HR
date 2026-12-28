@@ -1,3 +1,5 @@
+import { resolveDeptAsOf } from "./shift-assignment";
+import { attendanceAssessment } from "./attendance-assessment";
 /**
  * Verified monthly rollups for PDF export.
  * Reuses calcDay — does not alter attendance / OT / performance formulas.
@@ -121,7 +123,7 @@ function rosterDepts(data: Data) {
 }
 
 function monthCalcs(data: Data, month: string, e: Employee): MonthDayRow[] {
-  const dept = rosterDepts(data).find((d) => d.id === e.deptId);
+  const depts = rosterDepts(data);
   const records =
     data.records && typeof data.records === "object" && !Array.isArray(data.records) ? data.records : {};
   const perf =
@@ -130,7 +132,8 @@ function monthCalcs(data: Data, month: string, e: Employee): MonthDayRow[] {
     .filter((d) => records[d]?.[e.id])
     .map((d) => {
       const rec = records[d]![e.id]!;
-      return { date: d, rec, c: calcDay(e, dept, d, rec, data.settings), p: perf[d]?.[e.id] };
+      const c = calcDay(e, resolveDeptAsOf(e, depts, d), d, rec, data.settings);
+      return { date: d, rec, c, p: attendanceAssessment(rec, c, perf[d]?.[e.id]) };
     });
 }
 

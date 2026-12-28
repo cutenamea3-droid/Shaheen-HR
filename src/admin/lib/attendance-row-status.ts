@@ -62,6 +62,9 @@ export function attendanceRecFingerprint(rec: DayRec | undefined | null): string
     "doubleShift",
     "extraMarked",
     "leavePaid",
+    "leavePaidFromMonth",
+    "leaveEmergencyReason",
+    "presentOnly",
     "halfReason",
     "note",
     "entryMode",
@@ -79,6 +82,7 @@ export function attendanceRecFingerprint(rec: DayRec | undefined | null): string
 }
 
 function presentComplete(rec: DayRec, c: DayCalc): boolean {
+  if (rec.presentOnly && rec.status === "present") return true;
   if (
     isManualOverride(rec) &&
     rec.verifiedWorkedHours != null &&

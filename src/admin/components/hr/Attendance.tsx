@@ -3,12 +3,13 @@ import { ChevronDown, ChevronRight } from "lucide-react";
 import { normalizeDept, normalizeEmployee, useApp } from "@/admin/lib/store";
 import { saveNow } from "@/admin/lib/cloud-sync";
 import { SUNDAY_MIN_HOURS, calcDay, fmtHours, fmtTime, leaveBalance, monthDays, prettyDate, weekday } from "@/admin/lib/calc";
-import { leaveRoster } from "@/admin/lib/leave-management";
+import { leaveRoster, listLeaveDaysInMonth, paidLeaveSources } from "@/admin/lib/leave-management";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { dailyAttendance, downloadCsv, downloadPayrollCsv } from "@/admin/lib/reports";
 import { resolveDeptAsOf } from "@/admin/lib/shift-assignment";
 import { shiftVariance } from "@/admin/lib/shift-variance";
 import { isDateInClosedMonth, useMonthClosing } from "@/admin/lib/month-closing";
-import { emptyRec, type DayRec, type Dept, type Employee, type Status } from "@/admin/lib/types";
+import { emptyRec, isOfficeBoyDept, type DayRec, type Dept, type Employee, type Status } from "@/admin/lib/types";
 import { useAdminNav, type AttFocus } from "@/admin/lib/admin-nav";
 import {
   missPunchReviewPriority,
@@ -105,10 +106,91 @@ const FOCUS_CHIPS: { id: AttFocus; label: string }[] = [
   { id: "review", label: "Review" },
 ];
 
+type LeaveRequest = { employee: Employee; date: string; note?: string };
+
+function LeaveDecision({
+  request, records, onCommit, onCancel,
+}: {
+  request: LeaveRequest;
+  records: Record<string, Record<string, DayRec>>;
+  onCommit: (patch: Partial<DayRec>) => void;
+  onCancel: () => void;
+}) {
+  const { employee, date } = request;
+  const month = date.slice(0, 7);
+  const sources = paidLeaveSources(employee, date, records);
+  const previous = listLeaveDaysInMonth(month, [employee], records).filter((entry) => entry.date !== date);
+  const existing = records[date]?.[employee.id];
+  const [choice, setChoice] = useState(existing?.status === "leave"
+    ? existing.leaveEmergencyReason ? "emergency" : existing.leavePaid ? "paid" : "unpaid"
+    : sources.includes(month) ? "paid" : "");
+  const [source, setSource] = useState(existing?.leavePaidFromMonth ?? (sources.includes(month) ? month : ""));
+  const [reason, setReason] = useState(existing?.leaveEmergencyReason ?? "");
+  const ready = choice === "unpaid" || (choice === "paid" && sources.includes(source)) ||
+    (choice === "emergency" && reason.trim().length > 0);
+  return (
+    <Dialog open onOpenChange={(open) => { if (!open) onCancel(); }}>
+      <DialogContent className="admin-theme max-h-[85vh] overflow-y-auto">
+        <DialogTitle>Leave for {employee.name}</DialogTitle>
+        <DialogDescription>{prettyDate(date)}</DialogDescription>
+        <div className="space-y-2 text-sm">
+          <p className="font-semibold">Leave recorded this month</p>
+          {previous.length ? (
+            <ul className="max-h-36 space-y-1 overflow-y-auto">
+              {previous.map((entry) => (
+                <li key={entry.date}>{prettyDate(entry.date)} · {entry.paid ? "Paid" : "Unpaid"}{entry.note ? ` · ${entry.note}` : ""}</li>
+              ))}
+            </ul>
+          ) : <p className="text-muted-foreground">No other leave recorded this month.</p>}
+        </div>
+        <form className="space-y-3" onSubmit={(ev) => {
+          ev.preventDefault();
+          if (!ready) return;
+          onCommit({
+            status: "leave",
+            holidayWorked: false,
+            leavePaid: choice !== "unpaid",
+            leavePaidFromMonth: choice === "paid" ? source : null,
+            leaveEmergencyReason: choice === "emergency" ? reason.trim() : null,
+            ...(request.note ? { note: request.note } : {}),
+          });
+        }}>
+          <label className="block text-sm">Leave type
+            <select className="field mt-1 w-full" value={choice} onChange={(ev) => setChoice(ev.target.value)}>
+              <option value="">Choose paid or unpaid</option>
+              <option value="paid" disabled={!sources.length}>Paid leave</option>
+              <option value="unpaid">Unpaid leave</option>
+              <option value="emergency">Emergency paid leave (manual override)</option>
+            </select>
+          </label>
+          {choice === "paid" && (
+            <label className="block text-sm">Paid leave credit month
+              <select className="field mt-1 w-full" value={source} onChange={(ev) => setSource(ev.target.value)}>
+                <option value="">Select an available month</option>
+                {sources.map((key) => <option key={key} value={key}>{key === "opening" ? "Opening balance" : key}</option>)}
+              </select>
+            </label>
+          )}
+          {choice === "emergency" && (
+            <label className="block text-sm">Emergency reason
+              <textarea className="field mt-1 w-full" value={reason} onChange={(ev) => setReason(ev.target.value)} required />
+            </label>
+          )}
+          <div className="flex justify-end gap-2">
+            <button type="button" className="btn-ghost" onClick={onCancel}>Cancel</button>
+            <button type="submit" className="btn-primary" disabled={!ready}>Save leave</button>
+          </div>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 export function Attendance() {
   const { date, setDate } = useWorkDate();
   const sunday = weekday(date) === 0;
   const [saveMsg, setSaveMsg] = useState("");
+  const [leaveRequests, setLeaveRequests] = useState<LeaveRequest[]>([]);
   const [postSaveChip, setPostSaveChip] = useState<{ missing: number; review: number } | null>(
     null,
   );
@@ -346,22 +428,10 @@ export function Attendance() {
       `Apply leave for ${targets.length} employee(s) still Missing today who were on leave ${prettyDate(yday)}?`,
     );
     if (!ok) return;
-    for (const e of targets) {
-      const y = ymap[e.id]!;
-      setRec(date, e.id, {
-        status: "leave",
-        leavePaid: y.leavePaid !== false,
-        note: y.note ? `Copied leave · ${y.note}` : "Copied leave from yesterday",
-      });
-    }
-    recordAudit({
-      who: hrActor(),
-      kind: "attendance_copy_leave",
-      detail: `Copied yesterday leave for ${targets.length} on ${date}`,
-      month,
-    });
-    setAttFocus("leave");
-    setSaveMsg(`Applied leave for ${targets.length} — click Save to sync`);
+    setLeaveRequests(targets.map((employee) => {
+      const note = ymap[employee.id]?.note;
+      return { employee, date, note: note ? `Copied leave · ${note}` : "Copied leave from yesterday" };
+    }));
   };
 
   /** Fill dept start/end for active employees whose punch in & out are empty that day; then sync.
@@ -370,7 +440,8 @@ export function Attendance() {
     if (sunday) return;
     const skippedOverride = employees.filter((e) => isManualOverride(day[e.id])).length;
     const targets = employees.filter((e) => {
-      if (!resolveDeptAsOf(e, depts, date)) return false;
+      const employeeDept = resolveDeptAsOf(e, depts, date);
+      if (!employeeDept || (e.presentOnlyAttendance && isOfficeBoyDept(employeeDept))) return false;
       const r = day[e.id];
       const status = r?.status ?? "present";
       // Never wipe Company / Comp Paid Off approvals via Fill Standard / ZK re-import.
@@ -598,8 +669,32 @@ export function Attendance() {
     },
   });
 
+  const leaveRequest = leaveRequests[0];
+  const advanceLeave = () => setLeaveRequests((queue) => queue.slice(1));
+
   return (
     <div className="space-y-4">
+      {!monthClosed && leaveRequest?.date === date && (
+        <LeaveDecision
+          key={`${date}:${leaveRequest.employee.id}`}
+          request={leaveRequest}
+          records={records}
+          onCancel={advanceLeave}
+          onCommit={(patch) => {
+            setRec(date, leaveRequest.employee.id, patch);
+            recordAudit({
+              who: hrActor(),
+              kind: "attendance_leave",
+              detail: patch.leaveEmergencyReason
+                ? `Emergency paid leave: ${patch.leaveEmergencyReason}`
+                : patch.leavePaid ? `Paid leave: ${patch.leavePaidFromMonth}` : "Unpaid leave",
+              month,
+              employeeId: leaveRequest.employee.id,
+            });
+            advanceLeave();
+          }}
+        />
+      )}
       <SectionTitle
         title="Daily attendance"
         sub={`${prettyDate(date)} · Machine TZ ${machineTz} · Alt+Y/T dates · Ctrl+S Save · Ctrl+E Export · Manual Override protects HR corrections.`}
@@ -1091,15 +1186,11 @@ export function Attendance() {
             else set({ [field]: v });
           };
           const setStatus = (st: Status) => {
-            if (st === "leave") {
-              const bal = leaveBalance(e, date, records);
-              const paid =
-                bal >= 1
-                  ? true
-                  : confirm(
-                      `${asText(e.name)} has ${bal} paid leave left.\n\nOK = mark as PAID leave\nCancel = mark as UNPAID leave`,
-                    );
-              set({ status: st, leavePaid: paid, holidayWorked: false });
+            if (monthClosed) return;
+            if (st === "present" && canMarkPresentOnly) {
+              markPresentOnly();
+            } else if (st === "leave") {
+              if (!monthClosed) setLeaveRequests([{ employee: e, date }]);
             } else if (st === "company_off") {
               // Toggle must fully suppress Miss / Late / Early (not status-only).
               set(applyCompanyPaidOffStatus(r));
@@ -1114,6 +1205,16 @@ export function Attendance() {
               set({ status: st, holidayWorked: false });
             }
           };
+          const canMarkPresentOnly = !!e.presentOnlyAttendance && isOfficeBoyDept(dept) &&
+            [r.in, r.out, r.bin, r.bout, r.verifiedWorkedHours].every((v) => v == null) &&
+            !r.otMarked && !r.extraMarked && !r.doubleShift;
+          const markPresentOnly = () => setRec(date, e.id, {
+            status: "present",
+            presentOnly: true,
+            provisional: false,
+            holidayWorked: false,
+            note: r.status === "present" ? r.note : "",
+          });
           const showOvertime = !c.extraDay || !!r.extraMarked;
           const noBreakDay = c.isSat || r.noBreak;
           const timesOff =
@@ -1261,11 +1362,18 @@ export function Attendance() {
                   </span>
                 </button>
                 <div className="admin-toolbar" onClick={(ev) => ev.stopPropagation()}>
+                  {canMarkPresentOnly && !r.presentOnly && (
+                    <button type="button" className="btn-primary" disabled={monthClosed}
+                      onClick={markPresentOnly}>
+                      Mark present
+                    </button>
+                  )}
                   <select
                     className="field w-auto"
-                    value={asText(r.status)}
+                    value={canMarkPresentOnly && !rec ? "" : asText(r.status)}
                     onChange={(ev) => setStatus(ev.target.value as Status)}
                   >
+                    {canMarkPresentOnly && !rec && <option value="" disabled>Not entered</option>}
                     <option value="present">Present</option>
                     <option value="half">Half day</option>
                     <option value="leave">Leave</option>
@@ -1292,18 +1400,20 @@ export function Attendance() {
                 <>
                   {r.status === "leave" && (
                     <div className="mb-3 flex items-center gap-3 text-sm">
-                      <Toggle
-                        checked={r.leavePaid}
-                        onChange={(v) => set({ leavePaid: v })}
-                        label="Paid leave"
-                      />
+                      <button type="button" className="btn-ghost" disabled={monthClosed}
+                        onClick={() => setLeaveRequests([{ employee: e, date }])}>
+                        {r.leavePaid ? "Paid leave" : "Unpaid leave"} · Edit
+                      </button>
+                      {r.leavePaidFromMonth && <span>Credit: {r.leavePaidFromMonth === "opening" ? "Opening balance" : r.leavePaidFromMonth}</span>}
+                      {r.leaveEmergencyReason && <span>Emergency: {r.leaveEmergencyReason}</span>}
                       <span className="text-muted-foreground">
                         Balance before this day: {leaveBalance(e, date, records)}
                       </span>
                     </div>
                   )}
 
-                  {!timesOff && (
+                  {r.presentOnly && <p className="text-sm text-muted-foreground">Present only · counts as one working day</p>}
+                  {!timesOff && !canMarkPresentOnly && !r.presentOnly && (
                     <>
                       <div className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
                         <span data-testid={`att-shift-tz-${e.id}`}>Shift {shiftLabel}</span>
@@ -1520,27 +1630,31 @@ export function Attendance() {
                           onChange={(v) => setPunch("out", v)}
                         />
                       </div>
-                      {sunday && (
-                        <div className="mt-2 flex justify-end">
-                          <button
-                            type="button"
-                            className="btn-ghost"
-                            disabled={monthClosed || r.in == null}
-                            title="Set Punch Out to 10 hours after Punch In"
-                            onClick={() => {
-                              if (r.in == null) return;
-                              const out = (r.in + 10 * 60) % 1440;
-                              if (r.out === out) return;
-                              if (r.out != null && !confirm(
-                                "Replace Punch Out " + fmtTime(r.out) + " with " + fmtTime(out) + "?",
-                              )) return;
-                              setPunch("out", out);
-                            }}
-                          >
-                            Fill Punch Out +10 hours
-                          </button>
-                        </div>
-                      )}
+                      <div className="mt-2 flex justify-end">
+                        <button
+                          type="button"
+                          className="btn-ghost"
+                          disabled={monthClosed || (r.in == null && dept == null)}
+                          title="Use the entered Punch In or scheduled shift start, then add 10 hours"
+                          onClick={() => {
+                            const start = r.in ?? dept?.start;
+                            if (start == null) return;
+                            const end = start + 10 * 60;
+                            const out = end % 1440;
+                            if (r.out != null && r.out !== out && !confirm(
+                              "Replace Punch Out " + fmtTime(r.out) + " with " + fmtTime(out) + "?",
+                            )) return;
+                            const outDate = end >= 1440 ? shiftIsoDay(date, 1) : date;
+                            set({
+                              ...(r.in == null ? { in: start, punchInAt: punchInstantIso(date, start, machineTz) } : {}),
+                              out,
+                              punchOutAt: punchInstantIso(outDate, out, machineTz),
+                            });
+                          }}
+                        >
+                          Fill Punch Out +10 hours
+                        </button>
+                      </div>
                       <div className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-2">
                         {!c.isSat && (
                           <Toggle
@@ -1669,7 +1783,7 @@ export function Attendance() {
                   />
 
                   {rec &&
-                    !timesOff &&
+                    !timesOff && !r.presentOnly &&
                     (() => {
                       const tips: string[] = [];
                       const missing = Array.isArray(c.missing) ? c.missing : [];

@@ -104,7 +104,7 @@ test("Sunday +10 hours fills next-day punch out and protects an existing manuall
   fireEvent.change(screen.getByLabelText("Attendance date near employee cards"), {
     target: { value: "2026-12-28" },
   });
-  expect(card.queryByRole("button", { name: "Fill Punch Out +10 hours" })).not.toBeInTheDocument();
+  expect(card.getByRole("button", { name: "Fill Punch Out +10 hours" })).toBeVisible();
 });
 
 test("Additional Day keeps the separate Overtime control and exports the entered hours", () => {
@@ -150,4 +150,60 @@ test("Additional Day keeps the separate Overtime control and exports the entered
     additionalDayHours: 11,
     overtimeHours: 0,
   });
+});
+
+test("a weekday fills both punches from a scheduled start when Punch In is blank", () => {
+  const date = "2026-12-28";
+  const dept = { id: "late-start", name: "Late Start", start: 1020, end: 180 };
+  const employee = normalizeEmployee({ id: "scheduled-fixture", deptId: dept.id, name: "Scheduled Fixture" });
+  useApp.setState({ employees: [employee], depts: [dept], records: {} });
+  useWorkDate.getState().setDate(date);
+  render(<Attendance />);
+  fireEvent.click(screen.getByRole("button", { name: "Fill Punch Out +10 hours" }));
+  const rec = useApp.getState().records[date]?.[employee.id];
+  expect(rec).toMatchObject({ in: 1020, out: 180 });
+  expect(dateIsoInTimeZone(new Date(rec!.punchOutAt!), DEFAULT_MACHINE_TZ)).toBe("2026-12-29");
+});
+
+test("a second leave shows the first leave and saves the selected credit month", () => {
+  const date = "2026-12-28";
+  const employee = normalizeEmployee({ id: "leave-fixture", name: "Leave Fixture", joinMonth: "2026-11" });
+  useApp.setState({ employees: [employee], records: {
+    "2026-12-27": { [employee.id]: { ...emptyRec(), status: "leave", leavePaidFromMonth: "2026-12" } },
+  } });
+  useWorkDate.getState().setDate(date);
+  render(<Attendance />);
+  const card = within(screen.getByTestId("att-card-leave-fixture"));
+  fireEvent.change(card.getAllByRole("combobox")[0]!, { target: { value: "leave" } });
+  const dialog = within(screen.getByRole("dialog"));
+  expect(dialog.getByText(/Dec 27, 2026 · Paid/)).toBeVisible();
+  fireEvent.change(dialog.getByLabelText("Leave type"), { target: { value: "paid" } });
+  const credit = dialog.getByLabelText("Paid leave credit month");
+  expect(within(credit).queryByRole("option", { name: "2026-12" })).not.toBeInTheDocument();
+  fireEvent.change(credit, { target: { value: "2026-11" } });
+  fireEvent.click(dialog.getByRole("button", { name: "Save leave" }));
+  expect(useApp.getState().records[date]?.[employee.id]).toMatchObject({
+    status: "leave",
+    leavePaid: true,
+    leavePaidFromMonth: "2026-11",
+  });
+});
+
+test("Office Boy present-only attendance records a working day without punch fields", () => {
+  const date = "2026-12-28";
+  const department = { id: "office-boy", name: "Office Boy", start: 480, end: 1080 };
+  const employee = normalizeEmployee({
+    id: "office-boy-fixture", name: "Office Fixture", deptId: department.id,
+    presentOnlyAttendance: true, joinMonth: "2026-12",
+  });
+  useApp.setState({ employees: [employee], depts: [department], records: {} });
+  useWorkDate.getState().setDate(date);
+  render(<Attendance />);
+  const card = within(screen.getByTestId("att-card-office-boy-fixture"));
+  expect(card.queryByLabelText("Punch in")).not.toBeInTheDocument();
+  fireEvent.click(card.getByRole("button", { name: "Mark present" }));
+  expect(useApp.getState().records[date]?.[employee.id]).toMatchObject({
+    presentOnly: true, status: "present", in: null, out: null,
+  });
+  expect(card.getByText(/counts as one working day/)).toBeVisible();
 });

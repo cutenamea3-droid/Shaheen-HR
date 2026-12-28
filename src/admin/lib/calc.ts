@@ -1,3 +1,4 @@
+import { dateIsoInTimeZone } from "./punch-tz";
 import { hasResolvedWarning, isManualOverride, verifiedWorkedMinutes } from "./attendance-override";
 import type { DayRec, Dept, Employee, Settings } from "./types";
 
@@ -209,6 +210,11 @@ export function calcDay(
     return c;
   }
 
+  if (rec.status === "present" && rec.presentOnly) {
+    c.flags.push("Present only");
+    return c;
+  }
+
   if (rec.holidayWorked) {
     c.flags.push("Holiday Worked");
   }
@@ -227,7 +233,11 @@ export function calcDay(
   let bout = noBreakDay ? null : rec.bout;
   let pout = rec.out;
 
-  if ((emp.afterHours || isSun) && pin != null) {
+  const outInstant = rec.punchOutAt ? new Date(rec.punchOutAt) : null;
+  const nextDayOut = pin != null && pout != null && pout < pin &&
+    outInstant != null && Number.isFinite(outInstant.getTime()) &&
+    dateIsoInTimeZone(outInstant, s.machineTimeZone ?? "") > date;
+  if ((emp.afterHours || isSun || nextDayOut) && pin != null) {
     const adj = (v: number | null) => (v != null && v < pin! ? v + 1440 : v);
     pout = adj(pout);
     bin = adj(bin);

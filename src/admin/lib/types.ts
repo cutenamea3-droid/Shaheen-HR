@@ -1,5 +1,8 @@
 export type Dept = { id: string; name: string; start: number; end: number };
 
+export const isOfficeBoyDept = (dept?: Dept): boolean =>
+  dept?.name.trim().toLowerCase() === "office boy";
+
 /** Historical department/shift assignment — Late/Early resolve as-of attendance date. */
 export type DeptAssignment = {
   deptId: string;
@@ -12,6 +15,7 @@ export type Employee = {
   name: string;
   deptId: string;
   afterHours: boolean;
+  presentOnlyAttendance?: boolean;
   joinMonth: string; // YYYY-MM, leave accrual starts here
   openingLeave: number; // saved paid leaves carried in
   /** Optional contact — Admin Directory side card / Team (app_state employees). */
@@ -51,6 +55,9 @@ export type DayRec = {
   doubleShift?: boolean; // after-hours: stayed past normal shift, extra time counts as additional day
   extraMarked?: boolean; // HR manually marks any day as an additional day
   leavePaid: boolean;
+  presentOnly?: boolean;
+  leavePaidFromMonth?: string | null;
+  leaveEmergencyReason?: string | null;
   halfReason: string;
   note: string;
   /** Default automatic when missing (legacy records). */
