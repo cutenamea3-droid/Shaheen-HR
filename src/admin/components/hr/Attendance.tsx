@@ -1114,6 +1114,7 @@ export function Attendance() {
               set({ status: st, holidayWorked: false });
             }
           };
+          const showOvertime = !c.extraDay || !!r.extraMarked;
           const noBreakDay = c.isSat || r.noBreak;
           const timesOff =
             r.status === "leave" ||
@@ -1567,27 +1568,39 @@ export function Attendance() {
                             label="Double shift (stayed for extra shift)"
                           />
                         )}
-                        {settings.overpay && !c.extraDay && (
+                        {settings.overpay && showOvertime && (
                           <Toggle
                             checked={r.otMarked}
-                            onChange={(v) => set({ otMarked: v })}
+                            onChange={(v) => {
+                              if (v && r.extraMarked && r.otMode !== "custom") {
+                                set({ otMarked: true, otMode: "custom", otHours: 0 });
+                              } else {
+                                set({ otMarked: v });
+                              }
+                            }}
                             label={c.isSat ? "Saturday overtime" : "Overtime"}
                           />
                         )}
-                        {r.otMarked && !c.extraDay && (
+                        {r.otMarked && showOvertime && (
                           <span className="flex items-center gap-2 text-sm">
-                            <select
-                              className="field h-9 w-auto"
-                              value={asText(r.otMode) === "custom" ? "custom" : "auto"}
-                              onChange={(ev) =>
-                                set({ otMode: ev.target.value as "auto" | "custom" })
-                              }
-                            >
-                              <option value="auto">Auto from shift</option>
-                              <option value="custom">Custom hours</option>
-                            </select>
+                            {(!r.extraMarked || r.otMode !== "custom") && (
+                              <select
+                                className="field h-9 w-auto"
+                                value={asText(r.otMode) === "custom" ? "custom" : "auto"}
+                                onChange={(ev) =>
+                                  set({ otMode: ev.target.value as "auto" | "custom" })
+                                }
+                              >
+                                <option value="auto">Auto from shift</option>
+                                <option value="custom">Custom hours</option>
+                              </select>
+                            )}
+                            {asText(r.otMode) === "custom" && r.extraMarked && (
+                              <span className="font-semibold">OT hours</span>
+                            )}
                             {asText(r.otMode) === "custom" && (
                               <input
+                                aria-label="Overtime hours"
                                 type="number"
                                 step="0.25"
                                 min="0"
