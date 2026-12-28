@@ -43,3 +43,23 @@ test("both attendance calendars select the day shown and edited in employee card
   expect(lower).toHaveValue(first);
   expect(status).toHaveValue("half");
 });
+
+test("Attendance shows a Sunday shortfall and only disables scheduled autofill on Sundays", () => {
+  const employee = normalizeEmployee({ id: "sunday-fixture", name: "Sunday Fixture" });
+  const sunday = "2026-12-27";
+  useApp.setState({
+    employees: [employee],
+    records: { [sunday]: { [employee.id]: { ...emptyRec(), status: "present", in: 1200, out: 240 } } },
+  });
+  useWorkDate.getState().setDate(sunday);
+  render(<Attendance />);
+  const fill = screen.getByRole("button", { name: "Fill Standard Times" });
+  expect(fill).toBeDisabled();
+  expect(screen.getByText("Sunday shortfall · 60 min")).toBeVisible();
+
+  fireEvent.change(screen.getByLabelText("Attendance date near employee cards"), {
+    target: { value: "2026-12-28" },
+  });
+  expect(fill).toBeEnabled();
+  expect(screen.queryByText("Sunday shortfall · 60 min")).not.toBeInTheDocument();
+});

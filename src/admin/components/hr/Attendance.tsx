@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import { normalizeDept, normalizeEmployee, useApp } from "@/admin/lib/store";
 import { saveNow } from "@/admin/lib/cloud-sync";
-import { calcDay, fmtHours, fmtTime, leaveBalance, monthDays, prettyDate } from "@/admin/lib/calc";
+import { SUNDAY_MIN_HOURS, calcDay, fmtHours, fmtTime, leaveBalance, monthDays, prettyDate, weekday } from "@/admin/lib/calc";
 import { leaveRoster } from "@/admin/lib/leave-management";
 import { dailyAttendance, downloadCsv, downloadPayrollCsv } from "@/admin/lib/reports";
 import { resolveDeptAsOf } from "@/admin/lib/shift-assignment";
@@ -36,6 +36,7 @@ import {
   overrideAuditDetail,
   parseWorkedHours,
   revertToAutomatic,
+  verifiedWorkedMinutes,
   withResolvedWarnings,
 } from "@/admin/lib/attendance-override";
 import { applyCompanyPaidOffStatus, applyCompOffStatus } from "@/admin/lib/company-off-eval";
@@ -77,11 +78,13 @@ function needsReview(
   earlyStartMin = 0,
 ): boolean {
   if (c.missPunch) return true;
-  if (r.in != null && r.out == null) return true;
+  if (r.in != null && r.out == null && !(c.isSun && c.manualWorked)) return true;
+  if (c.isSun && c.shortMin > 0) return true;
   if (c.lateLevel === "late" && !r.note) return true;
   if (c.breakLevel === "over" && !r.note) return true;
   if (earlyStartMin > 0 && r.entryMode !== "manual_override") return true;
   if (
+    !c.isSun &&
     e.afterHours &&
     !r.doubleShift &&
     !c.extraDay &&
@@ -104,6 +107,7 @@ const FOCUS_CHIPS: { id: AttFocus; label: string }[] = [
 
 export function Attendance() {
   const { date, setDate } = useWorkDate();
+  const sunday = weekday(date) === 0;
   const [saveMsg, setSaveMsg] = useState("");
   const [postSaveChip, setPostSaveChip] = useState<{ missing: number; review: number } | null>(
     null,
@@ -254,6 +258,7 @@ export function Attendance() {
       const r = day[e.id];
       if (!r) return false;
       if (r.status !== "present" && r.status !== "half") return false;
+      if (sunday && isManualOverride(r) && verifiedWorkedMinutes(r) != null) return false;
       return r.in == null && r.out == null && r.bin == null && r.bout == null;
     }).length;
 
@@ -362,6 +367,7 @@ export function Attendance() {
   /** Fill dept start/end for active employees whose punch in & out are empty that day; then sync.
    * Skips Manual HR Override rows — never silently overwrite approved corrections. */
   const fillStandardTimes = async () => {
+    if (sunday) return;
     const skippedOverride = employees.filter((e) => isManualOverride(day[e.id])).length;
     const targets = employees.filter((e) => {
       if (!resolveDeptAsOf(e, depts, date)) return false;
@@ -671,7 +677,13 @@ export function Attendance() {
             >
               Copy yesterday leave
             </button>
-            <button type="button" className="btn-ghost" onClick={() => void fillStandardTimes()}>
+            <button
+              type="button"
+              className="btn-ghost"
+              disabled={sunday}
+              title={sunday ? "Enter actual Sunday shift times manually" : undefined}
+              onClick={() => void fillStandardTimes()}
+            >
               Fill Standard Times
             </button>
             <button
@@ -1109,7 +1121,9 @@ export function Attendance() {
           const manual = isManualOverride(r);
           const open = isExpanded(e.id);
           const shiftLabel =
-            dept != null
+            sunday
+              ? "Sunday · flexible hours · " + machineTz
+              : dept != null
               ? `${fmtTime(dept.start)}–${fmtTime(dept.end)}${dept.end <= dept.start ? " overnight" : ""} · ${machineTz}`
               : `Shift not set · ${machineTz}`;
           return (
@@ -1166,9 +1180,9 @@ export function Attendance() {
                     {!manual && rec && (
                       <span
                         className="chip ml-2 bg-muted/60 text-muted-foreground"
-                        title="Machine / automatic calc"
+                        title={sunday ? "Sunday attendance based on actual punch times" : "Machine / automatic calc"}
                       >
-                        Automatic
+                        {sunday ? "Sunday · actual times" : "Automatic"}
                       </span>
                     )}
                     {!timesOff &&
@@ -1189,6 +1203,11 @@ export function Attendance() {
                         title="No department shift times in Team settings"
                       >
                         Shift Not Configured
+                      </span>
+                    )}
+                    {c.isSun && c.shortMin > 0 && (
+                      <span className="chip ml-2 bg-amber-100 font-medium text-amber-900">
+                        Sunday shortfall · {c.shortMin} min
                       </span>
                     )}
                     {!variance.skipped && variance.earlyStartMin > 0 && (
@@ -1334,7 +1353,7 @@ export function Attendance() {
                               });
                             }}
                           />
-                          Automatic
+                          {sunday ? "Enter punch times" : "Automatic"}
                         </label>
                         <label className="inline-flex items-center gap-1.5 text-sm">
                           <input
@@ -1375,7 +1394,7 @@ export function Attendance() {
                               });
                             }}
                           />
-                          Manual Attendance
+                          {sunday ? "Enter total hours" : "Manual Attendance"}
                         </label>
                         {manual && (
                           <span
@@ -1466,6 +1485,12 @@ export function Attendance() {
                             />
                           </div>
                         </div>
+                      )}
+                      {sunday && (
+                        <p className="mb-2 text-sm text-muted-foreground">
+                          Sunday flexible shift. Enter actual punch times or total hours.
+                          A full shift needs at least {SUNDAY_MIN_HOURS} hours. Break punches are optional.
+                        </p>
                       )}
                       <div className="admin-form-grid admin-form-grid-4 grid-cols-2">
                         <TimeInput
@@ -1615,7 +1640,7 @@ export function Attendance() {
                         tips.push(
                           `Missing ${missing.length} punch(es) — paste them from the machine or add a note.`,
                         );
-                      if (r.in != null && r.out == null)
+                      if (r.in != null && r.out == null && !(sunday && c.manualWorked))
                         tips.push(
                           "Missing clock-out — paste punch out from the machine or add a note.",
                         );
@@ -1630,6 +1655,7 @@ export function Attendance() {
                       if (manual && !asText(r.overrideReason).trim())
                         tips.push("Manual Attendance needs a reason.");
                       if (
+                        !sunday &&
                         e.afterHours &&
                         !r.doubleShift &&
                         !c.extraDay &&
@@ -1686,7 +1712,7 @@ export function Attendance() {
                             </Tone>
                           ))
                         ) : (
-                          <Tone tone="green">On time</Tone>
+                          <Tone tone="green">{sunday ? "Sunday hours complete" : "On time"}</Tone>
                         );
                       })()}
                     </div>

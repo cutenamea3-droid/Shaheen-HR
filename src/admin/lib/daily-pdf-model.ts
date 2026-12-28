@@ -226,6 +226,7 @@ function buildRows(data: Data, date: string): DailyRow[] {
     if (lateViolation) flaggedEventCount++;
     if (overViolation) flaggedEventCount++;
     if (miss) flaggedEventCount++;
+    if (c.isSun && c.shortMin > 0) flaggedEventCount++;
     const rating = (p?.rating ?? "") as Rating | "";
     const hoursText =
       rec.provisional && c.worked == null
@@ -241,8 +242,8 @@ function buildRows(data: Data, date: string): DailyRow[] {
       c,
       p,
       attendanceStatus: attendanceStatusForRec(rec),
-      shiftStart: dept ? fmtTime(dept.start) : DASH,
-      shiftEnd: dept ? fmtTime(dept.end) : DASH,
+      shiftStart: dept && !c.isSun ? fmtTime(dept.start) : DASH,
+      shiftEnd: dept && !c.isSun ? fmtTime(dept.end) : DASH,
       punches: {
         in: punchCell(rec, c, "in"),
         bin: punchCell(rec, c, "bin"),

@@ -71,6 +71,11 @@ export function shiftVariance(
     hrVerified: false,
   };
 
+  // Flexible Sunday shifts have no scheduled arrival or departure to compare against.
+  if (weekday(opts.date) === 0) {
+    return { ...empty, shiftNotConfigured: false, hrVerified: isManualOverride(r) && !!r.hrVerified };
+  }
+
   if (!dept || !isFiniteMin(dept.start) || !isFiniteMin(dept.end)) {
     const leaveOrAbsent = r.status === "leave" || r.status === "absent";
     return {
@@ -106,7 +111,6 @@ export function shiftVariance(
   // Explicit Additional Day / double shift — skip schedule late/early like half-day.
   const explicitExtra = !!r.extraMarked || !!r.doubleShift;
 
-  // Match calc.ts: no late on Sat/half; Sunday is a normal working day unless HR marks Additional Day.
   const hrVerified = isManualOverride(r) && !!r.hrVerified;
 
   if (isSat || half || explicitExtra) {
