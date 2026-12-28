@@ -1,6 +1,8 @@
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import { Attendance } from "@/admin/components/hr/Attendance";
+import { collectOtCandidates } from "@/admin/lib/ot-approval";
+import { payrollSummary } from "@/admin/lib/reports";
 import { normalizeEmployee, useApp } from "@/admin/lib/store";
 import { dateIsoInTimeZone, DEFAULT_MACHINE_TZ } from "@/admin/lib/punch-tz";
 import { emptyRec } from "@/admin/lib/types";
@@ -103,4 +105,49 @@ test("Sunday +10 hours fills next-day punch out and protects an existing manuall
     target: { value: "2026-12-28" },
   });
   expect(card.queryByRole("button", { name: "Fill Punch Out +10 hours" })).not.toBeInTheDocument();
+});
+
+test("Additional Day keeps the separate Overtime control and exports the entered hours", () => {
+  const employee = normalizeEmployee({ id: "additional-ot-fixture", name: "Additional OT Fixture" });
+  const date = "2026-12-27";
+  useApp.setState({
+    employees: [employee],
+    records: { [date]: { [employee.id]: { ...emptyRec(), in: 480, out: 1140 } } },
+    settings: { ...initialApp.settings, overpay: true },
+  });
+  useWorkDate.getState().setDate(date);
+  render(<Attendance />);
+  const card = within(screen.getByTestId("att-card-additional-ot-fixture"));
+
+  fireEvent.click(card.getByRole("checkbox", { name: "Additional day" }));
+  const overtime = card.getByRole("checkbox", { name: "Overtime" });
+  fireEvent.click(overtime);
+  fireEvent.change(card.getByRole("spinbutton", { name: "Overtime hours" }), {
+    target: { value: "1.25" },
+  });
+
+  const app = useApp.getState();
+  expect(app.records[date]?.[employee.id]).toMatchObject({
+    extraMarked: true,
+    otMarked: true,
+    otMode: "custom",
+    otHours: 1.25,
+  });
+  expect(payrollSummary(app, date, date)[0]).toMatchObject({
+    regularShiftHours: 0,
+    additionalDayHours: 11,
+    overtimeHours: 1.25,
+  });
+  expect(collectOtCandidates({ ...app, month: "2026-12" })).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ date, kind: "additional_day", minutes: 660 }),
+      expect.objectContaining({ date, kind: "overtime", minutes: 75 }),
+    ]),
+  );
+
+  fireEvent.click(overtime);
+  expect(payrollSummary(useApp.getState(), date, date)[0]).toMatchObject({
+    additionalDayHours: 11,
+    overtimeHours: 0,
+  });
 });

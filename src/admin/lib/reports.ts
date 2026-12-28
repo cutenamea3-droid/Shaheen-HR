@@ -492,15 +492,15 @@ export function payrollSummary(data: Data, from: string, to: string): PayrollRow
         // No OT / additional day from provisional until reconciled.
         continue;
       }
+      overtimeMin += c.overtimeMin;
       if (c.extraDay) {
         additionalMin += c.extraDayMin;
         // Double shift: base portion stays regular; pure additional days are all extraDayMin.
         if (rec.doubleShift && c.worked != null) {
           regularMin += Math.max(0, c.worked - c.extraDayMin);
         }
-      } else {
-        overtimeMin += c.overtimeMin;
-        if (c.worked != null) regularMin += Math.max(0, c.worked - c.overtimeMin);
+      } else if (c.worked != null) {
+        regularMin += Math.max(0, c.worked - c.overtimeMin);
       }
     }
     return {
