@@ -995,33 +995,45 @@ export function Attendance() {
         </span>
       </div>
 
-      <div className="tracker-filter-group" role="group" aria-label="Attendance row status filter">
-        {ATT_ROW_FILTER_CHIPS.map((f) => (
-          <button
-            key={f.id}
-            type="button"
-            onClick={() => setRowFilter(f.id)}
-            aria-pressed={rowFilter === f.id}
-            className={`tracker-filter-btn ${rowFilter === f.id ? "tracker-filter-btn-on" : ""}`}
-            data-testid={`att-row-filter-${f.id}`}
-          >
-            {f.label}
-          </button>
-        ))}
-      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="tracker-filter-group" role="group" aria-label="Attendance row status filter">
+          {ATT_ROW_FILTER_CHIPS.map((f) => (
+            <button
+              key={f.id}
+              type="button"
+              onClick={() => setRowFilter(f.id)}
+              aria-pressed={rowFilter === f.id}
+              className={`tracker-filter-btn ${rowFilter === f.id ? "tracker-filter-btn-on" : ""}`}
+              data-testid={`att-row-filter-${f.id}`}
+            >
+              {f.label}
+            </button>
+          ))}
+        </div>
 
-      <div className="tracker-filter-group" role="group" aria-label="Attendance focus filter">
-        {FOCUS_CHIPS.map((f) => (
-          <button
-            key={f.id}
-            type="button"
-            onClick={() => setFocus(f.id)}
-            aria-pressed={attFocus === f.id}
-            className={`tracker-filter-btn ${attFocus === f.id ? "tracker-filter-btn-on" : ""}`}
-          >
-            {f.label}
-          </button>
-        ))}
+        <div className="tracker-filter-group" role="group" aria-label="Attendance focus filter">
+          {FOCUS_CHIPS.map((f) => (
+            <button
+              key={f.id}
+              type="button"
+              onClick={() => setFocus(f.id)}
+              aria-pressed={attFocus === f.id}
+              className={`tracker-filter-btn ${attFocus === f.id ? "tracker-filter-btn-on" : ""}`}
+            >
+              {f.label}
+            </button>
+          ))}
+        </div>
+        <label className="ml-auto flex flex-wrap items-center gap-2 text-sm font-semibold">
+          Attendance day
+          <input
+            type="date"
+            className="field w-auto"
+            aria-label="Attendance date near employee cards"
+            value={asText(date)}
+            onChange={(e) => e.target.value && setDate(e.target.value)}
+          />
+        </label>
       </div>
 
       {!employees.length && (
