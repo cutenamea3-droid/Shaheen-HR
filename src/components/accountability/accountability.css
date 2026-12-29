@@ -1,0 +1,92 @@
+/* Compliance uses a 13px root and HR uses 16px. Keep this shared page readable in both. */
+.accountability-page {
+  container: accountability / inline-size;
+  min-width: 0;
+  width: 100%;
+  color: var(--foreground);
+  font-size: 16px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.accountability-page [data-tone="pending"] { --task-color: #ea8a31; --task-ink: #8a3b0a; }
+.accountability-page [data-tone="overdue"] { --task-color: #ee6376; --task-ink: #a91435; }
+.accountability-page [data-tone="critical"] { --task-color: #aa78f0; --task-ink: #6033a0; }
+.accountability-page [data-tone="completed"] { --task-color: #35b68b; --task-ink: #086748; }
+
+.dark .accountability-page [data-tone="pending"] { --task-ink: #ffbc7c; }
+.dark .accountability-page [data-tone="overdue"] { --task-ink: #ff9aab; }
+.dark .accountability-page [data-tone="critical"] { --task-ink: #d9b9ff; }
+.dark .accountability-page [data-tone="completed"] { --task-ink: #80e5bf; }
+
+.accountability-hero {
+  border-top: 3px solid var(--primary);
+  background: linear-gradient(120deg, color-mix(in srgb, var(--primary) 9%, var(--card)), var(--card) 62%);
+}
+
+.accountability-title {
+  font-size: clamp(28px, 2.7vw, 38px);
+  line-height: 1.16;
+}
+
+.accountability-shift {
+  min-width: 0;
+  background: var(--card);
+}
+
+.accountability-metric {
+  border-top: 3px solid var(--task-color);
+  background: color-mix(in srgb, var(--task-color) 12%, var(--card));
+}
+
+.accountability-metric dd {
+  color: var(--task-ink);
+  font-size: clamp(28px, 2.8vw, 40px);
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+
+.accountability-card {
+  border-inline-start: 4px solid var(--task-color);
+  background: linear-gradient(110deg, color-mix(in srgb, var(--task-color) 7%, var(--card)), var(--card) 68%);
+}
+
+.accountability-badge {
+  max-width: 100%;
+  border: 1px solid color-mix(in srgb, var(--task-color) 62%, var(--border));
+  background: color-mix(in srgb, var(--task-color) 15%, var(--card));
+  color: var(--task-ink);
+  font-size: 14px;
+  line-height: 1.35;
+}
+
+.accountability-meta {
+  color: color-mix(in srgb, var(--foreground) 78%, var(--muted-foreground));
+  font-size: 15px;
+}
+
+.accountability-page button {
+  min-height: 40px;
+  height: auto;
+  padding: 8px 13px;
+  font-size: 15px;
+  font-weight: 650;
+  line-height: 1.3;
+  white-space: normal;
+}
+
+.accountability-page :is(input:not([type="checkbox"]), select, textarea) {
+  font-size: 16px;
+  min-height: 42px;
+}
+
+.accountability-task-grid {
+  display: grid;
+  gap: 12px;
+}
+
+@container accountability (min-width: 1060px) {
+  .accountability-task-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
