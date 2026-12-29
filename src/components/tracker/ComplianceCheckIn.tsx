@@ -1,10 +1,18 @@
-import { useMemo } from "react";
+import { AccountabilityCenter } from "@/components/accountability/AccountabilityCenter";
+import { createAccountRepository } from "@/lib/accountability/repository";
+import { driverSources } from "@/lib/accountability/driver-sources";
+import type { AccountData } from "@/lib/accountability/model";
+import { supabase } from "@/integrations/supabase/client";
+import { isPreviewIsolated } from "@/lib/preview-isolated";
+import { useCallback, useMemo } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { DashboardCheckIn, type CheckInQuestion } from "@/components/DashboardCheckIn";
 import { collectSmartAlerts, type SmartAlert } from "@/lib/alerts";
 import { isNewDriver } from "@/lib/driver-meta";
 import { allComplianceDriverIds } from "@/lib/driver-selectors";
 import { driverEmploymentStatus, type AppData } from "@/lib/sections";
+
+const repository = createAccountRepository(supabase, "driver");
 
 export function ComplianceCheckIn({ accountId, data }: { accountId: string; data: AppData }) {
   const navigate = useNavigate();
@@ -44,5 +52,17 @@ export function ComplianceCheckIn({ accountId, data }: { accountId: string; data
     ] satisfies CheckInQuestion[];
   }, [data, navigate]);
 
-  return <DashboardCheckIn storageKey={`shaheen-compliance-check-in:${accountId}`} questions={questions} />;
+  const sources = useCallback((account: AccountData, day: string) => driverSources(account, day, data), [data]);
+  const storageKey = `shaheen-compliance-check-in:${accountId}`;
+  if (isPreviewIsolated()) return <DashboardCheckIn storageKey={storageKey} questions={questions} />;
+  return <AccountabilityCenter repository={repository} scope="driver" ready sources={sources}
+    reviewSource={(target) => {
+      if (target === "/alerts" || target === "/drivers" || target === "/drug-tests") void navigate({ to: target });
+      else {
+        const [sectionId, row] = target.replace(/^\/s\//, "").split("/");
+        if (sectionId) void navigate({ to: "/s/$sectionId", params: { sectionId }, search: row ? { row } : {} });
+      }
+    }}>
+    {(accountability) => <DashboardCheckIn storageKey={storageKey} questions={questions} accountability={accountability} />}
+  </AccountabilityCenter>;
 }

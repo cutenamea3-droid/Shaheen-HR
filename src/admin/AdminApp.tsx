@@ -1056,7 +1056,7 @@ export function AdminApp() {
           ) : null}
         </div>
       </main>
-      {isAdmin && <AttendanceCheckIn key={email} accountEmail={email} />}
+      {isAdmin && <AttendanceCheckIn key={email} accountEmail={email} localOnly={localOnly} />}
     </div>
   );
 }
