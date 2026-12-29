@@ -1,3 +1,11 @@
+import { useCallback, useSyncExternalStore } from "react";
+import { AccountabilityCenter } from "@/components/accountability/AccountabilityCenter";
+import { createAccountRepository } from "@/lib/accountability/repository";
+import type { AccountData } from "@/lib/accountability/model";
+import { attendanceSources } from "@/admin/lib/accountability-sources";
+import { getSyncStatus, subscribeSync } from "@/admin/lib/cloud-sync";
+import { supabase } from "@/admin/integrations/supabase/client";
+import { isPreviewIsolated } from "@/lib/preview-isolated";
 import { DashboardCheckIn, useCheckInDate, type CheckInQuestion } from "@/components/DashboardCheckIn";
 import { previousIsoDay } from "@/admin/lib/admin-date-nav";
 import { useAdminNav } from "@/admin/lib/admin-nav";
@@ -7,7 +15,9 @@ import { hrDayRecHasAttendance } from "@/admin/lib/hr-sync-protect";
 import { useApp } from "@/admin/lib/store";
 import { useWorkDate } from "@/admin/lib/workdate";
 
-export function AttendanceCheckIn({ accountEmail }: { accountEmail: string }) {
+const repository = createAccountRepository(supabase, "hr");
+
+export function AttendanceCheckIn({ accountEmail, localOnly }: { accountEmail: string; localOnly: boolean }) {
   const { setDate } = useWorkDate();
   const requestAttendance = useAdminNav((state) => state.requestAttendance);
   const requestTab = useAdminNav((state) => state.requestTab);
@@ -15,6 +25,14 @@ export function AttendanceCheckIn({ accountEmail }: { accountEmail: string }) {
   const previous = previousIsoDay(today);
   const attendance = useApp((state) => state.records[previous]);
   const companyOff = useCompanyOffStore((state) => state.events);
+  const employees = useApp((state) => state.employees);
+  const depts = useApp((state) => state.depts);
+  const records = useApp((state) => state.records);
+  const settings = useApp((state) => state.settings);
+  const sync = useSyncExternalStore(subscribeSync, getSyncStatus, () => "connecting");
+  const sources = useCallback((account: AccountData, day: string) =>
+    attendanceSources(account, day, employees, depts, records, settings, companyOff),
+    [companyOff, depts, employees, records, settings]);
   const questions: CheckInQuestion[] = [];
 
   if (shouldCreateAttendanceMission(today, companyOff.map((event) => event.date))) {
@@ -52,5 +70,14 @@ export function AttendanceCheckIn({ accountEmail }: { accountEmail: string }) {
     },
   );
 
-  return <DashboardCheckIn storageKey={`shaheen-attendance-check-in:${accountEmail}`} questions={questions} />;
+  const storageKey = `shaheen-attendance-check-in:${accountEmail}`;
+  if (localOnly || isPreviewIsolated()) return <DashboardCheckIn storageKey={storageKey} questions={questions} />;
+  return <AccountabilityCenter repository={repository} scope="hr" ready sourceReady={sync === "synced"}
+    sources={sources} reviewSource={(target, day) => {
+      setDate(day);
+      if (target === "missing-attendance") requestAttendance("missing", { expandIncomplete: true });
+      else requestTab(target);
+    }}>
+    {(accountability) => <DashboardCheckIn storageKey={storageKey} questions={questions} accountability={accountability} />}
+  </AccountabilityCenter>;
 }

@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState, type PointerEvent } from "react";
 import { BellOff, Bot, Check, ClipboardList, ExternalLink, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import type { AccountabilityLauncher } from "@/components/accountability/AccountabilityCenter";
 import { DashboardPersonalTasks, useDashboardTasks } from "./DashboardPersonalTasks";
 
 export type CheckInQuestion = {
@@ -77,9 +78,11 @@ function readProgress(key: string, date: string): string[] {
 export function DashboardCheckIn({
   storageKey,
   questions,
+  accountability,
 }: {
   storageKey: string;
   questions: CheckInQuestion[];
+  accountability?: AccountabilityLauncher;
 }) {
   const date = useCheckInDate();
   const [progress, setProgress] = useState(() => ({ date, done: readProgress(storageKey, date) }));
@@ -90,7 +93,10 @@ export function DashboardCheckIn({
   const panelId = useId();
   const tasks = useDashboardTasks(storageKey, quietUntil);
   const remaining = questions.filter(({ id }) => !done.includes(id)).length;
-  const canPrompt = !open && remaining > 0 && !quietUntil && !remindAt;
+  const count = accountability?.shiftDate ? accountability.pending : remaining;
+  const promptDay = accountability?.shiftDate || date;
+  const quiet = !!quietUntil || (accountability?.quietUntil ?? 0) > Date.now();
+  const canPrompt = !open && count > 0 && !quiet && !remindAt;
   const positionKey = `${storageKey}:launcher-position`;
   const [position, setPosition] = useState(() => readLauncherPosition(positionKey));
   const [dragging, setDragging] = useState(false);
@@ -162,16 +168,16 @@ export function DashboardCheckIn({
   }
 
   useEffect(() => {
-    if (!remaining || quietUntil > Date.now()) return;
+    if (!count || quiet) return;
     try {
       const seenKey = `${storageKey}:shown`;
-      if (localStorage.getItem(seenKey) === date) return;
-      localStorage.setItem(seenKey, date);
+      if (localStorage.getItem(seenKey) === promptDay) return;
+      localStorage.setItem(seenKey, promptDay);
       setOpen(true);
     } catch {
       // The launcher remains available when browser storage is restricted.
     }
-  }, [date, remaining, storageKey, quietUntil]);
+  }, [promptDay, count, storageKey, quiet]);
 
   useEffect(() => {
     if (!remindAt) return;
@@ -191,6 +197,7 @@ export function DashboardCheckIn({
   function stopDisturbing() {
     const until = Date.now() + QUIET_MS;
     setQuietUntil(until);
+    accountability?.snooze();
     setRemindAt(0);
     setOpen(false);
     try {
@@ -239,6 +246,7 @@ export function DashboardCheckIn({
             </Button>
           </header>
           <div className="min-h-0 overflow-y-auto p-3 sm:p-4">
+            {accountability?.panel}
             <ul className="space-y-3">
               {questions.map(({ id, question, context, review }) => {
                 const complete = done.includes(id);
@@ -266,15 +274,15 @@ export function DashboardCheckIn({
           </div>
           <div className="flex flex-wrap gap-2 border-t bg-muted/45 p-3">
             {remaining > 0 && (
-              <Button size="sm" variant="outline" disabled={!!quietUntil} onClick={() => {
+              <Button size="sm" variant="outline" disabled={quiet} onClick={() => {
                 setRemindAt(Date.now() + SNOOZE_MINUTES * 60_000);
                 setOpen(false);
               }}>
                 Remind me in 30 minutes
               </Button>
             )}
-            <Button size="sm" variant="outline" disabled={!!quietUntil} onClick={stopDisturbing}>
-              <BellOff className="size-4" />{quietUntil ? "Quiet for 1 hour" : "Stop disturbing me for 1 hour"}
+            <Button size="sm" variant="outline" disabled={quiet} onClick={stopDisturbing}>
+              <BellOff className="size-4" />{quiet ? "Quiet for 1 hour" : "Stop disturbing me for 1 hour"}
             </Button>
           </div>
         </section>
@@ -298,7 +306,7 @@ export function DashboardCheckIn({
         >
           {open ? <ClipboardList className="size-5" /> : <Bot className="size-6" />}
           Daily check-in
-          {remaining > 0 && <span className="rounded-full bg-red-900 px-2 py-1 text-base font-extrabold leading-none text-white"> ({remaining})</span>}
+          {count > 0 && <span className={`rounded-full px-2 py-1 text-base font-extrabold leading-none text-white ${!accountability || accountability.urgent ? "bg-red-900" : "bg-orange-700"}`}> ({count})</span>}
         </Button>
         {canPrompt && (
           <Button type="button" variant="outline" size="icon" className="rounded-full bg-card shadow" onClick={stopDisturbing}
