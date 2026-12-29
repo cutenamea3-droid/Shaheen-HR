@@ -9,6 +9,7 @@ import {
   type Stage, type Status, type Template, type WorkItem,
 } from "@/lib/accountability/model";
 import type { AccountRepository } from "@/lib/accountability/repository";
+import "./accountability.css";
 
 export type AccountabilityLauncher = {
   panel: ReactNode;
@@ -31,19 +32,17 @@ type Props = {
   reviewSource: (target: string, day: string) => void;
   children: (launcher: AccountabilityLauncher) => ReactNode;
 };
-const field = "min-h-10 w-full rounded-lg border border-input bg-background px-3 py-2 text-sm";
+const field = "min-h-10 w-full rounded-lg border border-input bg-background px-3 py-2 text-[15px]";
 const urgentStyle = "border-red-700 bg-red-900 text-white";
-const completedStyle = "border-emerald-700 bg-emerald-800 text-white";
-const upcomingStyle = "border-orange-600 bg-orange-700 text-white";
 const messageOf = (e: unknown) => typeof e === "object" && e != null && "message" in e ? String(e.message) : "Could not sync. Try again.";
 
 function DateInput({ value, onChange, label }: { value: string; onChange: (value: string) => void; label: string }) {
-  return <label className="space-y-1 text-sm font-semibold">{label}<input type="date" className={field} value={value} onChange={(e) => { if (validDay(e.target.value)) onChange(e.target.value); }} /></label>;
+  return <label className="space-y-1 text-[15px] font-semibold">{label}<input type="date" className={field} value={value} onChange={(e) => { if (validDay(e.target.value)) onChange(e.target.value); }} /></label>;
 }
 
 function Days({ selected, onChange }: { selected: number[]; onChange: (days: number[]) => void }) {
   return <div className="flex flex-wrap gap-2">{dayNames.map((day, index) => (
-    <label key={day} className="flex items-center gap-2 rounded-lg border px-2.5 py-2 text-sm">
+    <label key={day} className="flex items-center gap-2 rounded-lg border px-2.5 py-2 text-[15px]">
       <input type="checkbox" checked={selected.includes(index)} onChange={(e) => onChange(e.target.checked ? [...selected, index] : selected.filter((v) => v !== index))} />
       {day}
     </label>
@@ -68,14 +67,14 @@ function ShiftForm({ value, save, disabled }: { value: ShiftSettings; save: (val
     void save({ ...shift, zone, holidays: dates });
   }
   return <form className="space-y-3 rounded-xl border p-4" onSubmit={submit}>
-    <h3 className="text-lg font-bold">Working shift</h3>
+    <h3 className="text-[20px] font-bold">Working shift</h3>
     <div className="grid gap-3 sm:grid-cols-3">
-      <label className="text-sm font-semibold">Time zone<input required className={field} value={shift.zone} onChange={(e) => setShift({ ...shift, zone: e.target.value })} /></label>
-      <label className="text-sm font-semibold">Shift start<input required type="time" className={field} value={shift.start} onChange={(e) => setShift({ ...shift, start: e.target.value })} /></label>
-      <label className="text-sm font-semibold">Shift end<input required type="time" className={field} value={shift.end} onChange={(e) => setShift({ ...shift, end: e.target.value })} /></label>
+      <label className="text-[15px] font-semibold">Time zone<input required className={field} value={shift.zone} onChange={(e) => setShift({ ...shift, zone: e.target.value })} /></label>
+      <label className="text-[15px] font-semibold">Shift start<input required type="time" className={field} value={shift.start} onChange={(e) => setShift({ ...shift, start: e.target.value })} /></label>
+      <label className="text-[15px] font-semibold">Shift end<input required type="time" className={field} value={shift.end} onChange={(e) => setShift({ ...shift, end: e.target.value })} /></label>
     </div>
     <Days selected={shift.days} onChange={(days) => setShift({ ...shift, days })} />
-    <label className="block text-sm font-semibold">Holidays, one YYYY-MM-DD date per line<textarea className={field} rows={3} value={holidays} onChange={(e) => setHolidays(e.target.value)} /></label>
+    <label className="block text-[15px] font-semibold">Holidays, one YYYY-MM-DD date per line<textarea className={field} rows={3} value={holidays} onChange={(e) => setHolidays(e.target.value)} /></label>
     {error && <p role="alert" className="text-destructive">{error}</p>}
     <Button disabled={disabled}>Save shift</Button>
   </form>;
@@ -96,20 +95,25 @@ function TemplateForm({ initial, scope, save, cancel, disabled }: {
     void save({ ...task, name: task.name.trim(), description: task.description.trim() });
   }
   return <form className="grid gap-3 rounded-xl border p-4 sm:grid-cols-2" onSubmit={submit}>
-    <label className="text-sm font-semibold">Task name<input required maxLength={160} className={field} value={task.name} onChange={(e) => setTask({ ...task, name: e.target.value })} /></label>
-    <label className="text-sm font-semibold">Category<select className={field} value={task.category} onChange={(e) => setTask({ ...task, category: e.target.value as Category })}>{choices.map((c) => <option key={c}>{c}</option>)}</select></label>
-    <label className="text-sm font-semibold sm:col-span-2">Description<textarea rows={2} maxLength={2000} className={field} value={task.description} onChange={(e) => setTask({ ...task, description: e.target.value })} /></label>
-    <label className="text-sm font-semibold">Priority<select className={field} value={task.priority} onChange={(e) => setTask({ ...task, priority: e.target.value as Priority })}>{priorities.map((p) => <option key={p}>{p}</option>)}</select></label>
-    <label className="text-sm font-semibold">Recurrence<select className={field} value={task.kind} onChange={(e) => setTask({ ...task, kind: e.target.value as Kind })}>{recurrences.map((r) => <option key={r}>{r}</option>)}</select></label>
+    <label className="text-[15px] font-semibold">Task name<input required maxLength={160} className={field} value={task.name} onChange={(e) => setTask({ ...task, name: e.target.value })} /></label>
+    <label className="text-[15px] font-semibold">Category<select className={field} value={task.category} onChange={(e) => setTask({ ...task, category: e.target.value as Category })}>{choices.map((c) => <option key={c}>{c}</option>)}</select></label>
+    <label className="text-[15px] font-semibold sm:col-span-2">Description<textarea rows={2} maxLength={2000} className={field} value={task.description} onChange={(e) => setTask({ ...task, description: e.target.value })} /></label>
+    <label className="text-[15px] font-semibold">Priority<select className={field} value={task.priority} onChange={(e) => setTask({ ...task, priority: e.target.value as Priority })}>{priorities.map((p) => <option key={p}>{p}</option>)}</select></label>
+    <label className="text-[15px] font-semibold">Recurrence<select className={field} value={task.kind} onChange={(e) => setTask({ ...task, kind: e.target.value as Kind })}>{recurrences.map((r) => <option key={r}>{r}</option>)}</select></label>
     <DateInput value={task.date} onChange={(date) => setTask({ ...task, date })} label="Start or due date" />
-    <label className="text-sm font-semibold">Deadline time (blank uses shift end)<input className={field} type="time" value={task.time} onChange={(e) => setTask({ ...task, time: e.target.value })} /></label>
+    <label className="text-[15px] font-semibold">Deadline time (blank uses shift end)<input className={field} type="time" value={task.time} onChange={(e) => setTask({ ...task, time: e.target.value })} /></label>
     {task.kind === "Specific days" && <div className="sm:col-span-2"><Days selected={task.days} onChange={(days) => setTask({ ...task, days })} /></div>}
     {error && <p role="alert" className="text-destructive sm:col-span-2">{error}</p>}
     <div className="flex gap-2 sm:col-span-2"><Button disabled={disabled}>Save task</Button><Button variant="outline" type="button" onClick={cancel}>Cancel</Button></div>
   </form>;
 }
 
-function TaskEditor({ item, save, busy }: { item: WorkItem; save: (status: Status, notes: string, stage?: Stage) => Promise<boolean>; busy: boolean }) {
+function TaskEditor({ item, save, busy, actions }: {
+  item: WorkItem;
+  save: (status: Status, notes: string, stage?: Stage) => Promise<boolean>;
+  busy: boolean;
+  actions: ReactNode;
+}) {
   const [status, setStatus] = useState(item.status);
   const [note, setNote] = useState("");
   const [stage, setStage] = useState<Stage | "">("");
@@ -123,13 +127,16 @@ function TaskEditor({ item, save, busy }: { item: WorkItem; save: (status: Statu
     if (await save(status, note, stage || undefined)) { setNote(""); setStage(""); setExpanded(false); }
   }
   return <div className="space-y-2">
-    <Button type="button" size="sm" variant="outline" onClick={() => setExpanded(!expanded)} aria-expanded={expanded}>{item.action === "finding" ? "Record employee action" : item.action === "report" ? "Record report status" : "Update task"}</Button>
-    {expanded && <form className="space-y-2" onSubmit={(e) => void submit(e)}>
+    <div className="flex flex-wrap gap-2">
+      {actions}
+      <Button type="button" variant="outline" onClick={() => setExpanded(!expanded)} aria-expanded={expanded}>{item.action === "finding" ? "Record employee action" : item.action === "report" ? "Record report status" : "Update task"}</Button>
+    </div>
+    {expanded && <form className="space-y-3 rounded-lg border bg-background p-3" onSubmit={(e) => void submit(e)}>
       <div className="flex flex-wrap gap-2">
-        <label className="text-sm font-semibold">Status<select className={field} value={status} onChange={(e) => setStatus(e.target.value as Status)}>{statuses.map((s) => <option key={s}>{s}</option>)}</select></label>
-        {item.action === "finding" && <label className="text-sm font-semibold">Action stage<select className={field} value={stage} onChange={(e) => setStage(e.target.value as Stage | "")}><option value="">Choose stage</option>{stages.map((s) => <option key={s}>{s}</option>)}</select></label>}
+        <label className="text-[15px] font-semibold">Status<select className={field} value={status} onChange={(e) => setStatus(e.target.value as Status)}>{statuses.map((s) => <option key={s}>{s}</option>)}</select></label>
+        {item.action === "finding" && <label className="text-[15px] font-semibold">Action stage<select className={field} value={stage} onChange={(e) => setStage(e.target.value as Stage | "")}><option value="">Choose stage</option>{stages.map((s) => <option key={s}>{s}</option>)}</select></label>}
       </div>
-      <label className="block text-sm font-semibold">{item.action === "report" ? "Send details or status notes" : "Notes or reason"}<textarea className={field} maxLength={4000} value={note} onChange={(e) => setNote(e.target.value)} rows={2} /></label>
+      <label className="block text-[15px] font-semibold">{item.action === "report" ? "Send details or status notes" : "Notes or reason"}<textarea className={field} maxLength={4000} value={note} onChange={(e) => setNote(e.target.value)} rows={2} /></label>
       {error && <p role="alert" className="text-destructive">{error}</p>}
       <Button size="sm" disabled={busy}>Save update</Button>
     </form>}
@@ -229,22 +236,31 @@ export function AccountabilityCenter({ repository, scope, ready, sourceReady = t
   const deadline = (item: WorkItem) => new Date(item.due).toLocaleString(undefined, { timeZone: state?.settings.zone, dateStyle: "medium", timeStyle: "short" });
   function taskList(list: WorkItem[]) {
     if (!list.length) return <p className="rounded-xl border p-4 text-muted-foreground">No tasks in this view.</p>;
-    return <ul className="space-y-2">{sorted(list).map((i) => (
-      <li key={i.id} className="space-y-2 rounded-xl border bg-card p-3 sm:p-4">
-        <div className="flex flex-wrap items-start justify-between gap-2">
-          <h3 className="text-base font-bold">{i.name}</h3>
-          <span className={`rounded-full border px-2.5 py-1 text-xs font-bold ${i.status === "Completed" ? completedStyle : overdue(i, now) || i.priority === "Critical" ? urgentStyle : upcomingStyle}`}>{overdue(i, now) ? "Overdue" : i.status} · {i.priority}</span>
-        </div>
-        <p className="text-sm text-muted-foreground">{i.category}{i.recurrence ? ` · ${i.recurrence}` : ""} · Due {deadline(i)}{i.day < today && stillRequiresAction(i) ? " · Carried forward" : ""}{i.completedAt ? ` · Completed ${new Date(i.completedAt).toLocaleString()}` : ""}</p>
-        {i.description && <p className="text-sm">{i.description}</p>}
-        <div className="flex flex-wrap gap-2">
-          {i.target && <Button type="button" size="sm" variant="outline" onClick={() => reviewSource(i.target!, i.day)}>Open record</Button>}
-          {i.status === "Pending" && !i.action && !i.sourceKey && <Button type="button" size="sm" disabled={busy} onClick={() => void update(i.id, "Completed", "")}>Complete</Button>}
-        </div>
-        <TaskEditor key={`${i.id}:${i.history.length}`} item={i} save={(status, notes, stage) => update(i.id, status, notes, stage)} busy={busy} />
-        {i.history.length > 0 && <details className="text-sm"><summary className="cursor-pointer font-semibold">History ({i.history.length})</summary><ol className="space-y-1 pt-2">{i.history.map((h, index) => <li key={index}>{new Date(h.at).toLocaleString()} · {h.event}{h.note ? ` · ${h.note}` : ""}</li>)}</ol></details>}
-      </li>
-    ))}</ul>;
+    return <ul className="accountability-task-grid">{sorted(list).map((item) => {
+      const late = overdue(item, now);
+      const tone = item.status === "Completed" ? "completed"
+        : late ? "overdue" : item.priority === "Critical" ? "critical" : "pending";
+      return (
+        <li key={item.id} data-tone={tone} className="accountability-card min-w-0 space-y-3 rounded-xl border border-border p-[16px] sm:p-[20px]">
+          <div className="flex flex-wrap items-start gap-x-3 gap-y-2">
+            <h3 className="min-w-0 flex-[1_1_240px] text-[19px] leading-snug font-extrabold">{item.name}</h3>
+            <span className="accountability-badge rounded-full px-3 py-1 font-bold">{late ? "Overdue" : item.status} · {item.priority}</span>
+          </div>
+          <p className="accountability-meta">
+            {item.category}{item.recurrence ? ` · ${item.recurrence}` : ""} · <strong>Due {deadline(item)}</strong>
+            {item.day < today && stillRequiresAction(item) ? " · Carried forward" : ""}
+            {item.completedAt ? ` · Completed ${new Date(item.completedAt).toLocaleString()}` : ""}
+          </p>
+          {item.description && <p>{item.description}</p>}
+          <TaskEditor key={`${item.id}:${item.history.length}`} item={item} save={(status, notes, stage) => update(item.id, status, notes, stage)} busy={busy}
+            actions={<>
+              {item.target && <Button type="button" variant="outline" onClick={() => reviewSource(item.target!, item.day)}>Open record</Button>}
+              {item.status === "Pending" && !item.action && !item.sourceKey && <Button type="button" disabled={busy} onClick={() => void update(item.id, "Completed", "")}>Complete</Button>}
+            </>} />
+          {item.history.length > 0 && <details className="accountability-meta"><summary className="cursor-pointer font-semibold">History ({item.history.length})</summary><ol className="space-y-1 pt-2">{item.history.map((h, index) => <li key={index}>{new Date(h.at).toLocaleString()} · {h.event}{h.note ? ` · ${h.note}` : ""}</li>)}</ol></details>}
+        </li>
+      );
+    })}</ul>;
   }
 
   function update(id: string, status: Status, notes: string, stage?: Stage) {
@@ -268,61 +284,61 @@ export function AccountabilityCenter({ repository, scope, ready, sourceReady = t
       <div className="flex flex-wrap items-center justify-between gap-2"><strong>My responsibilities</strong>
         <Button size="sm" onClick={() => { setView("Today"); openPage(); }}><ClipboardCheck className="size-4" />Open center</Button>
       </div>
-      {state && <p className="text-sm font-bold">{pending.length} pending · {urgent.length} urgent · {pending.filter((i) => i.action === "finding").length} employee actions</p>}
-      {sorted(pending).slice(0, 3).map((i) => <div key={i.id} className="flex flex-wrap items-center justify-between gap-2 border-t pt-2 text-sm">
+      {state && <p className="text-[15px] font-bold">{pending.length} pending · {urgent.length} urgent · {pending.filter((i) => i.action === "finding").length} employee actions</p>}
+      {sorted(pending).slice(0, 3).map((i) => <div key={i.id} className="flex flex-wrap items-center justify-between gap-2 border-t pt-2 text-[15px]">
         <span>{i.name}</span>{i.target && <Button size="sm" variant="outline" onClick={() => reviewSource(i.target!, i.day)}>Open record</Button>}
       </div>)}
     </section>,
   };
   const scopeLabel = scope === "hr" ? "HR, Administration and Dashboard Maintenance" : "Driver Compliance";
   const content = <>
-        {!ready && <p className="rounded-xl border border-border bg-card p-4 text-sm" role="status">{unavailableReason ?? "Reconnect to your dashboard account to load private responsibilities."}</p>}
+        {!ready && <p className="rounded-xl border border-border bg-card p-4 text-[15px]" role="status">{unavailableReason ?? "Reconnect to your dashboard account to load private responsibilities."}</p>}
         {loading && <p role="status">Loading your accountability records…</p>}
-        {error && <p role="alert" className="rounded-lg border border-destructive/50 p-2 text-sm text-destructive">{!state ? "The private accountability storage is unavailable. " : ""}{error}</p>}
+        {error && <p role="alert" className="rounded-lg border border-destructive/50 p-2 text-[15px] text-destructive">{!state ? "The private accountability storage is unavailable. " : ""}{error}</p>}
         {ready && state && <>
-          <nav aria-label="Accountability views" className="flex flex-wrap gap-2">
+          <nav aria-label="Accountability views" className="flex flex-wrap gap-2 rounded-xl border bg-card p-2">
             {(["Today", "End of shift", "History", "Schedules"] as const).map((v) => <Button key={v} type="button" variant={view === v ? "default" : "outline"} aria-pressed={view === v} onClick={() => setView(v)}>{v}</Button>)}
             <Button type="button" variant="outline" disabled={busy || state.snoozeUntil > now} onClick={snooze}><BellOff className="size-4" />{state.snoozeUntil > now ? "Reminders snoozed" : "Snooze 1 hour"}</Button>
           </nav>
           {view === "Today" && <>
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="text-lg font-extrabold">Shift responsibilities</h2>
+              <h2 className="text-[20px] font-extrabold">Shift responsibilities</h2>
               <Button variant="outline" aria-pressed={simple} onClick={() => setSimple(!simple)}>{simple ? "Show all tasks" : "Simple mode"}</Button>
             </div>
             {!displayItems.length && taskList([])}
             {categories.map((category) => {
               const group = displayItems.filter((item) => item.category === category);
               return group.length > 0 && <section key={category} className="space-y-2">
-                <h3 className="border-b pb-2 text-base font-extrabold">{category} <span className="ml-1 font-semibold text-muted-foreground">{group.length}</span></h3>
+                <h3 className="border-b pb-2 text-[17px] font-extrabold">{category} <span className="ml-1 font-semibold text-muted-foreground">{group.length}</span></h3>
                 {taskList(group)}
               </section>;
             })}
           </>}
           {view === "End of shift" && <>
             <p className="font-semibold">{reviewItems.filter((i) => i.status === "Completed").length} completed · {pending.length} pending · {pending.filter((i) => overdue(i, now)).length} overdue · {reviewItems.filter((i) => i.action === "report" && i.status === "Completed").length} reports sent</p>
-            <p className="text-sm">{reviewItems.flatMap((i) => i.history).filter((h) => h.stage === "Action taken").length} employee actions recorded · {reviewItems.filter((i) => i.category === "Driver Compliance" && stillRequiresAction(i)).length} driver follow-ups · {pending.filter((i) => i.status === "Awaiting Response").length} awaiting response</p>
+            <p className="text-[15px]">{reviewItems.flatMap((i) => i.history).filter((h) => h.stage === "Action taken").length} employee actions recorded · {reviewItems.filter((i) => i.category === "Driver Compliance" && stillRequiresAction(i)).length} driver follow-ups · {pending.filter((i) => i.status === "Awaiting Response").length} awaiting response</p>
             {unresolved.length > 0 && <fieldset className="space-y-3 rounded-xl border-2 border-red-800 bg-card p-4">
-              <legend className={`rounded-full px-3 py-1 text-sm font-bold ${urgentStyle}`}>Reasons required</legend>
-              <p className="text-sm text-muted-foreground">Explain why each critical or high-priority task is still open. These tasks carry forward with their original deadlines.</p>
-              {unresolved.map((item) => <label key={item.id} className="block space-y-1 text-sm font-bold">
+              <legend className={`rounded-full px-3 py-1 text-[15px] font-bold ${urgentStyle}`}>Reasons required</legend>
+              <p className="text-[15px] text-muted-foreground">Explain why each critical or high-priority task is still open. These tasks carry forward with their original deadlines.</p>
+              {unresolved.map((item) => <label key={item.id} className="block space-y-1 text-[15px] font-bold">
                 <span>{item.name}</span>
                 <textarea required rows={2} maxLength={1000} className={field} value={reasons[item.id] ?? ""}
                   onChange={(e) => { const value = e.target.value; setExceptions({ day: today, reasons: { ...reasons, [item.id]: value } }); }} />
               </label>)}
             </fieldset>}
-            <label className="block text-sm font-semibold">Shift notes (optional)<textarea className={field} value={reason} maxLength={4000} onChange={(e) => setReason(e.target.value)} rows={3} /></label>
+            <label className="block text-[15px] font-semibold">Shift notes (optional)<textarea className={field} value={reason} maxLength={4000} onChange={(e) => setReason(e.target.value)} rows={3} /></label>
             <div><Button disabled={busy || unresolved.some((item) => !reasons[item.id]?.trim())} onClick={() => void finalize()}>Finalize review</Button></div>
             {currentReview && <p role="status">Review saved {new Date(currentReview.at).toLocaleString()}</p>}
             {taskList(reviewItems)}
           </>}
           {view === "History" && <>
-            <div className="flex flex-wrap gap-3"><DateInput value={day} onChange={setWhen} label="Review date" /><label className="text-sm font-semibold">Report period<select className={field} value={period} onChange={(e) => setPeriod(e.target.value as typeof period)}><option>Daily</option><option>Weekly</option><option>Monthly</option></select></label></div>
+            <div className="flex flex-wrap gap-3"><DateInput value={day} onChange={setWhen} label="Review date" /><label className="text-[15px] font-semibold">Report period<select className={field} value={period} onChange={(e) => setPeriod(e.target.value as typeof period)}><option>Daily</option><option>Weekly</option><option>Monthly</option></select></label></div>
             <p className="font-bold">{report.assigned} assigned · {report.completed} completed · {report.missed} missed · {report.overdue} overdue · {report.onTime}% on time · {report.followUps} pending follow-ups</p>
             <ul className="grid gap-2 sm:grid-cols-2">{categories.map((category) => {
               const t = totals(reportItems.filter((i) => i.category === category), now);
-              return t.assigned ? <li className="rounded-lg border p-2 text-sm" key={category}><strong>{category}</strong> · {t.completed}/{t.assigned} complete · {t.missed} missed · {t.onTime}% on time</li> : null;
+              return t.assigned ? <li className="rounded-lg border p-2 text-[15px]" key={category}><strong>{category}</strong> · {t.completed}/{t.assigned} complete · {t.missed} missed · {t.onTime}% on time</li> : null;
             })}</ul>
-            {historicalReview && <section className="space-y-2 rounded-lg border p-3 text-sm">
+            {historicalReview && <section className="space-y-2 rounded-lg border p-3 text-[15px]">
               <h3 className="font-bold">End-of-shift review</h3>
               <p>{historicalReview.totals.completed} completed when finalized. {historicalReview.reason}</p>
               {!!historicalReview.exceptions?.length && <ul className="list-inside list-disc">
@@ -333,7 +349,7 @@ export function AccountabilityCenter({ repository, scope, ready, sourceReady = t
           </>}
           {view === "Schedules" && <>
             <ShiftForm value={state.settings} save={(settings) => save((old) => ({ ...old, settings }))} disabled={busy} />
-            <div className="flex items-center justify-between gap-2"><h3 className="text-lg font-bold">Task schedules</h3><Button onClick={() => setEdit({ id: crypto.randomUUID(), name: "", category: scope === "hr" ? "HR" : "Driver Compliance", description: "", priority: "Normal", date: today, since: today, time: "", days: [], kind: "One-time task" })}>Add task</Button></div>
+            <div className="flex items-center justify-between gap-2"><h3 className="text-[20px] font-bold">Task schedules</h3><Button onClick={() => setEdit({ id: crypto.randomUUID(), name: "", category: scope === "hr" ? "HR" : "Driver Compliance", description: "", priority: "Normal", date: today, since: today, time: "", days: [], kind: "One-time task" })}>Add task</Button></div>
             {edit && <TemplateForm key={edit.id} initial={edit} scope={scope} cancel={() => setEdit(null)} save={async (template) => {
               const ok = await save((old) => ({ ...old, templates: { ...old.templates, [template.id]: { ...template, since: today } } }));
               if (ok) setEdit(null);
@@ -350,27 +366,30 @@ export function AccountabilityCenter({ repository, scope, ready, sourceReady = t
     dateStyle: "full", timeZone: "UTC",
   }) : "";
   const metrics = [
-    { label: "Pending", number: pending.length, style: upcomingStyle },
-    { label: "Overdue", number: pending.filter((i) => overdue(i, now)).length, style: urgentStyle },
-    { label: "Critical", number: pending.filter((i) => i.priority === "Critical").length, style: urgentStyle },
-    { label: "Completed", number: assigned.filter((i) => i.status === "Completed").length, style: completedStyle },
+    { label: "Pending", number: pending.length, tone: "pending" },
+    { label: "Overdue", number: pending.filter((i) => overdue(i, now)).length, tone: "overdue" },
+    { label: "Critical", number: pending.filter((i) => i.priority === "Critical").length, tone: "critical" },
+    { label: "Completed", number: assigned.filter((i) => i.status === "Completed").length, tone: "completed" },
   ];
   return <>
     {children(launcher)}
     {pageTarget ? createPortal(
-      <section className="space-y-5 pb-10" aria-labelledby="accountability-page-title">
-        <header className="space-y-4 rounded-2xl border border-border bg-card p-4 sm:p-6">
+      <section className="accountability-page space-y-5 pb-12" aria-labelledby="accountability-page-title">
+        <header className="accountability-hero space-y-5 rounded-2xl border border-border p-[18px] sm:p-[24px]">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
-              <p className="text-sm font-semibold text-muted-foreground">{scopeLabel}</p>
-              <h1 id="accountability-page-title" className="mt-1 text-2xl font-extrabold tracking-tight sm:text-3xl">Daily Accountability</h1>
+              <p className="text-[15px] font-semibold text-muted-foreground">{scopeLabel}</p>
+              <h1 id="accountability-page-title" className="accountability-title mt-1 font-extrabold tracking-tight">Daily Accountability</h1>
             </div>
-            {ready && state && <p className="flex items-center gap-2 rounded-lg border px-3 py-2 text-sm font-semibold"><Clock3 className="size-4" aria-hidden />{shiftDate} · {state.settings.start}–{state.settings.end} · {state.settings.zone}</p>}
+            {ready && state && <div className="accountability-shift flex items-start gap-3 rounded-xl border px-4 py-3">
+              <Clock3 className="mt-1 size-[20px] shrink-0 text-primary" aria-hidden />
+              <div><p className="font-bold">{shiftDate}</p><p className="accountability-meta">{state.settings.start}–{state.settings.end} · {state.settings.zone}</p></div>
+            </div>}
           </div>
           {ready && state && <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-            {metrics.map(({ label, number, style }) => <div key={label} className="rounded-xl border bg-background px-3 py-3">
-              <dt className="text-sm font-semibold">{label}</dt>
-              <dd className={`mt-1 inline-block min-w-10 rounded-lg border px-2 py-0.5 text-center text-2xl font-extrabold ${number ? style : "border-border text-muted-foreground"}`}>{number}</dd>
+            {metrics.map(({ label, number, tone }) => <div key={label} data-tone={tone} className="accountability-metric min-w-0 rounded-xl border px-4 py-3">
+              <dt className="font-bold">{label}</dt>
+              <dd className="mt-1 font-extrabold">{number}</dd>
             </div>)}
           </dl>}
         </header>
