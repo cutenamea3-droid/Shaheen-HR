@@ -14,7 +14,9 @@ import { driverEmploymentStatus, type AppData } from "@/lib/sections";
 
 const repository = createAccountRepository(supabase, "driver");
 
-export function ComplianceCheckIn({ accountId, data }: { accountId: string; data: AppData }) {
+export function ComplianceCheckIn({ accountId, data, pageTarget, viewOnly }: {
+  accountId: string; data: AppData; pageTarget: HTMLElement | null; viewOnly: boolean;
+}) {
   const navigate = useNavigate();
   const questions = useMemo(() => {
     const newIds = allComplianceDriverIds(data).filter(
@@ -54,8 +56,12 @@ export function ComplianceCheckIn({ accountId, data }: { accountId: string; data
 
   const sources = useCallback((account: AccountData, day: string) => driverSources(account, day, data), [data]);
   const storageKey = `shaheen-compliance-check-in:${accountId}`;
-  if (isPreviewIsolated()) return <DashboardCheckIn storageKey={storageKey} questions={questions} />;
-  return <AccountabilityCenter repository={repository} scope="driver" ready sources={sources}
+  return <AccountabilityCenter repository={repository} scope="driver"
+    ready={!isPreviewIsolated() && !viewOnly} sources={sources} pageTarget={pageTarget}
+    openPage={() => void navigate({ to: "/accountability" })}
+    unavailableReason={viewOnly
+      ? "Turn off View Mode to open and update your shift responsibilities."
+      : "Connect Driver Compliance Cloud to load your private shift tasks and review history."}
     reviewSource={(target) => {
       if (target === "/alerts" || target === "/drivers" || target === "/drug-tests") void navigate({ to: target });
       else {
@@ -63,6 +69,6 @@ export function ComplianceCheckIn({ accountId, data }: { accountId: string; data
         if (sectionId) void navigate({ to: "/s/$sectionId", params: { sectionId }, search: row ? { row } : {} });
       }
     }}>
-    {(accountability) => <DashboardCheckIn storageKey={storageKey} questions={questions} accountability={accountability} />}
+    {(accountability) => viewOnly ? null : <DashboardCheckIn storageKey={storageKey} questions={questions} accountability={accountability} />}
   </AccountabilityCenter>;
 }

@@ -17,7 +17,9 @@ import { useWorkDate } from "@/admin/lib/workdate";
 
 const repository = createAccountRepository(supabase, "hr");
 
-export function AttendanceCheckIn({ accountEmail, localOnly }: { accountEmail: string; localOnly: boolean }) {
+export function AttendanceCheckIn({ accountEmail, localOnly, pageTarget }: {
+  accountEmail: string; localOnly: boolean; pageTarget: HTMLElement | null;
+}) {
   const { setDate } = useWorkDate();
   const requestAttendance = useAdminNav((state) => state.requestAttendance);
   const requestTab = useAdminNav((state) => state.requestTab);
@@ -71,8 +73,10 @@ export function AttendanceCheckIn({ accountEmail, localOnly }: { accountEmail: s
   );
 
   const storageKey = `shaheen-attendance-check-in:${accountEmail}`;
-  if (localOnly || isPreviewIsolated()) return <DashboardCheckIn storageKey={storageKey} questions={questions} />;
-  return <AccountabilityCenter repository={repository} scope="hr" ready sourceReady={sync === "synced"}
+  const connected = !localOnly && !isPreviewIsolated();
+  return <AccountabilityCenter repository={repository} scope="hr" ready={connected} sourceReady={sync === "synced"}
+    pageTarget={pageTarget} openPage={() => requestTab("accountability")}
+    unavailableReason="Connect HR Cloud to load your private shift tasks and review history."
     sources={sources} reviewSource={(target, day) => {
       setDate(day);
       if (target === "missing-attendance") requestAttendance("missing", { expandIncomplete: true });

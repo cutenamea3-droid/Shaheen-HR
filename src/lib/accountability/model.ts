@@ -28,7 +28,10 @@ export type Totals = {
   assigned: number; completed: number; missed: number; overdue: number; onTime: number;
   awaiting: number; followUps: number;
 };
-export type Review = { day: string; at: string; reason: string; unfinished: string[]; totals: Totals };
+export type Review = {
+  day: string; at: string; reason: string; unfinished: string[]; totals: Totals;
+  exceptions?: { taskId: string; taskName: string; reason: string }[];
+};
 export type AccountData = {
   enabledFrom: string; settings: ShiftSettings; templates: Record<string, Template>;
   work: Record<string, WorkItem>; reviews: Record<string, Review[]>; snoozeUntil: number;
@@ -223,4 +226,25 @@ export function totals(items: WorkItem[], now: number): Totals {
     onTime: completed.length ? Math.round(completed.filter((i) => i.completedAt && i.completedAt <= i.due).length / completed.length * 100) : 0,
     awaiting: items.filter((i) => i.status === "Awaiting Response").length,
     followUps: items.filter((i) => stillRequiresAction(i) && (i.action === "finding" || i.sourceKey)).length };
+}
+
+
+export function finalizeShiftReview(
+  data: AccountData, day: string, timestamp: number, notes: string, reasons: Record<string, string>,
+): AccountData {
+  if (shiftDay(timestamp, data.settings) !== day) {
+    throw Error("The working shift changed. Review the new shift before finalizing.");
+  }
+  const rows = Object.values(data.work).filter((i) => i.day === day || (i.day < day && stillRequiresAction(i)));
+  const exceptions = rows.filter((i) => important(i) && stillRequiresAction(i)).map((item) => {
+    const reason = reasons[item.id]?.trim();
+    if (!reason) throw Error(`Enter a reason for: ${item.name}`);
+    return { taskId: item.id, taskName: item.name, reason };
+  });
+  const review: Review = {
+    day, at: new Date(timestamp).toISOString(), reason: notes.trim(),
+    unfinished: exceptions.map((exception) => exception.taskId),
+    exceptions, totals: totals(rows, timestamp),
+  };
+  return { ...data, reviews: { ...data.reviews, [day]: [...(data.reviews[day] ?? []), review] } };
 }
