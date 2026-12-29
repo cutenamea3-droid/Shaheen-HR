@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { BellOff, ClipboardCheck } from "lucide-react";
+import { createPortal } from "react-dom";
+import { BellOff, ClipboardCheck, Clock3 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import {
-  categories, changeWork, dayNames, important, materialize, moveDay, overdue, priorities, recurrences,
+  categories, changeWork, dayNames, finalizeShiftReview, important, materialize, moveDay, overdue, priorities, recurrences,
   shiftDay, stages, statuses, stillRequiresAction, totals, validDay, weekday,
   type AccountData, type Category, type Kind, type Priority, type Scope, type ShiftSettings, type Source,
   type Stage, type Status, type Template, type WorkItem,
@@ -24,6 +24,9 @@ type Props = {
   scope: Scope;
   ready: boolean;
   sourceReady?: boolean;
+  pageTarget?: HTMLElement | null;
+  openPage: () => void;
+  unavailableReason?: string;
   sources: (data: AccountData, day: string) => Source[];
   reviewSource: (target: string, day: string) => void;
   children: (launcher: AccountabilityLauncher) => ReactNode;
@@ -133,14 +136,14 @@ function TaskEditor({ item, save, busy }: { item: WorkItem; save: (status: Statu
   </div>;
 }
 
-export function AccountabilityCenter({ repository, scope, ready, sourceReady = true, sources, reviewSource, children }: Props) {
+export function AccountabilityCenter({ repository, scope, ready, sourceReady = true, sources, reviewSource, children, pageTarget, openPage, unavailableReason }: Props) {
   const [state, setState] = useState<AccountData | null>(null);
   const [user, setUser] = useState("");
-  const [open, setOpen] = useState(false);
   const [view, setView] = useState<"Today" | "End of shift" | "History" | "Schedules">("Today");
   const [when, setWhen] = useState("");
   const [period, setPeriod] = useState<"Daily" | "Weekly" | "Monthly">("Daily");
   const [reason, setReason] = useState("");
+  const [exceptions, setExceptions] = useState<{ day: string; reasons: Record<string, string> }>({ day: "", reasons: {} });
   const [simple, setSimple] = useState(true);
   const [edit, setEdit] = useState<Template | null>(null);
   const [now, setNow] = useState(Date.now);
@@ -209,6 +212,9 @@ export function AccountabilityCenter({ repository, scope, ready, sourceReady = t
     Number(overdue(b, now)) - Number(overdue(a, now)) ||
     priorities.indexOf(a.priority) - priorities.indexOf(b.priority) || a.due.localeCompare(b.due));
   const reviewItems = [...assigned, ...carried];
+  const simpleItems = reviewItems.filter((item) => stillRequiresAction(item) &&
+    (item.day === today || item.priority === "Critical" || overdue(item, now)));
+  const displayItems = simple ? simpleItems : reviewItems;
   const unresolved = reviewItems.filter((i) => important(i) && stillRequiresAction(i));
   const day = when || today;
   const weeklyStart = day ? moveDay(day, -(weekday(day) + 6) % 7) : "";
@@ -216,6 +222,7 @@ export function AccountabilityCenter({ repository, scope, ready, sourceReady = t
     : period === "Weekly" ? i.day >= weeklyStart && i.day <= moveDay(weeklyStart, 6)
       : i.day.startsWith(day.slice(0, 7)));
   const report = totals(reportItems, now);
+  const reasons = exceptions.day === today ? exceptions.reasons : {};
   const currentReview = state?.reviews[today]?.at(-1);
   const historicalReview = state?.reviews[day]?.at(-1);
   const snooze = () => { void save((old) => ({ ...old, snoozeUntil: Date.now() + 3600000 })); };
@@ -231,7 +238,7 @@ export function AccountabilityCenter({ repository, scope, ready, sourceReady = t
         <p className="text-sm text-muted-foreground">{i.category}{i.recurrence ? ` · ${i.recurrence}` : ""} · Due {deadline(i)}{i.day < today && stillRequiresAction(i) ? " · Carried forward" : ""}{i.completedAt ? ` · Completed ${new Date(i.completedAt).toLocaleString()}` : ""}</p>
         {i.description && <p className="text-sm">{i.description}</p>}
         <div className="flex flex-wrap gap-2">
-          {i.target && <Button type="button" size="sm" variant="outline" onClick={() => { setOpen(false); reviewSource(i.target!, i.day); }}>Open record</Button>}
+          {i.target && <Button type="button" size="sm" variant="outline" onClick={() => reviewSource(i.target!, i.day)}>Open record</Button>}
           {i.status === "Pending" && !i.action && !i.sourceKey && <Button type="button" size="sm" disabled={busy} onClick={() => void update(i.id, "Completed", "")}>Complete</Button>}
         </div>
         <TaskEditor key={`${i.id}:${i.history.length}`} item={i} save={(status, notes, stage) => update(i.id, status, notes, stage)} busy={busy} />
@@ -248,24 +255,18 @@ export function AccountabilityCenter({ repository, scope, ready, sourceReady = t
     });
   }
 
-  function finalize() {
-    if (!state) return;
-    void save((old) => {
-      const at = Date.now();
-      const currentDay = shiftDay(at, old.settings);
-      if (currentDay !== today) throw Error("The working shift changed. Review the new shift before finalizing.");
-      const rows = Object.values(old.work).filter((i) => i.day === today || (i.day < today && stillRequiresAction(i)));
-      const unfinished = rows.filter((i) => important(i) && stillRequiresAction(i)).map((i) => i.id);
-      if (unfinished.length && !reason.trim()) throw Error("Enter a reason for the unfinished important tasks.");
-      return { ...old, reviews: { ...old.reviews, [today]: [...(old.reviews[today] ?? []), { day: today, at: new Date(at).toISOString(), reason: reason.trim(), unfinished, totals: totals(rows, at) }] } };
-    });
+  async function finalize() {
+    if (await save((old) => finalizeShiftReview(old, today, Date.now(), reason, reasons))) {
+      setReason("");
+      setExceptions({ day: "", reasons: {} });
+    }
   }
 
   const launcher: AccountabilityLauncher = {
     pending: pending.length, urgent: urgent.length, quietUntil: state?.snoozeUntil ?? 0, ...(today ? { shiftDate: today } : {}), snooze,
     panel: <section className="mb-3 space-y-2 rounded-xl border border-primary/40 bg-card p-3" aria-label="Accountability quick actions">
       <div className="flex flex-wrap items-center justify-between gap-2"><strong>My responsibilities</strong>
-        <Button size="sm" onClick={() => { setView("Today"); setOpen(true); }}><ClipboardCheck className="size-4" />Open center</Button>
+        <Button size="sm" onClick={() => { setView("Today"); openPage(); }}><ClipboardCheck className="size-4" />Open center</Button>
       </div>
       {state && <p className="text-sm font-bold">{pending.length} pending · {urgent.length} urgent · {pending.filter((i) => i.action === "finding").length} employee actions</p>}
       {sorted(pending).slice(0, 3).map((i) => <div key={i.id} className="flex flex-wrap items-center justify-between gap-2 border-t pt-2 text-sm">
@@ -273,32 +274,44 @@ export function AccountabilityCenter({ repository, scope, ready, sourceReady = t
       </div>)}
     </section>,
   };
-  return <>
-    {children(launcher)}
-    <Dialog open={open} onOpenChange={setOpen}>
-      <DialogContent className={`max-h-[89dvh] w-[min(96vw,62rem)] max-w-none overflow-y-auto ${scope === "hr" ? "admin-theme" : ""}`}>
-        <DialogTitle>My Responsibilities &amp; Accountability</DialogTitle>
-        <DialogDescription>{scope === "hr" ? "HR, Administration and Dashboard Maintenance" : "Driver Compliance"}{state ? ` · Shift ${today} · ${state.settings.zone}` : ""}</DialogDescription>
+  const scopeLabel = scope === "hr" ? "HR, Administration and Dashboard Maintenance" : "Driver Compliance";
+  const content = <>
+        {!ready && <p className="rounded-xl border border-border bg-card p-4 text-sm" role="status">{unavailableReason ?? "Reconnect to your dashboard account to load private responsibilities."}</p>}
         {loading && <p role="status">Loading your accountability records…</p>}
         {error && <p role="alert" className="rounded-lg border border-destructive/50 p-2 text-sm text-destructive">{!state ? "The private accountability storage is unavailable. " : ""}{error}</p>}
-        {state && <>
+        {ready && state && <>
           <nav aria-label="Accountability views" className="flex flex-wrap gap-2">
             {(["Today", "End of shift", "History", "Schedules"] as const).map((v) => <Button key={v} type="button" variant={view === v ? "default" : "outline"} aria-pressed={view === v} onClick={() => setView(v)}>{v}</Button>)}
             <Button type="button" variant="outline" disabled={busy || state.snoozeUntil > now} onClick={snooze}><BellOff className="size-4" />{state.snoozeUntil > now ? "Reminders snoozed" : "Snooze 1 hour"}</Button>
           </nav>
           {view === "Today" && <>
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <p className="font-bold">{pending.length} pending · {pending.filter((i) => overdue(i, now)).length} overdue · {urgent.length} urgent</p>
+              <h2 className="text-lg font-extrabold">Shift responsibilities</h2>
               <Button variant="outline" aria-pressed={simple} onClick={() => setSimple(!simple)}>{simple ? "Show all tasks" : "Simple mode"}</Button>
             </div>
-            {taskList(simple ? [...new Map([...assigned, ...urgent].filter(stillRequiresAction).map((i) => [i.id, i])).values()] : reviewItems)}
+            {!displayItems.length && taskList([])}
+            {categories.map((category) => {
+              const group = displayItems.filter((item) => item.category === category);
+              return group.length > 0 && <section key={category} className="space-y-2">
+                <h3 className="border-b pb-2 text-base font-extrabold">{category} <span className="ml-1 font-semibold text-muted-foreground">{group.length}</span></h3>
+                {taskList(group)}
+              </section>;
+            })}
           </>}
           {view === "End of shift" && <>
             <p className="font-semibold">{reviewItems.filter((i) => i.status === "Completed").length} completed · {pending.length} pending · {pending.filter((i) => overdue(i, now)).length} overdue · {reviewItems.filter((i) => i.action === "report" && i.status === "Completed").length} reports sent</p>
             <p className="text-sm">{reviewItems.flatMap((i) => i.history).filter((h) => h.stage === "Action taken").length} employee actions recorded · {reviewItems.filter((i) => i.category === "Driver Compliance" && stillRequiresAction(i)).length} driver follow-ups · {pending.filter((i) => i.status === "Awaiting Response").length} awaiting response</p>
-            {unresolved.length > 0 && <div className={`rounded-lg border p-3 ${urgentStyle}`}><strong>Important responsibilities remain</strong><ul className="list-inside list-disc">{unresolved.map((i) => <li key={i.id}>{i.name}</li>)}</ul></div>}
-            <label className="block text-sm font-semibold">End-of-shift notes{unresolved.length ? " / reason required" : ""}<textarea className={field} value={reason} maxLength={4000} onChange={(e) => setReason(e.target.value)} rows={3} /></label>
-            <div><Button disabled={busy || (!!unresolved.length && !reason.trim())} onClick={finalize}>Finalize review</Button></div>
+            {unresolved.length > 0 && <fieldset className="space-y-3 rounded-xl border-2 border-red-800 bg-card p-4">
+              <legend className={`rounded-full px-3 py-1 text-sm font-bold ${urgentStyle}`}>Reasons required</legend>
+              <p className="text-sm text-muted-foreground">Explain why each critical or high-priority task is still open. These tasks carry forward with their original deadlines.</p>
+              {unresolved.map((item) => <label key={item.id} className="block space-y-1 text-sm font-bold">
+                <span>{item.name}</span>
+                <textarea required rows={2} maxLength={1000} className={field} value={reasons[item.id] ?? ""}
+                  onChange={(e) => { const value = e.target.value; setExceptions({ day: today, reasons: { ...reasons, [item.id]: value } }); }} />
+              </label>)}
+            </fieldset>}
+            <label className="block text-sm font-semibold">Shift notes (optional)<textarea className={field} value={reason} maxLength={4000} onChange={(e) => setReason(e.target.value)} rows={3} /></label>
+            <div><Button disabled={busy || unresolved.some((item) => !reasons[item.id]?.trim())} onClick={() => void finalize()}>Finalize review</Button></div>
             {currentReview && <p role="status">Review saved {new Date(currentReview.at).toLocaleString()}</p>}
             {taskList(reviewItems)}
           </>}
@@ -309,7 +322,13 @@ export function AccountabilityCenter({ repository, scope, ready, sourceReady = t
               const t = totals(reportItems.filter((i) => i.category === category), now);
               return t.assigned ? <li className="rounded-lg border p-2 text-sm" key={category}><strong>{category}</strong> · {t.completed}/{t.assigned} complete · {t.missed} missed · {t.onTime}% on time</li> : null;
             })}</ul>
-            {historicalReview && <p className="rounded-lg border p-3 text-sm">End-of-shift review · {historicalReview.totals.completed} completed when finalized. {historicalReview.reason}</p>}
+            {historicalReview && <section className="space-y-2 rounded-lg border p-3 text-sm">
+              <h3 className="font-bold">End-of-shift review</h3>
+              <p>{historicalReview.totals.completed} completed when finalized. {historicalReview.reason}</p>
+              {!!historicalReview.exceptions?.length && <ul className="list-inside list-disc">
+                {historicalReview.exceptions.map((item) => <li key={item.taskId}><strong>{item.taskName}</strong> · {item.reason}</li>)}
+              </ul>}
+            </section>}
             {taskList(reportItems)}
           </>}
           {view === "Schedules" && <>
@@ -326,7 +345,37 @@ export function AccountabilityCenter({ repository, scope, ready, sourceReady = t
             </li>)}</ul>
           </>}
         </>}
-      </DialogContent>
-    </Dialog>
+    </>;
+  const shiftDate = today ? new Date(`${today}T12:00:00Z`).toLocaleDateString(undefined, {
+    dateStyle: "full", timeZone: "UTC",
+  }) : "";
+  const metrics = [
+    { label: "Pending", number: pending.length, style: upcomingStyle },
+    { label: "Overdue", number: pending.filter((i) => overdue(i, now)).length, style: urgentStyle },
+    { label: "Critical", number: pending.filter((i) => i.priority === "Critical").length, style: urgentStyle },
+    { label: "Completed", number: assigned.filter((i) => i.status === "Completed").length, style: completedStyle },
+  ];
+  return <>
+    {children(launcher)}
+    {pageTarget ? createPortal(
+      <section className="space-y-5 pb-10" aria-labelledby="accountability-page-title">
+        <header className="space-y-4 rounded-2xl border border-border bg-card p-4 sm:p-6">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <p className="text-sm font-semibold text-muted-foreground">{scopeLabel}</p>
+              <h1 id="accountability-page-title" className="mt-1 text-2xl font-extrabold tracking-tight sm:text-3xl">Daily Accountability</h1>
+            </div>
+            {ready && state && <p className="flex items-center gap-2 rounded-lg border px-3 py-2 text-sm font-semibold"><Clock3 className="size-4" aria-hidden />{shiftDate} · {state.settings.start}–{state.settings.end} · {state.settings.zone}</p>}
+          </div>
+          {ready && state && <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+            {metrics.map(({ label, number, style }) => <div key={label} className="rounded-xl border bg-background px-3 py-3">
+              <dt className="text-sm font-semibold">{label}</dt>
+              <dd className={`mt-1 inline-block min-w-10 rounded-lg border px-2 py-0.5 text-center text-2xl font-extrabold ${number ? style : "border-border text-muted-foreground"}`}>{number}</dd>
+            </div>)}
+          </dl>}
+        </header>
+        {content}
+      </section>, pageTarget,
+    ) : null}
   </>;
 }

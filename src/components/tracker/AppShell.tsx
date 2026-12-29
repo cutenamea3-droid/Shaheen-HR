@@ -28,6 +28,7 @@ import {
   Upload,
   RotateCcw,
   ClipboardList,
+  ClipboardCheck,
   FlaskConical,
   Bell,
   Eraser,
@@ -92,6 +93,7 @@ function driverCrumbs(pathname: string, title: string): Crumb[] {
   if (pathname === "/") return [root, { label: "Dashboard" }];
   if (pathname.startsWith("/s/")) return [root, { label: "Sections" }, { label: title }];
   if (pathname === "/drivers") return [root, { label: "Driver Cards" }];
+  if (pathname === "/accountability") return [root, { label: "Daily Accountability" }];
   if (pathname === "/alerts") return [root, { label: "My Compliance Today" }];
   if (pathname === "/drug-tests") return [root, { label: "Drug Test Records" }];
   if (pathname === "/records") return [root, { label: "Records" }];
@@ -178,6 +180,7 @@ function AppShellInner({ children }: { children: ReactNode }) {
   const { title, subtitle } = meta;
   const { account } = usePortalAccount();
   const [collapsed, setCollapsedState] = useState(false);
+  const [accountabilityPage, setAccountabilityPage] = useState<HTMLDivElement | null>(null);
   useEffect(() => {
     if (localStorage.getItem("shaheen-sidebar-collapsed") === "1") setCollapsedState(true);
   }, []);
@@ -307,6 +310,15 @@ function AppShellInner({ children }: { children: ReactNode }) {
             label="My Compliance Today"
             collapsed={collapsed}
           />
+          {account.role === "admin" && (
+            <NavItem
+              to="/accountability"
+              active={loc.pathname === "/accountability"}
+              icon={ClipboardCheck}
+              label="Daily Accountability"
+              collapsed={collapsed}
+            />
+          )}
           {account.role === "admin" && (
             <NavItem
               to="/drug-tests"
@@ -628,14 +640,15 @@ function AppShellInner({ children }: { children: ReactNode }) {
               hidden={navigating}
               aria-hidden={navigating || undefined}
             >
-              {children}
+              {loc.pathname === "/accountability" && account.role === "admin" ? <div ref={setAccountabilityPage} /> : children}
             </div>
           )}
         </div>
       </main>
       <DriverInactivationDialog />
-      {loaded && account.role === "admin" && !view && (
-        <ComplianceCheckIn key={account.user_id} accountId={account.user_id} data={deferredData} />
+      {loaded && account.role === "admin" && (!view || loc.pathname === "/accountability") && (
+        <ComplianceCheckIn key={account.user_id} accountId={account.user_id} data={deferredData}
+          pageTarget={accountabilityPage} viewOnly={view} />
       )}
     </div>
   );

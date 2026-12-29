@@ -1,8 +1,8 @@
 # Accountability Center
 
-Open **Daily check-in → Open center** from Admin & Attendance or Driver Compliance. Each portal uses its existing account and its own private accountability history. Shift settings default to 18:00–03:00, Monday–Saturday, in the browser's time zone and can be changed under **Schedules**.
+Open **Daily Accountability** from the Admin & Attendance or Driver Compliance sidebar. The floating **Daily check-in → Open center** opens that same page. Each portal uses its existing account and its own private accountability history. Shift settings default to 18:00–03:00, Monday–Saturday, in the browser's time zone and can be changed under **Schedules**.
 
-Recurring work is generated for the current shift while the dashboard is open. Opening the dashboard later catches up working days since enrollment. The app does not run reminders while closed. Linked reminders use existing attendance and compliance records. Employee actions, report dispatch and review reasons are recorded manually. A report export does not complete the report-send responsibility.
+Recurring work is generated for the current shift while the dashboard is open. Opening the dashboard later catches up working days since enrollment. The app does not run reminders while closed. Linked reminders use existing attendance and compliance records. Employee actions, report dispatch and review reasons are recorded manually. A report export does not complete the report-send responsibility. Finalizing a shift requires a separate reason for each unfinished critical or high-priority task. Each reason is retained in that shift’s review history.
 
 ## Deployment
 

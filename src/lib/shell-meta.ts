@@ -23,6 +23,9 @@ export function shellMeta(pathname: string): { title: string; subtitle?: string 
       subtitle: "Open a driver to see and edit all their documents at once",
     };
   }
+  if (pathname === "/accountability") {
+    return { title: "Daily Accountability" };
+  }
   if (pathname === "/alerts") {
     return {
       title: "My Compliance Today",

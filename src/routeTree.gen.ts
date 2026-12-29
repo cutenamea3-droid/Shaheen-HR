@@ -12,6 +12,7 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AccessDeniedRouteImport } from './routes/access-denied'
 import { Route as AccountRouteImport } from './routes/account'
+import { Route as AccountabilityRouteImport } from './routes/accountability'
 import { Route as ActivityRouteImport } from './routes/activity'
 import { Route as AdminRouteImport } from './routes/admin'
 import { Route as AlertsRouteImport } from './routes/alerts'
@@ -35,6 +36,11 @@ const AccessDeniedRoute = AccessDeniedRouteImport.update({
 const AccountRoute = AccountRouteImport.update({
   id: '/account',
   path: '/account',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AccountabilityRoute = AccountabilityRouteImport.update({
+  id: '/accountability',
+  path: '/accountability',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ActivityRoute = ActivityRouteImport.update({
@@ -87,6 +93,7 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/access-denied': typeof AccessDeniedRoute
   '/account': typeof AccountRoute
+  '/accountability': typeof AccountabilityRoute
   '/activity': typeof ActivityRoute
   '/admin': typeof AdminRoute
   '/alerts': typeof AlertsRoute
@@ -101,6 +108,7 @@ export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/access-denied': typeof AccessDeniedRoute
   '/account': typeof AccountRoute
+  '/accountability': typeof AccountabilityRoute
   '/activity': typeof ActivityRoute
   '/admin': typeof AdminRoute
   '/alerts': typeof AlertsRoute
@@ -116,6 +124,7 @@ export interface FileRoutesById {
   '/': typeof IndexRoute
   '/access-denied': typeof AccessDeniedRoute
   '/account': typeof AccountRoute
+  '/accountability': typeof AccountabilityRoute
   '/activity': typeof ActivityRoute
   '/admin': typeof AdminRoute
   '/alerts': typeof AlertsRoute
@@ -132,6 +141,7 @@ export interface FileRouteTypes {
     | '/'
     | '/access-denied'
     | '/account'
+    | '/accountability'
     | '/activity'
     | '/admin'
     | '/alerts'
@@ -146,6 +156,7 @@ export interface FileRouteTypes {
     | '/'
     | '/access-denied'
     | '/account'
+    | '/accountability'
     | '/activity'
     | '/admin'
     | '/alerts'
@@ -160,6 +171,7 @@ export interface FileRouteTypes {
     | '/'
     | '/access-denied'
     | '/account'
+    | '/accountability'
     | '/activity'
     | '/admin'
     | '/alerts'
@@ -175,6 +187,7 @@ export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AccessDeniedRoute: typeof AccessDeniedRoute
   AccountRoute: typeof AccountRoute
+  AccountabilityRoute: typeof AccountabilityRoute
   ActivityRoute: typeof ActivityRoute
   AdminRoute: typeof AdminRoute
   AlertsRoute: typeof AlertsRoute
@@ -207,6 +220,13 @@ declare module '@tanstack/react-router' {
       path: '/account'
       fullPath: '/account'
       preLoaderRoute: typeof AccountRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/accountability': {
+      id: '/accountability'
+      path: '/accountability'
+      fullPath: '/accountability'
+      preLoaderRoute: typeof AccountabilityRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/activity': {
@@ -279,6 +299,7 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AccessDeniedRoute: AccessDeniedRoute,
   AccountRoute: AccountRoute,
+  AccountabilityRoute: AccountabilityRoute,
   ActivityRoute: ActivityRoute,
   AdminRoute: AdminRoute,
   AlertsRoute: AlertsRoute,

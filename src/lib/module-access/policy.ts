@@ -61,6 +61,7 @@ export function moduleForPath(pathname: string): ModuleId | "public" | "access-d
   // Driver Compliance owns remaining app routes (/, /drivers, /s/*, …)
   if (
     pathname === "/" ||
+    pathname === "/accountability" ||
     pathname.startsWith("/drivers") ||
     pathname.startsWith("/drug-tests") ||
     pathname.startsWith("/records") ||

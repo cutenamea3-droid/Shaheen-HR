@@ -8,6 +8,7 @@ import {
   ChevronsLeft,
   ChevronsRight,
   ClipboardList,
+  ClipboardCheck,
   FileText,
   FolderKanban,
   History,
@@ -520,6 +521,7 @@ const HR_EMAIL = HR_OWNER_EMAIL;
 
 const TABS = [
   ["hr-today", "My HR Today", MyHrToday, ClipboardList],
+  ["accountability", "Daily Accountability", null, ClipboardCheck],
   ["overview", "Overview", Overview, BarChart3],
   ["attendance", "Attendance", Attendance, CalendarClock],
   ["leave", "Leave", LeaveManagement, CalendarDays],
@@ -538,7 +540,7 @@ const TABS = [
   ["settings", "Settings", SettingsPanel, Settings],
 ] as const;
 
-const OPS_IDS = new Set(["hr-today", "overview", "attendance", "leave", "company-off", "performance", "overtime"]);
+const OPS_IDS = new Set(["hr-today", "accountability", "overview", "attendance", "leave", "company-off", "performance", "overtime"]);
 const REPORT_IDS = new Set(["reports", "audit-history", "tasks"]);
 const PEOPLE_IDS = new Set(["team", "directory"]);
 const FINANCE_IDS = new Set(["salary-pay", "payroll-verify", "monthly-salary", "expenses"]);
@@ -546,6 +548,7 @@ const CONFIG_IDS = new Set(["settings"]);
 
 const TAB_TITLE: Record<string, string> = {
   "hr-today": "My HR Today",
+  accountability: "Daily Accountability",
   overview: "Overview",
   attendance: "Attendance",
   leave: "Leave Management",
@@ -582,6 +585,7 @@ function adminCrumbs(tab: string): { label: string; current?: boolean }[] {
 }
 
 export function AdminApp() {
+  const [accountabilityPage, setAccountabilityPage] = useState<HTMLDivElement | null>(null);
   const [adminDark, setAdminDark] = useState(() => {
     if (typeof window === "undefined") return false;
     try {
@@ -1051,12 +1055,14 @@ export function AdminApp() {
             <SystemLogs />
           ) : current === "hr-today" ? (
             <MyHrToday localOnly={localOnly} />
+          ) : current === "accountability" ? (
+            <div ref={setAccountabilityPage} />
           ) : Active ? (
             <Active />
           ) : null}
         </div>
       </main>
-      {isAdmin && <AttendanceCheckIn key={email} accountEmail={email} localOnly={localOnly} />}
+      {isAdmin && <AttendanceCheckIn key={email} accountEmail={email} localOnly={localOnly} pageTarget={accountabilityPage} />}
     </div>
   );
 }

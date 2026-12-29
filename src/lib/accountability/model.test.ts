@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  changeWork, materialize, newAccount, shiftDay, shiftDue, totals,
+  changeWork, finalizeShiftReview, materialize, newAccount, shiftDay, shiftDue, totals,
   type Source,
 } from "./model";
 
@@ -46,5 +46,21 @@ describe("shift accountability", () => {
     expect(resolved.history.map((h) => h.stage)).toEqual(["Finding identified", "Escalated to management", "Resolved"]);
     expect(totals([resolved], now + 1000)).toMatchObject({ completed: 1, missed: 1, onTime: 0 });
     expect(() => changeWork({ ...item, action: "report", sourceKey: "" }, { status: "Completed", notes: "" }, now)).toThrow(/report was sent/);
+  });
+
+  it("requires a separate reason for each unfinished critical or high-priority task", () => {
+    const second: Source = { ...finding, key: "payroll:review", name: "Review payroll" };
+    const nowInShift = Date.parse("2026-12-29T20:00:00Z");
+    const state = materialize({ ...account(), templates: {} }, "2026-12-29", [finding, second], nowInShift, true);
+    const [first, last] = Object.values(state.work);
+    const reasons = { [first!.id]: "Waiting for supporting evidence" };
+    expect(() => finalizeShiftReview(state, "2026-12-29", nowInShift, "Reviewed", reasons)).toThrow("Review payroll");
+    const next = finalizeShiftReview(state, "2026-12-29", nowInShift, "Reviewed", {
+      ...reasons, [last!.id]: "Waiting for Finance",
+    });
+    expect(next.reviews["2026-12-29"]?.[0]?.exceptions?.map((entry) => entry.reason)).toEqual([
+      "Waiting for supporting evidence", "Waiting for Finance",
+    ]);
+    expect(next.work).toBe(state.work);
   });
 });
