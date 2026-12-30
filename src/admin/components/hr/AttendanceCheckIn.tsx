@@ -1,10 +1,9 @@
 import { useCallback, useSyncExternalStore } from "react";
 import { AccountabilityCenter } from "@/components/accountability/AccountabilityCenter";
-import { createAccountRepository } from "@/lib/accountability/repository";
+import { hrAccountabilityRepository } from "@/admin/lib/hr-accountability-repository";
 import type { AccountData } from "@/lib/accountability/model";
 import { attendanceSources } from "@/admin/lib/accountability-sources";
 import { getSyncStatus, subscribeSync } from "@/admin/lib/cloud-sync";
-import { supabase } from "@/admin/integrations/supabase/client";
 import { isPreviewIsolated } from "@/lib/preview-isolated";
 import { DashboardCheckIn, useCheckInDate, type CheckInQuestion } from "@/components/DashboardCheckIn";
 import { previousIsoDay } from "@/admin/lib/admin-date-nav";
@@ -14,8 +13,6 @@ import { shouldCreateAttendanceMission } from "@/admin/lib/hr-reminders";
 import { hrDayRecHasAttendance } from "@/admin/lib/hr-sync-protect";
 import { useApp } from "@/admin/lib/store";
 import { useWorkDate } from "@/admin/lib/workdate";
-
-const repository = createAccountRepository(supabase, "hr");
 
 export function AttendanceCheckIn({ accountEmail, localOnly, pageTarget }: {
   accountEmail: string; localOnly: boolean; pageTarget: HTMLElement | null;
@@ -74,7 +71,7 @@ export function AttendanceCheckIn({ accountEmail, localOnly, pageTarget }: {
 
   const storageKey = `shaheen-attendance-check-in:${accountEmail}`;
   const connected = !localOnly && !isPreviewIsolated();
-  return <AccountabilityCenter repository={repository} scope="hr" ready={connected} sourceReady={sync === "synced"}
+  return <AccountabilityCenter repository={hrAccountabilityRepository} scope="hr" ready={connected} sourceReady={sync === "synced"}
     pageTarget={pageTarget} openPage={() => requestTab("accountability")}
     unavailableReason="Connect HR Cloud to load your private shift tasks and review history."
     sources={sources} reviewSource={(target, day) => {

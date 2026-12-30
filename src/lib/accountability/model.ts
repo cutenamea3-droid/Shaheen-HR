@@ -147,7 +147,10 @@ function scheduled(template: Template, day: string, settings: ShiftSettings) {
   return true;
 }
 
-export function materialize(data: AccountData, today: string, sources: Source[], now: number, activeSources: boolean): AccountData {
+export function materialize(
+  data: AccountData, today: string, sources: Source[], now: number, activeSources: boolean,
+  includeTask?: (item: WorkItem) => boolean,
+): AccountData {
   let work = data.work;
   const write = (item: WorkItem) => {
     if (work === data.work) work = { ...work };
@@ -186,7 +189,7 @@ export function materialize(data: AccountData, today: string, sources: Source[],
       write({ ...details, id, sourceKey: key, status: "Pending", notes: "", history: details.action === "finding" ? [{ at, event: "Finding identified", stage: "Finding identified", note: details.description }] : [] });
     }
     for (const [key, item] of latest) {
-      if (active.has(key) || item.sourceCleared) continue;
+      if (active.has(key) || item.sourceCleared || includeTask?.(item) === false) continue;
       if (item.action === "finding") continue;
       write({ ...item, sourceCleared: true, history: [...item.history, { at, event: "Source issue cleared", note: "" }],
         ...(settled(item) ? {} : { status: "Completed" as const, completedAt: at }) });
@@ -231,11 +234,13 @@ export function totals(items: WorkItem[], now: number): Totals {
 
 export function finalizeShiftReview(
   data: AccountData, day: string, timestamp: number, notes: string, reasons: Record<string, string>,
+  includeTask?: (item: WorkItem) => boolean,
 ): AccountData {
   if (shiftDay(timestamp, data.settings) !== day) {
     throw Error("The working shift changed. Review the new shift before finalizing.");
   }
-  const rows = Object.values(data.work).filter((i) => i.day === day || (i.day < day && stillRequiresAction(i)));
+  const rows = Object.values(data.work).filter((i) => includeTask?.(i) !== false &&
+    (i.day === day || (i.day < day && stillRequiresAction(i))));
   const exceptions = rows.filter((i) => important(i) && stillRequiresAction(i)).map((item) => {
     const reason = reasons[item.id]?.trim();
     if (!reason) throw Error(`Enter a reason for: ${item.name}`);

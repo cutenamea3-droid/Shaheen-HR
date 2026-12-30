@@ -1,4 +1,6 @@
 import { supabase } from "@/admin/integrations/supabase/client";
+import type { Json } from "@/admin/integrations/supabase/types";
+import { preserveHrAccountability, readHrCloudRow as readCloudRow, writeHrCloudRow } from "./hr-cloud-row";
 import { isPreviewIsolated } from "@/lib/preview-isolated";
 import {
   clearHrPendingUnsynced,
@@ -140,15 +142,6 @@ function clearConflict() {
   conflictCloudStamp = "";
 }
 
-async function readCloudRow(userId: string) {
-  const { data, error } = await supabase
-    .from("app_state")
-    .select("data, updated_at")
-    .eq("user_id", userId)
-    .maybeSingle();
-  return { data, error };
-}
-
 function readPendingUnsynced(): boolean {
   return reconnectTreatAsUnsynced({
     unsyncedFlag: hasHrPendingUnsynced(),
@@ -162,11 +155,9 @@ async function push(userId: string, attempt = 0): Promise<boolean> {
     setStatus("conflict");
     return false;
   }
-  const local = snapshot();
-
-  // Never auto-upload empty/seed / zero-attendance over a filled cloud copy.
-  // Fetch cloud when local looks like seed, empty, or Entered-0 (no punches).
-  if (isHrSeedLike(local) || isHrPayloadEmpty(local) || hrAttendanceEntryCount(local) === 0) {
+  pushing = true;
+  try {
+    const local = snapshot();
     const { data: cloudRow, error: cloudErr } = await readCloudRow(userId);
     if (cloudErr) {
       setStatus("error");
@@ -174,9 +165,9 @@ async function push(userId: string, attempt = 0): Promise<boolean> {
       return false;
     }
     const cloudData = cloudRow?.data;
-    if (refuseSeedOrEmptyPush(local, cloudData)) {
+    if ((isHrSeedLike(local) || isHrPayloadEmpty(local) || hrAttendanceEntryCount(local) === 0) &&
+      refuseSeedOrEmptyPush(local, cloudData)) {
       console.warn("[HR cloud] refused seed/empty upload (protects app_state + local)");
-      // Soft-refresh: Prefer cloud instead of leaving sticky Not Synced.
       if (shouldAutoPreferCloud(local, cloudData) && cloudData && !isHrPayloadEmpty(cloudData)) {
         applyHrPayload(cloudData);
         lastStamp = cloudRow?.updated_at ?? lastStamp;
@@ -186,23 +177,18 @@ async function push(userId: string, attempt = 0): Promise<boolean> {
       noteSuccessfulSave();
       return false;
     }
-  }
 
-  pushing = true;
-  setStatus("syncing");
-  const stamp = new Date().toISOString();
-  try {
-    const { error } = await supabase
-      .from("app_state")
-      .upsert({ user_id: userId, data: snapshot() as never, updated_at: stamp });
-    if (!error) {
+    setStatus("syncing");
+    const upload = preserveHrAccountability(snapshot() as unknown as Json, cloudData);
+    const { error, stamp } = await writeHrCloudRow(userId, cloudRow, upload);
+    if (stamp) {
       clearHrPendingUnsynced();
       lastStamp = stamp;
       setStatus("synced");
       noteSuccessfulSave();
       return true;
     }
-    console.error("[HR cloud] save failed:", error.message);
+    console.error("[HR cloud] save failed:", error?.message ?? "Cloud row changed during save.");
     if (attempt < 5) {
       if (timer) clearTimeout(timer);
       timer = setTimeout(() => void push(userId, attempt + 1), 2000 * (attempt + 1));

@@ -1,8 +1,30 @@
-import { analyzeRow, rowAlertsMuted } from "@/lib/alerts";
-import { cellsOf, headersOf, SECTIONS, type AppData } from "@/lib/sections";
-import { shiftDue, validDay, type AccountData, type Source } from "./model";
+import { analyzeRow } from "@/lib/alerts";
+import { isCompanyDriver } from "@/lib/driver-meta";
+import { allComplianceDriverIds } from "@/lib/driver-selectors";
+import { cellsOf, driverEmploymentStatus, headersOf, rowsOf, SECTIONS, type AppData } from "@/lib/sections";
+import { shiftDue, validDay, type AccountData, type Source, type WorkItem } from "./model";
 
-export function driverSources(account: AccountData, day: string, data: AppData): Source[] {
+export function activeDriverTaskScope(data: AppData) {
+  const drivers = new Set(allComplianceDriverIds(data).filter((id) =>
+    isCompanyDriver(data, id) && driverEmploymentStatus(data, id) === "Active"));
+  const targets = new Set<string>();
+  for (const section of SECTIONS) {
+    if (section.id === "inactive") continue;
+    for (const row of rowsOf(data.sections[section.id])) {
+      if (drivers.has(row.driverId)) targets.add(`${section.id}/${row.id}`);
+    }
+  }
+  return { drivers, targets };
+}
+
+/** Stored tasks use row targets. User-created and general shift tasks remain available. */
+export function activeDriverWork(scope: ReturnType<typeof activeDriverTaskScope>, task: WorkItem) {
+  return !task.sourceKey || (!!task.target && scope.targets.has(task.target));
+}
+
+export function driverSources(
+  account: AccountData, day: string, data: AppData, active = activeDriverTaskScope(data),
+): Source[] {
   const tasks: Source[] = [];
   const deadlines = new Map<string, string>();
   function deadlineAt(date: string) {
@@ -19,7 +41,7 @@ export function driverSources(account: AccountData, day: string, data: AppData):
     if (!stored) continue;
     const headers = headersOf(stored);
     for (const row of stored.rows) {
-      if (rowAlertsMuted(section, row, data)) continue;
+      if (!active.drivers.has(row.driverId)) continue;
       const cells = cellsOf(row);
       const driver = (cells[0] || "").trim();
       if (!driver) continue;
