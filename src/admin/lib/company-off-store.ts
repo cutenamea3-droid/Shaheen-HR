@@ -328,6 +328,7 @@ export const useCompanyOffStore = create<CompanyOffState>()(
         }
         const pay = holidayDailyPayPkr(input.monthlyBasicPkr, input.policy);
         if (!pay.ok) return { ok: false, error: pay.message };
+        if (pay.amountPkr <= 0) return { ok: false, error: "The holiday daily rate must be greater than zero." };
 
         const extraId = `extra|${holidayEntitlementId(credit.sourceEventId, credit.employeeId)}`;
         const extras = Array.isArray(get().extraPays) ? get().extraPays : [];
