@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo, useState, useSyncExternalStore } from "react";
 import { useApp } from "@/admin/lib/store";
 import { companyHolidayAttendance, companyOffApplies, isGeneratedCompanyHoliday } from "@/admin/lib/company-holiday-attendance";
 import { useAdminNav } from "@/admin/lib/admin-nav";
@@ -10,9 +10,15 @@ import {
   applyCompOffStatus,
   applyHolidayWorkedStatus,
   evaluateCompanyOffEmployee,
+  holidayDailyPayPkr,
   nextCalendarDay,
 } from "@/admin/lib/company-off-eval";
-import { useCompanyOffStore } from "@/admin/lib/company-off-store";
+import { getSyncStatus, subscribeSync } from "@/admin/lib/cloud-sync";
+import { resolveBasicSalary } from "@/admin/lib/monthly-salary-resolve";
+import { useMonthlySalaryReviewStore } from "@/admin/lib/monthly-salary-review-store";
+import { salaryAdjKey } from "@/admin/lib/monthly-salary-types";
+import { validDay } from "@/lib/accountability/model";
+import { useCompanyOffStore, type CompOffCredit } from "@/admin/lib/company-off-store";
 import { useEmployeeFinanceLive } from "@/admin/lib/employee-finance-live";
 import { asPayrollPolicy, usePayrollPolicyStore } from "@/admin/lib/payroll-policy";
 import { formatPkr } from "@/admin/lib/salary-payments";
@@ -20,17 +26,13 @@ import { SectionTitle, todayStr } from "./common";
 
 const asText = (v: unknown) => (v == null ? "" : typeof v === "string" ? v : String(v));
 
-const SCENARIO_TONE: Record<string, string> = {
-  A: "bg-teal-100 text-teal-900",
-  B: "bg-sky-100 text-sky-900",
-  C: "bg-emerald-100 text-emerald-900",
-  D: "bg-amber-100 text-amber-900",
-};
+type Feedback = { text: string; error: boolean };
 
-/**
- * Company Paid Off & Compensatory Days — events, auto A–D evaluation, holiday credit ledger.
- * Compact fix to existing section (not a full redesign).
- */
+function ActionFeedback({ result }: { result?: Feedback | undefined }) {
+  return result ? <p className={`mt-1 text-sm font-semibold ${result.error ? "text-destructive" : "text-primary"}`}
+    role={result.error ? "alert" : "status"}>{result.text}</p> : null;
+}
+
 export function CompanyPaidOff() {
   const employeesRaw = useApp((s) => s.employees);
   const deptsRaw = useApp((s) => s.depts);
@@ -38,13 +40,16 @@ export function CompanyPaidOff() {
   const settings = useApp((s) => s.settings);
   const setRec = useApp((s) => s.setRec);
   const addLog = useApp((s) => s.addLog);
-  const employees = Array.isArray(employeesRaw) ? employeesRaw.filter((e) => !e.inactive) : [];
+  const allEmployees = Array.isArray(employeesRaw) ? employeesRaw : [];
+  const employees = allEmployees.filter((e) => !e.inactive);
+  const employeeName = (id: string) => allEmployees.find((e) => e.id === id)?.name || id;
   const depts = Array.isArray(deptsRaw) ? deptsRaw : [];
   const records =
     recordsRaw && typeof recordsRaw === "object" && !Array.isArray(recordsRaw) ? recordsRaw : {};
 
   const events = useCompanyOffStore((s) => s.events);
   const credits = useCompanyOffStore((s) => s.credits);
+  const outcomes = useCompanyOffStore((s) => s.outcomes);
   const extraPays = useCompanyOffStore((s) => s.extraPays);
   const upsertEvent = useCompanyOffStore((s) => s.upsertEvent);
   const removeEvent = useCompanyOffStore((s) => s.removeEvent);
@@ -57,6 +62,9 @@ export function CompanyPaidOff() {
 
   const policy = asPayrollPolicy(usePayrollPolicyStore((s) => s.policy));
   const payments = useEmployeeFinanceLive((s) => s.payments);
+  const payrollProfiles = useMonthlySalaryReviewStore((s) => s.payrollProfiles);
+  const adjustments = useMonthlySalaryReviewStore((s) => s.adjustments);
+  const sync = useSyncExternalStore(subscribeSync, getSyncStatus, () => "connecting");
 
   const [date, setDate] = useState(todayStr());
   const [departmentIds, setDepartmentIds] = useState<string[]>([]);
@@ -69,6 +77,9 @@ export function CompanyPaidOff() {
   const [note, setNote] = useState("");
   const [windowEnd, setWindowEnd] = useState("");
   const [msg, setMsg] = useState("");
+  const [feedback, setFeedback] = useState<Record<string, Feedback>>({});
+  const report = (key: string, text: string, error = false) =>
+    setFeedback((previous) => ({ ...previous, [key]: { text, error } }));
   const [selectedEventId, setSelectedEventId] = useState<string | null>(null);
   const [useDateByCredit, setUseDateByCredit] = useState<Record<string, string>>({});
 
@@ -173,103 +184,94 @@ export function CompanyPaidOff() {
     }
   }
 
-  const basicFor = (employeeId: string) => {
-    const month = selected?.date.slice(0, 7) ?? date.slice(0, 7);
-    const pay = (Array.isArray(payments) ? payments : []).find(
-      (p) => p.employeeId === employeeId && p.month === month,
-    );
-    return pay?.amountDuePkr ?? 0;
-  };
+  const eventApproval = (employeeId: string) =>
+    outcomes.some((row) => row.eventId === selected?.id && row.employeeId === employeeId && row.approved);
+  const approvalKey = (employeeId: string) => `approval:${selected?.id}:${employeeId}`;
+  const eligibleForBulk = evals.filter((row) => row.safeBulkApprove && !eventApproval(row.employeeId));
+  const eventClosed = !!selected && closed(selected.date.slice(0, 7));
 
   const approveEval = (employeeId: string) => {
-    if (!selected) return;
-    const ev = evals.find((x) => x.employeeId === employeeId);
-    if (!ev) return;
-    const emp = employees.find((e) => e.id === employeeId);
-    if (!emp) return;
-
-    saveOutcome({
-      eventId: selected.id,
-      employeeId,
-      holidayDate: selected.date,
-      scenario: ev.scenario,
-      label: ev.label,
-      approved: true,
-    });
-
-    if (ev.scenario === "A" || (ev.scenario === "D" && !ev.workedHoliday)) {
-      const cur = records[selected.date]?.[employeeId];
-      setRec(selected.date, employeeId, applyCompanyPaidOffStatus(cur));
-      setMsg(`Approved ${ev.scenario} for ${emp.name}`);
-    } else if (ev.workedHoliday) {
-      // Holiday Worked → one durable credit (available). Use later as Comp Off or convert.
-      const hRec = records[selected.date]?.[employeeId];
-      setRec(selected.date, employeeId, applyHolidayWorkedStatus(hRec));
-      const credit = grantCompCredit({
-        employeeId,
-        sourceEventId: selected.id,
-        sourceDate: selected.date,
-      });
+    if (!selected || eventClosed || eventApproval(employeeId)) return false;
+    const evaluation = evals.find((row) => row.employeeId === employeeId);
+    if (!evaluation) return false;
+    const current = useApp.getState().records[selected.date]?.[employeeId];
+    if (evaluation.workedHoliday) {
+      const credit = grantCompCredit({ employeeId, sourceEventId: selected.id, sourceDate: selected.date });
       if (!credit.ok) {
-        setMsg(credit.error);
-        return;
+        report(approvalKey(employeeId), credit.error, true);
+        return false;
       }
-      setMsg(
-        credit.created
-          ? `Approved ${ev.scenario} for ${emp.name} — credit available`
-          : `Approved ${ev.scenario} for ${emp.name} (credit already exists — no duplicate)`,
-      );
+      setRec(selected.date, employeeId, applyHolidayWorkedStatus(current));
     } else {
-      setMsg(`Approved ${ev.scenario} for ${emp.name}`);
+      setRec(selected.date, employeeId, applyCompanyPaidOffStatus(current));
     }
-
-    addLog("HR", `Company Off approve ${ev.scenario}: ${emp.name} ${selected.date}`);
+    saveOutcome({
+      eventId: selected.id, employeeId, holidayDate: selected.date,
+      scenario: evaluation.scenario, label: evaluation.label, approved: true,
+    });
+    addLog("HR", `Company Off approved: ${employeeName(employeeId)} ${selected.date}`);
+    report(approvalKey(employeeId), evaluation.workedHoliday
+      ? "Holiday work approved. Open Holiday credits below to use the credit."
+      : "Paid holiday marked in Attendance.");
+    return true;
   };
 
   const bulkApproveSafe = () => {
-    if (!selected) return;
-    const safe = evals.filter((e) => e.safeBulkApprove);
-    for (const e of safe) approveEval(e.employeeId);
-    setMsg(`Bulk approved ${safe.length} safe case(s)`);
+    const count = eligibleForBulk.filter((row) => approveEval(row.employeeId)).length;
+    report(`bulk:${selected?.id}`, `Approved ${count} staff record(s). Each approved row now shows its result.`);
   };
 
-  const applyCreditAsCompOff = (creditId: string, employeeId: string) => {
-    const day = (useDateByCredit[creditId] || todayStr()).slice(0, 10);
-    const r = consumeCompCredit(creditId, day);
-    if (!r.ok) {
-      setMsg(r.error || "Could not use credit");
-      return;
+  const applyCreditAsCompOff = (credit: CompOffCredit) => {
+    const day = useDateByCredit[credit.id] ?? "";
+    const fail = (message: string) => report(credit.id, message, true);
+    if (!validDay(day)) return fail("Choose a Comp Off date first.");
+    if (day <= credit.sourceDate) return fail("Choose a date after the holiday worked.");
+    if (closed(day.slice(0, 7))) return fail("That month's attendance is closed. Choose an open date.");
+    const existing = useApp.getState().records[day]?.[credit.employeeId];
+    if (existing && (existing.status !== "absent" || existing.holidayWorked || existing.otMarked ||
+      existing.extraMarked || existing.verifiedWorkedHours != null ||
+      [existing.in, existing.out, existing.bin, existing.bout].some((punch) => punch != null))) {
+      return fail("That date already has attendance. Choose an empty date or review the existing entry first.");
     }
-    const cur = records[day]?.[employeeId];
-    setRec(day, employeeId, applyCompOffStatus(cur));
-    addLog("HR", `Comp Off used credit ${creditId} on ${day}`);
-    setMsg(`Comp Off applied on ${day}`);
+    const result = consumeCompCredit(credit.id, day);
+    if (!result.ok) return fail(result.error || "Could not use the credit.");
+    setRec(day, credit.employeeId, applyCompOffStatus(existing));
+    addLog("HR", `Comp Off used credit ${credit.id} on ${day}`);
+    report(credit.id, `Comp Off marked for ${day}. The credit is now used.`);
   };
 
-  const convertCredit = (creditId: string, employeeId: string) => {
-    const basic = basicFor(employeeId);
-    const r = convertCompCredit({
-      creditId,
-      monthlyBasicPkr: basic,
-      policy,
-      decidedBy: "HR",
+  function conversionFor(credit: CompOffCredit) {
+    const month = credit.sourceDate.slice(0, 7);
+    if (closed(month)) return { ok: false as const, message: "Reopen the holiday's payroll month before converting this credit." };
+    const basic = resolveBasicSalary({
+      employeeId: credit.employeeId, month, payments,
+      profile: payrollProfiles[credit.employeeId] ?? null,
+      adjustmentBasic: adjustments[salaryAdjKey(month, credit.employeeId)]?.basicSalaryPkr ?? null,
     });
-    if (!r.ok) {
-      setMsg(r.error);
-      return;
+    if (basic.amountPkr == null || basic.amountPkr <= 0 || basic.source === "prior_payment") {
+      return { ok: false as const, message: `Enter a positive monthly basic for ${month} in Payroll or Salary Pay before converting.` };
     }
-    addLog(
-      "HR",
-      `Converted holiday credit → Extra Paid Day ${formatPkr(r.extraPay.amountPkr ?? 0)}`,
-    );
-    setMsg(`Converted to Extra Paid Day ${formatPkr(r.extraPay.amountPkr ?? 0)}`);
+    const pay = holidayDailyPayPkr(basic.amountPkr, policy);
+    if (!pay.ok) return { ok: false as const, message: "Set and confirm the working-days divisor in Payroll Verify before converting." };
+    if (pay.amountPkr <= 0) return { ok: false as const, message: "The calculated daily pay is zero. Review the employee's monthly basic and payroll divisor." };
+    return { ok: true as const, basic: basic.amountPkr, amount: pay.amountPkr };
+  }
+
+  const convertCredit = (credit: CompOffCredit) => {
+    const estimate = conversionFor(credit);
+    if (!estimate.ok) return report(credit.id, estimate.message, true);
+    const result = convertCompCredit({ creditId: credit.id, monthlyBasicPkr: estimate.basic, policy, decidedBy: "HR" });
+    if (!result.ok) return report(credit.id, result.error, true);
+    const amount = formatPkr(result.extraPay.amountPkr ?? 0);
+    addLog("HR", `Converted holiday credit → Extra Paid Day ${amount}`);
+    report(credit.id, `Converted to ${amount}. Approved in the Holiday pay ledger below.`);
   };
 
   return (
     <div className="space-y-4">
       <SectionTitle
         title="Company Paid Off & Compensatory Days"
-        sub="Holiday Extra Paid Day = monthly basic ÷ payroll divisor (not PKR 2,000). Ordinary additional days stay at the fixed rate. One credit per employee+event."
+        sub="Set company holidays by department. Earlier holiday credits can be exchanged for a paid day off or holiday pay."
       />
 
       <section className="admin-emp-card space-y-3" aria-label="Create company paid off event">
@@ -391,55 +393,59 @@ export function CompanyPaidOff() {
           data-testid="company-off-eval"
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 className="font-bold">
-              Auto evaluation — {selected.date} ({asText(selected.title)})
-            </h3>
+            <h3 className="font-bold">Review holiday attendance · {selected.date}</h3>
             <button
               type="button"
               className="btn-ghost text-sm"
               onClick={bulkApproveSafe}
+              disabled={eventClosed || eligibleForBulk.length === 0}
               data-testid="company-off-bulk-approve"
             >
-              Bulk approve safe ({evals.filter((e) => e.safeBulkApprove).length})
+              Approve ready rows ({eligibleForBulk.length})
             </button>
           </div>
           <p className="text-sm text-muted-foreground">
-            A Company Paid Off · B/C Holiday Worked → one credit · use as Comp Off or convert to
-            Extra Paid Day · D review / neither.
+            Staff who took the holiday get a paid holiday in Attendance. Staff who worked can receive one holiday credit. Check the punches before approving a row marked Review needed.
           </p>
+          {eventClosed && <p role="status" className="text-sm text-muted-foreground">Reopen this payroll month to approve attendance.</p>}
+          <ActionFeedback result={feedback[`bulk:${selected.id}`]} />
           <div className="overflow-x-auto">
             <table className="admin-table w-full min-w-[720px] text-left text-sm">
               <thead>
                 <tr>
                   <th>Employee</th>
-                  <th>Scenario</th>
+                  <th>Attendance result</th>
                   <th>Detail</th>
                   <th>Action</th>
                 </tr>
               </thead>
               <tbody>
-                {evals.map((ev) => (
-                  <tr key={ev.employeeId}>
-                    <td>{asText(employees.find((e) => e.id === ev.employeeId)?.name)}</td>
-                    <td>
-                      <span className={`chip font-bold ${SCENARIO_TONE[ev.scenario] ?? ""}`}>
-                        {ev.scenario} — {ev.label}
-                        {ev.needsHrReview ? " · Review" : ""}
-                      </span>
-                    </td>
-                    <td className="text-muted-foreground">{ev.detail}</td>
-                    <td>
-                      <button
-                        type="button"
-                        className="btn-primary"
-                        onClick={() => approveEval(ev.employeeId)}
-                        data-testid={`company-off-approve-${ev.employeeId}`}
-                      >
-                        Approve
-                      </button>
-                    </td>
-                  </tr>
-                ))}
+                {evals.map((ev) => {
+                  const approved = eventApproval(ev.employeeId);
+                  const credit = credits.find((c) => c.sourceEventId === selected.id && c.employeeId === ev.employeeId);
+                  return (
+                    <tr key={ev.employeeId}>
+                      <td>{employeeName(ev.employeeId)}</td>
+                      <td>
+                        <span className={`chip font-bold ${ev.needsHrReview && !approved ? "bg-amber-100 text-amber-900" : "bg-teal-100 text-teal-900"}`}>
+                          {ev.workedHoliday ? "Worked on the holiday" : "Paid holiday"}
+                        </span>
+                        {ev.needsHrReview && !approved && <p className="mt-1 text-sm font-semibold">Review needed</p>}
+                      </td>
+                      <td className="text-muted-foreground">{ev.needsHrReview && !approved
+                        ? "Following-day attendance is incomplete. Confirm the holiday punches first."
+                        : ev.workedHoliday ? "Eligible for one holiday credit." : "Regular paid holiday in Attendance."}</td>
+                      <td>
+                        {approved ? <span className="font-bold text-primary">{credit ? `Credit ${credit.status}` : "Paid holiday marked"}</span>
+                          : <button type="button" className="btn-primary" disabled={eventClosed}
+                            onClick={() => approveEval(ev.employeeId)} data-testid={`company-off-approve-${ev.employeeId}`}>
+                            {ev.workedHoliday ? "Approve holiday credit" : "Mark paid holiday"}
+                          </button>}
+                        <ActionFeedback result={feedback[approvalKey(ev.employeeId)]} />
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
@@ -463,53 +469,50 @@ export function CompanyPaidOff() {
           </span>
         </div>
 
-        <h3 className="font-bold">Comp Off credits</h3>
-        {(Array.isArray(credits) ? credits : []).length === 0 ? (
-          <p className="text-sm text-muted-foreground">No compensatory credits.</p>
+        <h3 className="font-bold">Holiday credits</h3>
+        <p className="text-sm text-muted-foreground">Each credit can be used once. Choose a date for a paid day off, or convert it to holiday pay at the employee's daily salary rate.</p>
+        {!credits.length ? (
+          <p className="text-sm text-muted-foreground">No holiday credits.</p>
         ) : (
           <ul className="space-y-2 text-sm">
-            {credits.map((c) => (
-              <li
-                key={c.id}
-                className="flex flex-wrap items-center gap-2 rounded-md border border-border/50 px-2 py-1.5"
-              >
-                <span>
-                  {asText(employees.find((e) => e.id === c.employeeId)?.name)} · from {c.sourceDate}{" "}
-                  · <b>{c.status}</b>
-                  {c.usedOnDate ? ` · used ${c.usedOnDate}` : ""}
-                  {c.convertedExtraPayId ? ` · pay ${c.convertedExtraPayId}` : ""}
-                </span>
-                {c.status === "available" && (
-                  <>
-                    <input
-                      type="date"
-                      className="field h-8 w-auto"
-                      value={useDateByCredit[c.id] || todayStr()}
-                      onChange={(e) =>
-                        setUseDateByCredit((prev) => ({ ...prev, [c.id]: e.target.value }))
-                      }
-                      data-testid={`company-off-use-date-${c.id}`}
-                    />
-                    <button
-                      type="button"
-                      className="btn-ghost text-xs"
-                      onClick={() => applyCreditAsCompOff(c.id, c.employeeId)}
-                      data-testid={`company-off-use-${c.id}`}
-                    >
-                      Use as Comp Off
-                    </button>
-                    <button
-                      type="button"
-                      className="btn-primary text-xs"
-                      onClick={() => convertCredit(c.id, c.employeeId)}
-                      data-testid={`company-off-convert-${c.id}`}
-                    >
-                      Convert to Extra Paid Day
-                    </button>
-                  </>
-                )}
-              </li>
-            ))}
+            {credits.map((credit) => {
+              const quote = credit.status === "available" ? conversionFor(credit) : null;
+              const pay = extraPays.find((item) => item.id === credit.convertedExtraPayId);
+              return (
+                <li key={credit.id} className="space-y-2 rounded-lg border border-border px-3 py-2">
+                  <div><strong>{employeeName(credit.employeeId)}</strong> · Holiday {credit.sourceDate} · <b>{credit.status === "available"
+                    ? "Available" : credit.status === "used" ? `Used as Comp Off on ${credit.usedOnDate}`
+                    : `Converted to holiday pay${pay?.amountPkr != null ? ` · ${formatPkr(pay.amountPkr)}` : ""}`}</b></div>
+                  {quote && (
+                    <>
+                      <div className="flex flex-wrap items-end gap-2">
+                        <label className="text-sm font-semibold">Comp Off date
+                          <input type="date" className="field mt-1 w-auto"
+                            min={nextCalendarDay(credit.sourceDate)}
+                            value={useDateByCredit[credit.id] ?? ""}
+                            onChange={(e) => setUseDateByCredit((prev) => ({ ...prev, [credit.id]: e.target.value }))}
+                            data-testid={`company-off-use-date-${credit.id}`} />
+                        </label>
+                        <button type="button" className="btn-ghost" onClick={() => applyCreditAsCompOff(credit)}
+                          data-testid={`company-off-use-${credit.id}`}>Use as Comp Off</button>
+                        <button type="button" className="btn-primary" disabled={!quote.ok}
+                          onClick={() => convertCredit(credit)} data-testid={`company-off-convert-${credit.id}`}>
+                          {quote.ok ? `Convert to ${formatPkr(quote.amount)} holiday pay` : "Convert to holiday pay"}
+                        </button>
+                      </div>
+                      {!quote.ok && <p className="text-sm text-muted-foreground">{quote.message}</p>}
+                    </>
+                  )}
+                  <ActionFeedback result={feedback[credit.id]} />
+                  {(credit.usedOnDate || validDay(useDateByCredit[credit.id] ?? "")) && (
+                    <button type="button" className="btn-ghost" onClick={() => {
+                      setAttendanceDate(credit.usedOnDate ?? useDateByCredit[credit.id]!);
+                      requestAttendance("all");
+                    }}>Open date in Attendance</button>
+                  )}
+                </li>
+              );
+            })}
           </ul>
         )}
 
@@ -527,22 +530,22 @@ export function CompanyPaidOff() {
                   <button
                     type="button"
                     className="ml-2 text-xs font-semibold text-primary underline"
-                    onClick={() => decideExtraPay(r.id, "approved", "HR")}
+                    disabled={closed(r.holidayDate.slice(0, 7))}
+                    onClick={() => {
+                      const result = decideExtraPay(r.id, "approved", "HR");
+                      report(r.id, result.ok ? "Holiday pay approved." : result.error || "Could not approve holiday pay.", !result.ok);
+                    }}
                   >
                     Approve pay
                   </button>
                 )}
+                <ActionFeedback result={feedback[r.id]} />
               </li>
             ))}
           </ul>
         )}
-        <p className="text-xs text-muted-foreground">
-          Divisor policy:{" "}
-          {policy.workingDaysDivisor == null
-            ? "unset (Needs Policy Confirmation)"
-            : `${policy.workingDaysDivisor}${policy.divisorPolicyConfirmed ? " confirmed" : " unconfirmed"}`}
-          . Ordinary additional-day PKR {policy.additionalDayRatePkr} is separate. Machine TZ{" "}
-          {settings.machineTimeZone || "America/Los_Angeles"} · punches Asia/Karachi OK.
+        <p role="status" className="text-sm font-semibold text-muted-foreground">
+          {sync === "synced" ? "Cloud up to date." : sync === "error" ? "Cloud save failed. Your browser has the changes." : "Cloud sync pending. See the dashboard save status."}
         </p>
       </section>
     </div>
