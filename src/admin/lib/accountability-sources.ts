@@ -1,3 +1,4 @@
+import { companyOffApplies } from "./company-holiday-attendance";
 import { calcDay } from "./calc";
 import { shiftVariance } from "./shift-variance";
 import { resolveDeptAsOf } from "./shift-assignment";
@@ -18,7 +19,7 @@ export function attendanceSources(
       const rec = records[day]?.[employee.id];
       const meta = { day, due, category: "HR" as const };
       if (!rec) {
-        if (workingDay(day, data.settings) && (!holiday || (holiday.eligibleEmployeeIds?.length && !holiday.eligibleEmployeeIds.includes(employee.id)))) {
+        if (workingDay(day, data.settings) && (!holiday || !companyOffApplies(holiday, employee))) {
           sources.push({ ...meta, key: `attendance:${day}:${employee.id}`, name: `Enter attendance — ${employee.name}`,
             description: "No attendance record has been entered for this employee.", priority: "High", target: "missing-attendance" });
         }

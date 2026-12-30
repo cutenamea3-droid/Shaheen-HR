@@ -94,7 +94,7 @@ export function Overtime() {
         const r = records[d]?.[e.id];
         if (!r) return;
         const c = calcDay(e, depts.find((x) => x.id === e.deptId), d, r, settings);
-        if (c.overtimeMin > 0 || (r.otMarked && r.otMode === "custom" && Number(r.otHours) > 0)) {
+        if (c.overtimeMin > 0 || (!r.holidayAdditionalDay && r.otMarked && r.otMode === "custom" && Number(r.otHours) > 0)) {
           const id = otApprovalId(e.id, d, "overtime");
           const ap = rowsMap[id];
           const min =
@@ -136,6 +136,7 @@ export function Overtime() {
         if (ap.employeeId !== e.id) continue;
         if (!asText(ap.date).startsWith(month)) continue;
         if (seen.has(ap.id)) continue;
+        if (ap.kind === "overtime" && records[ap.date]?.[e.id]?.holidayAdditionalDay) continue;
         rows.push({
           d: ap.date,
           kind: ap.kind,

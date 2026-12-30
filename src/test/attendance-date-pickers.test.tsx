@@ -1,5 +1,8 @@
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
+import { CompanyPaidOff } from "@/admin/components/hr/CompanyPaidOff";
+import { useCompanyOffStore } from "@/admin/lib/company-off-store";
+import { buildMonthlySalaryModel } from "@/admin/lib/monthly-salary-model";
 import { Attendance } from "@/admin/components/hr/Attendance";
 import { collectOtCandidates } from "@/admin/lib/ot-approval";
 import { payrollSummary } from "@/admin/lib/reports";
@@ -9,12 +12,14 @@ import { emptyRec } from "@/admin/lib/types";
 import { useWorkDate } from "@/admin/lib/workdate";
 
 const initialApp = useApp.getState();
+const initialCompanyOff = useCompanyOffStore.getState();
 const initialWorkDate = useWorkDate.getState().date;
 
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
   useApp.setState(initialApp, true);
+  useCompanyOffStore.setState(initialCompanyOff, true);
   useWorkDate.getState().setDate(initialWorkDate);
 });
 
@@ -206,4 +211,51 @@ test("Office Boy present-only attendance records a working day without punch fie
     presentOnly: true, status: "present", in: null, out: null,
   });
   expect(card.getByText(/counts as one working day/)).toBeVisible();
+});
+
+
+test("department holidays appear in Attendance and a holiday call-in counts only as Additional Day", () => {
+  const dates = ["2026-12-29", "2026-12-30"] as const;
+  const depts = [
+    { id: "dispatch", name: "Dispatch", start: 480, end: 1080 },
+    { id: "accounts", name: "Accounts", start: 480, end: 1080 },
+  ];
+  const dispatched = normalizeEmployee({ id: "dispatch-fixture", name: "Dispatch Staff", deptId: "dispatch" });
+  const accountant = normalizeEmployee({ id: "accounts-fixture", name: "Accounts Staff", deptId: "accounts" });
+  const employees = [dispatched, accountant];
+  const settings = { ...initialApp.settings, machineTimeZone: DEFAULT_MACHINE_TZ, overpay: true };
+  useApp.setState({ employees, depts, settings, records: {}, perf: {} });
+  useCompanyOffStore.setState({ events: [], credits: [], extraPays: [], outcomes: [] });
+  const view = render(<CompanyPaidOff />);
+
+  let holidayDate = screen.getByTestId("company-off-date");
+  fireEvent.change(holidayDate, { target: { value: dates[0] } });
+  fireEvent.click(screen.getByRole("button", { name: "Save event" }));
+  expect(useApp.getState().records[dates[0]]?.[accountant.id]?.status).toBe("company_off");
+
+  holidayDate = screen.getByTestId("company-off-date");
+  fireEvent.change(holidayDate, { target: { value: dates[1] } });
+  fireEvent.click(screen.getByLabelText("Selected departments / shifts"));
+  fireEvent.click(screen.getByLabelText("Dispatch", { exact: true }));
+  fireEvent.click(screen.getByRole("button", { name: "Save event" }));
+  expect(useApp.getState().records[dates[1]]?.[dispatched.id]?.status).toBe("company_off");
+  expect(useApp.getState().records[dates[1]]?.[accountant.id]).toBeUndefined();
+
+  view.unmount();
+  useWorkDate.getState().setDate(dates[1]);
+  render(<Attendance />);
+  const card = within(screen.getByTestId("att-card-dispatch-fixture"));
+  expect(card.getByText("Company Holiday · Company Paid Off")).toBeVisible();
+  fireEvent.click(card.getByRole("button", { name: "Called in · Additional Day" }));
+  const candidates = () => collectOtCandidates({ employees, depts, settings, records: useApp.getState().records, month: "2026-12" });
+  expect(candidates()).toEqual([]);
+  fireEvent.input(card.getByLabelText("Punch in"), { target: { value: "6:00 PM" } });
+  fireEvent.input(card.getByLabelText("Punch out"), { target: { value: "3:00 AM" } });
+  expect(candidates()).toEqual([expect.objectContaining({ employeeId: dispatched.id, kind: "additional_day", minutes: 540 })]);
+  expect(useCompanyOffStore.getState().credits).toEqual([]);
+
+  const salary = buildMonthlySalaryModel({ employees, depts, settings, perf: {}, records: useApp.getState().records }, "2026-12");
+  expect(salary.rows.find((row) => row.employeeId === dispatched.id)).toMatchObject({
+    paidLeaveDays: 2, workedDays: 0, extraDays: 1, otHours: 0,
+  });
 });

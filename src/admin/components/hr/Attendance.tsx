@@ -25,6 +25,8 @@ import {
 } from "@/admin/lib/hr-reminders";
 import { shiftIsoDay, useAdminDateHotkeys } from "@/admin/lib/admin-date-nav";
 import { useCompanyOffStore } from "@/admin/lib/company-off-store";
+import { companyHolidayAttendance, companyOffApplies, markCompanyHolidayWorked } from "@/admin/lib/company-holiday-attendance";
+import { otApprovalId, useOtApprovalStore } from "@/admin/lib/ot-approval";
 import { useDensity, setDensity } from "@/lib/density";
 import { loadAttendancePrefs, saveAttendancePrefs } from "@/lib/uiprefs";
 import { SectionTitle, TimeInput, Toggle, Tone, todayStr } from "./common";
@@ -211,13 +213,10 @@ export function Attendance() {
   } = useApp();
   const recordAudit = useHrAuditHistory((s) => s.record);
   const companyOffEvents = useCompanyOffStore((s) => s.events);
-  const isCompanyOffDay = useMemo(
-    () =>
-      (Array.isArray(companyOffEvents) ? companyOffEvents : []).some(
-        (ev) => asText(ev.date) === asText(date),
-      ),
-    [companyOffEvents, date],
-  );
+  const holidayEvent = companyOffEvents.find((event) => event.date === date);
+  const companyHoliday = holidayEvent?.departmentIds !== undefined ? holidayEvent : undefined;
+  const holidayCredits = useCompanyOffStore((s) => s.credits);
+  const payApprovals = useOtApprovalStore((s) => s.rows);
   const machineTz = normalizeMachineTimeZone(settings.machineTimeZone ?? DEFAULT_MACHINE_TZ);
   // Soft-deleted (inactive) stay in app_state for history, but not in daily punch entry.
   const employees = useMemo(
@@ -345,12 +344,12 @@ export function Attendance() {
     }).length;
 
   const companyOffPresentConflictCount = () => {
-    if (!isCompanyOffDay) return 0;
+    if (!holidayEvent) return 0;
     return employees.filter((e) => {
       const r = day[e.id];
       if (!r) return false;
       if (r.status !== "present" && r.status !== "half") return false;
-      return !r.extraMarked && !r.doubleShift;
+      return companyOffApplies(holidayEvent, e) && !r.extraMarked && !r.doubleShift;
     }).length;
   };
 
@@ -442,6 +441,7 @@ export function Attendance() {
     const targets = employees.filter((e) => {
       const employeeDept = resolveDeptAsOf(e, depts, date);
       if (!employeeDept || (e.presentOnlyAttendance && isOfficeBoyDept(employeeDept))) return false;
+      if (companyHoliday && companyOffApplies(companyHoliday, e)) return false;
       const r = day[e.id];
       const status = r?.status ?? "present";
       // Never wipe Company / Comp Paid Off approvals via Fill Standard / ZK re-import.
@@ -453,7 +453,7 @@ export function Attendance() {
       ) {
         return false;
       }
-      return canAutoFillPunches(r);
+      return !r?.holidayAdditionalDay && canAutoFillPunches(r);
     });
     if (!targets.length) {
       alert(
@@ -1177,7 +1177,7 @@ export function Attendance() {
             setRec(date, e.id, p);
           };
           const setPunch = (field: "in" | "bin" | "bout" | "out", v: number | null) => {
-            const punchDate = sunday && field === "out" && v != null && r.in != null && v < r.in
+            const punchDate = (sunday || r.holidayAdditionalDay) && field === "out" && v != null && r.in != null && v < r.in
               ? shiftIsoDay(date, 1)
               : date;
             const iso = punchInstantIso(punchDate, v, machineTz);
@@ -1185,8 +1185,23 @@ export function Attendance() {
             else if (field === "out") set({ out: v, punchOutAt: iso });
             else set({ [field]: v });
           };
+          const staffHoliday = companyHoliday && companyOffApplies(companyHoliday, e) ? companyHoliday : undefined;
+          const legacyCredit = holidayCredits.some((credit) => credit.employeeId === e.id && credit.sourceDate === date);
+          const approvedOt = payApprovals[otApprovalId(e.id, date, "overtime")]?.status === "approved";
+          const approvedAdditionalDay = payApprovals[otApprovalId(e.id, date, "additional_day")]?.status === "approved";
+          const callIn = () => {
+            if (!staffHoliday || monthClosed || legacyCredit || approvedOt || approvedAdditionalDay) return;
+            setRec(date, e.id, markCompanyHolidayWorked(rec, staffHoliday.id));
+            setExpanded((rows) => ({ ...rows, [e.id]: true }));
+            addLog(hrActor(), `Company holiday call-in: ${asText(e.name)} ${date}`);
+          };
           const setStatus = (st: Status) => {
             if (monthClosed) return;
+            if (r.holidayAdditionalDay && approvedAdditionalDay) return;
+            if (st === "company_off" && staffHoliday) {
+              set({ ...applyCompanyPaidOffStatus(r), companyHolidayId: staffHoliday.id, extraMarked: false, extraHours: null });
+              return;
+            }
             if (st === "present" && canMarkPresentOnly) {
               markPresentOnly();
             } else if (st === "leave") {
@@ -1205,7 +1220,7 @@ export function Attendance() {
               set({ status: st, holidayWorked: false });
             }
           };
-          const canMarkPresentOnly = !!e.presentOnlyAttendance && isOfficeBoyDept(dept) &&
+          const canMarkPresentOnly = !staffHoliday && !r.holidayAdditionalDay && !!e.presentOnlyAttendance && isOfficeBoyDept(dept) &&
             [r.in, r.out, r.bin, r.bout, r.verifiedWorkedHours].every((v) => v == null) &&
             !r.otMarked && !r.extraMarked && !r.doubleShift;
           const markPresentOnly = () => setRec(date, e.id, {
@@ -1215,7 +1230,7 @@ export function Attendance() {
             holidayWorked: false,
             note: r.status === "present" ? r.note : "",
           });
-          const showOvertime = !c.extraDay || !!r.extraMarked;
+          const showOvertime = !r.holidayAdditionalDay && (!c.extraDay || !!r.extraMarked);
           const noBreakDay = c.isSat || r.noBreak;
           const timesOff =
             r.status === "leave" ||
@@ -1349,6 +1364,9 @@ export function Attendance() {
                         On Time
                       </span>
                     )}
+                    {staffHoliday && <span className="rounded-full border border-primary/45 bg-primary/10 px-2.5 py-1 text-sm font-bold text-primary">
+                      Company Holiday · {staffHoliday.title}
+                    </span>}
                     {!open && rec && (
                       <span className="ml-2 text-sm text-muted-foreground">
                         {asText(r.status)}
@@ -1362,6 +1380,13 @@ export function Attendance() {
                   </span>
                 </button>
                 <div className="admin-toolbar" onClick={(ev) => ev.stopPropagation()}>
+                  {staffHoliday && !r.holidayAdditionalDay && (
+                    <button type="button" className="btn-primary" onClick={callIn}
+                      disabled={monthClosed || legacyCredit || approvedOt || approvedAdditionalDay}
+                      title={legacyCredit ? "This holiday already has a compensatory credit." : approvedOt || approvedAdditionalDay ? "Review the approved pay before changing this day." : undefined}>
+                      Called in · Additional Day
+                    </button>
+                  )}
                   {canMarkPresentOnly && !r.presentOnly && (
                     <button type="button" className="btn-primary" disabled={monthClosed}
                       onClick={markPresentOnly}>
@@ -1370,6 +1395,7 @@ export function Attendance() {
                   )}
                   <select
                     className="field w-auto"
+                    disabled={monthClosed || !!r.holidayAdditionalDay && approvedAdditionalDay}
                     value={canMarkPresentOnly && !rec ? "" : asText(r.status)}
                     onChange={(ev) => setStatus(ev.target.value as Status)}
                   >
@@ -1385,6 +1411,7 @@ export function Attendance() {
                     <button
                       type="button"
                       className="btn-ghost"
+                      disabled={monthClosed || !!r.holidayAdditionalDay && approvedAdditionalDay}
                       onClick={() =>
                         confirm(`Reset ${asText(e.name)}'s record for this day?`) &&
                         resetRec(date, e.id)
@@ -1600,7 +1627,7 @@ export function Attendance() {
                           </div>
                         </div>
                       )}
-                      {sunday && (
+                      {sunday && !r.holidayAdditionalDay && (
                         <p className="mb-2 text-sm text-muted-foreground">
                           Sunday flexible shift. Enter actual punch times or total hours.
                           A full shift needs at least {SUNDAY_MIN_HOURS} hours. Break punches are optional.
@@ -1630,31 +1657,33 @@ export function Attendance() {
                           onChange={(v) => setPunch("out", v)}
                         />
                       </div>
-                      <div className="mt-2 flex justify-end">
-                        <button
-                          type="button"
-                          className="btn-ghost"
-                          disabled={monthClosed || (r.in == null && dept == null)}
-                          title="Use the entered Punch In or scheduled shift start, then add 10 hours"
-                          onClick={() => {
-                            const start = r.in ?? dept?.start;
-                            if (start == null) return;
-                            const end = start + 10 * 60;
-                            const out = end % 1440;
-                            if (r.out != null && r.out !== out && !confirm(
-                              "Replace Punch Out " + fmtTime(r.out) + " with " + fmtTime(out) + "?",
-                            )) return;
-                            const outDate = end >= 1440 ? shiftIsoDay(date, 1) : date;
-                            set({
-                              ...(r.in == null ? { in: start, punchInAt: punchInstantIso(date, start, machineTz) } : {}),
-                              out,
-                              punchOutAt: punchInstantIso(outDate, out, machineTz),
-                            });
-                          }}
-                        >
-                          Fill Punch Out +10 hours
-                        </button>
-                      </div>
+                      {!r.holidayAdditionalDay && (
+                        <div className="mt-2 flex justify-end">
+                          <button
+                            type="button"
+                            className="btn-ghost"
+                            disabled={monthClosed || (r.in == null && dept == null)}
+                            title="Use the entered Punch In or scheduled shift start, then add 10 hours"
+                            onClick={() => {
+                              const start = r.in ?? dept?.start;
+                              if (start == null) return;
+                              const end = start + 10 * 60;
+                              const out = end % 1440;
+                              if (r.out != null && r.out !== out && !confirm(
+                                "Replace Punch Out " + fmtTime(r.out) + " with " + fmtTime(out) + "?",
+                              )) return;
+                              const outDate = end >= 1440 ? shiftIsoDay(date, 1) : date;
+                              set({
+                                ...(r.in == null ? { in: start, punchInAt: punchInstantIso(date, start, machineTz) } : {}),
+                                out,
+                                punchOutAt: punchInstantIso(outDate, out, machineTz),
+                              });
+                            }}
+                          >
+                            Fill Punch Out +10 hours
+                          </button>
+                        </div>
+                      )}
                       <div className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-2">
                         {!c.isSat && (
                           <Toggle
@@ -1663,7 +1692,10 @@ export function Attendance() {
                             label="No break taken"
                           />
                         )}
-                        {settings.overpay && (
+                        {r.holidayAdditionalDay && <p className="font-semibold text-primary">
+                          Holiday Additional Day · enter actual punch times or verified work hours
+                        </p>}
+                        {settings.overpay && !r.holidayAdditionalDay && (
                           <Toggle
                             checked={!!r.extraMarked}
                             onChange={(v) => {
@@ -1732,7 +1764,7 @@ export function Attendance() {
                             )}
                           </span>
                         )}
-                        {c.extraDay && settings.overpay && (
+                        {c.extraDay && settings.overpay && !r.holidayAdditionalDay && (
                           <span className="flex items-center gap-2 text-sm">
                             Additional day hours
                             <input

@@ -229,6 +229,7 @@ export function healHrFinanceBlob(raw: unknown): HrFinanceBlob {
               ? asText(e.replacementWindowEnd).slice(0, 10)
               : null,
             eligibleEmployeeIds: eligible && eligible.length ? eligible : null,
+            ...(Array.isArray(e.departmentIds) ? { departmentIds: e.departmentIds.map(asText).filter(Boolean) } : {}),
             createdAt:
               typeof e.createdAt === "number" && Number.isFinite(e.createdAt) ? e.createdAt : 0,
             createdBy: asText(e.createdBy) || "HR",

@@ -232,6 +232,11 @@ export function normalizeDayRec(raw: unknown): DayRec {
         }
       : {}),
     ...(r.holidayWorked != null ? { holidayWorked: Boolean(r.holidayWorked) } : {}),
+    ...(typeof r.companyHolidayId === "string" && r.companyHolidayId &&
+      (status === "company_off" || r.holidayAdditionalDay === true && (status === "present" || status === "half"))
+      ? { companyHolidayId: r.companyHolidayId } : {}),
+    ...(r.holidayAdditionalDay === true && r.holidayWorked === true &&
+      (status === "present" || status === "half") ? { holidayAdditionalDay: true } : {}),
     ...(r.provisional != null ? { provisional: Boolean(r.provisional) } : {}),
     ...(r.provisionalBy != null ? { provisionalBy: asText(r.provisionalBy) } : {}),
     ...(provisionalAt != null ? { provisionalAt } : {}),

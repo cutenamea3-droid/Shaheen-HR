@@ -228,6 +228,7 @@ function withPaidOffSuppressions(
     ...base,
     status,
     holidayWorked: false,
+    holidayAdditionalDay: false,
     provisional: false,
     resolvedWarnings: [...WARNING_KINDS],
     note,

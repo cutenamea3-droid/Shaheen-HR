@@ -1,5 +1,10 @@
 import { useMemo, useState } from "react";
 import { useApp } from "@/admin/lib/store";
+import { companyHolidayAttendance, companyOffApplies, isGeneratedCompanyHoliday } from "@/admin/lib/company-holiday-attendance";
+import { useAdminNav } from "@/admin/lib/admin-nav";
+import { useMonthClosing } from "@/admin/lib/month-closing";
+import { resolveDeptAsOf } from "@/admin/lib/shift-assignment";
+import { useWorkDate } from "@/admin/lib/workdate";
 import {
   applyCompanyPaidOffStatus,
   applyCompOffStatus,
@@ -54,6 +59,12 @@ export function CompanyPaidOff() {
   const payments = useEmployeeFinanceLive((s) => s.payments);
 
   const [date, setDate] = useState(todayStr());
+  const [departmentIds, setDepartmentIds] = useState<string[]>([]);
+  const [holidayScope, setHolidayScope] = useState<"company" | "selected">("company");
+  const setAttendanceDate = useWorkDate((s) => s.setDate);
+  const requestAttendance = useAdminNav((s) => s.requestAttendance);
+  const closed = useMonthClosing((s) => s.isClosed);
+  const resetRec = useApp((s) => s.resetRec);
   const [title, setTitle] = useState("Company Paid Off");
   const [note, setNote] = useState("");
   const [windowEnd, setWindowEnd] = useState("");
@@ -70,16 +81,15 @@ export function CompanyPaidOff() {
     null;
 
   const eligibleEmployees = useMemo(() => {
-    if (!selected?.eligibleEmployeeIds?.length) return employees;
-    const set = new Set(selected.eligibleEmployeeIds);
-    return employees.filter((e) => set.has(e.id));
+    if (!selected) return [];
+    return employees.filter((e) => companyOffApplies(selected, e));
   }, [selected, employees]);
 
   const evals = useMemo(() => {
     if (!selected) return [];
     const follow = nextCalendarDay(selected.date);
     return eligibleEmployees.map((e) => {
-      const dept = depts.find((d) => d.id === e.deptId);
+      const dept = resolveDeptAsOf(e, depts, selected.date);
       return evaluateCompanyOffEmployee({
         employee: e,
         dept,
@@ -94,22 +104,74 @@ export function CompanyPaidOff() {
 
   const balances = creditBalances();
 
+  const currentEvent = eventList.find((event) => event.date === date);
+  const existingLegacy = !!currentEvent && currentEvent.departmentIds === undefined;
+
+  function chooseDate(next: string) {
+    const event = eventList.find((candidate) => candidate.date === next);
+    setDate(next);
+    setSelectedEventId(event?.id ?? null);
+    setTitle(event?.title ?? "Company Paid Off");
+    setNote(event?.note ?? "");
+    setWindowEnd(event?.replacementWindowEnd ?? "");
+    setDepartmentIds(event?.departmentIds ?? []);
+    setHolidayScope(event?.departmentIds?.length ? "selected" : "company");
+  }
+
   const createEvent = () => {
-    const r = upsertEvent({
-      date,
-      title,
-      note,
-      replacementWindowEnd: windowEnd || null,
-      createdBy: "HR",
-    });
+    if (closed(date.slice(0, 7))) {
+      setMsg("Reopen this month before changing holiday attendance.");
+      return;
+    }
+    if (!existingLegacy && holidayScope === "selected" && departmentIds.length === 0) {
+      setMsg("Select at least one department or shift.");
+      return;
+    }
+    const scope = existingLegacy ? {} : { departmentIds: holidayScope === "company" ? [] : departmentIds };
+    const r = upsertEvent({ date, title, note, replacementWindowEnd: windowEnd || null, createdBy: "HR", ...scope });
     if (!r.ok) {
       setMsg(r.error);
       return;
     }
     setSelectedEventId(r.event.id);
+    let entered = 0;
+    if (r.event.departmentIds !== undefined) {
+      const eligible = new Set(employees.filter((e) => companyOffApplies(r.event, e)).map((e) => e.id));
+      const day = useApp.getState().records[date] ?? {};
+      for (const [employeeId, rec] of Object.entries(day)) {
+        if (!eligible.has(employeeId) && isGeneratedCompanyHoliday(rec, r.event.id)) resetRec(date, employeeId);
+      }
+      for (const employeeId of eligible) {
+        if (day[employeeId]) continue;
+        setRec(date, employeeId, companyHolidayAttendance(r.event));
+        entered++;
+      }
+    }
     addLog("HR", `Company Paid Off event: ${r.event.date} ${r.event.title}`);
-    setMsg(`Saved event ${r.event.date}`);
+    setMsg(r.event.departmentIds === undefined ? `Saved event ${r.event.date}` : `Saved ${r.event.date}. Added ${entered} paid holiday attendance row(s).`);
   };
+
+  function removeHoliday(event: (typeof eventList)[number]) {
+    if (closed(event.date.slice(0, 7))) {
+      setMsg("Reopen this month before removing a holiday.");
+      return;
+    }
+    const day = useApp.getState().records[event.date] ?? {};
+    if (Object.values(day).some((rec) => rec.companyHolidayId === event.id && rec.holidayAdditionalDay)) {
+      setMsg("This holiday has recorded call-in work. Review those attendance entries before removing it.");
+      return;
+    }
+    if (!confirm(`Remove ${event.title} on ${event.date}?`)) return;
+    for (const [employeeId, rec] of Object.entries(day)) {
+      if (isGeneratedCompanyHoliday(rec, event.id)) resetRec(event.date, employeeId);
+    }
+    removeEvent(event.id);
+    if (event.date === date) {
+      setSelectedEventId(null);
+      setDepartmentIds([]);
+      setHolidayScope("company");
+    }
+  }
 
   const basicFor = (employeeId: string) => {
     const month = selected?.date.slice(0, 7) ?? date.slice(0, 7);
@@ -219,7 +281,7 @@ export function CompanyPaidOff() {
               type="date"
               className="field mt-1"
               value={date}
-              onChange={(e) => e.target.value && setDate(e.target.value)}
+              onChange={(e) => e.target.value && chooseDate(e.target.value)}
               data-testid="company-off-date"
             />
           </label>
@@ -245,6 +307,27 @@ export function CompanyPaidOff() {
             <input className="field mt-1" value={note} onChange={(e) => setNote(e.target.value)} />
           </label>
         </div>
+        {!existingLegacy && (
+          <fieldset className="rounded-lg border p-3">
+            <legend className="px-1 text-sm font-bold">Departments / shifts off</legend>
+            <div className="flex flex-wrap gap-3 text-sm">
+              <label className="flex items-center gap-2">
+                <input type="radio" name="holiday-scope" checked={holidayScope === "company"} onChange={() => setHolidayScope("company")} /> Whole company
+              </label>
+              <label className="flex items-center gap-2">
+                <input type="radio" name="holiday-scope" checked={holidayScope === "selected"} onChange={() => setHolidayScope("selected")} /> Selected departments / shifts
+              </label>
+            </div>
+            {holidayScope === "selected" && <div className="mt-2 flex flex-wrap gap-3 text-sm">
+              {depts.map((dept) => <label key={dept.id} className="flex items-center gap-2">
+                <input type="checkbox" checked={departmentIds.includes(dept.id)}
+                  onChange={(e) => setDepartmentIds((current) => e.target.checked ? [...current, dept.id] : current.filter((id) => id !== dept.id))} />
+                {dept.name}
+              </label>)}
+            </div>}
+            <p className="mt-2 text-sm text-muted-foreground">Save one date at a time. The selected staff are marked Company Holiday on attendance rows that are still empty.</p>
+          </fieldset>
+        )}
         <div className="admin-toolbar gap-2">
           <button
             type="button"
@@ -270,19 +353,18 @@ export function CompanyPaidOff() {
                   type="button"
                   className={`btn-ghost ${selected?.id === ev.id ? "font-bold text-primary" : ""}`}
                   onClick={() => {
+                    chooseDate(ev.date);
                     setSelectedEventId(ev.id);
-                    setDate(ev.date);
-                    setTitle(ev.title);
-                    setNote(ev.note);
-                    setWindowEnd(ev.replacementWindowEnd ?? "");
                   }}
                 >
-                  {ev.date} — {ev.title}
+                  {ev.date} — {ev.title}{ev.departmentIds !== undefined
+                    ? ` · ${ev.departmentIds.length ? ev.departmentIds.map((id) => depts.find((d) => d.id === id)?.name ?? id).join(", ") : "Whole company"}`
+                    : ""}
                 </button>
                 <button
                   type="button"
                   className="text-xs text-destructive"
-                  onClick={() => removeEvent(ev.id)}
+                  onClick={() => removeHoliday(ev)}
                 >
                   Remove
                 </button>
@@ -292,7 +374,17 @@ export function CompanyPaidOff() {
         )}
       </section>
 
-      {selected && (
+      {selected?.departmentIds !== undefined && (
+        <section className="admin-emp-card space-y-2" aria-label="Holiday attendance">
+          <h3 className="font-bold">Holiday attendance — {selected.date}</h3>
+          <p className="text-sm">{eligibleEmployees.length} eligible staff. For anyone the company called in, select <strong>Called in · Additional Day</strong> in Attendance and enter actual work hours.</p>
+          <button className="btn-ghost" type="button" onClick={() => {
+            setAttendanceDate(selected.date);
+            requestAttendance("all");
+          }}>Open holiday attendance</button>
+        </section>
+      )}
+      {selected && selected.departmentIds === undefined && (
         <section
           className="admin-emp-card space-y-3"
           aria-label="Auto evaluation"

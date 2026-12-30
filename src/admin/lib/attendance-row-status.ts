@@ -71,6 +71,8 @@ export function attendanceRecFingerprint(rec: DayRec | undefined | null): string
     "verifiedWorkedHours",
     "hrVerified",
     "holidayWorked",
+    "holidayAdditionalDay",
+    "companyHolidayId",
     "provisional",
   ];
   const o: Record<string, unknown> = {};
@@ -144,10 +146,18 @@ function baseClassify(
       countsAsCompleted: true,
     };
   }
+  if (rec.holidayAdditionalDay && !c.extraDay) {
+    return {
+      kind: "in_progress",
+      label: "HOLIDAY WORK — HOURS PENDING",
+      tone: "in-progress",
+      countsAsCompleted: false,
+    };
+  }
   if (rec.holidayWorked) {
     return {
       kind: "holiday_worked",
-      label: "HOLIDAY WORKED",
+      label: rec.holidayAdditionalDay ? "HOLIDAY ADDITIONAL DAY" : "HOLIDAY WORKED",
       tone: "holiday-worked",
       countsAsCompleted: true,
     };

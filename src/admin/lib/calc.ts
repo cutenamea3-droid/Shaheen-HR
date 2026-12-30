@@ -248,7 +248,7 @@ export function calcDay(
 
   // Missing punches (one miss-punch per day, no matter how many are missing)
   if (pin == null) c.missing.push("in");
-  if (!noBreakDay && (!isSun || bin != null || bout != null)) {
+  if (!noBreakDay && ((!isSun && !rec.holidayAdditionalDay) || bin != null || bout != null)) {
     if (bin == null) c.missing.push("bin");
     if (bout == null) c.missing.push("bout");
   }
@@ -293,7 +293,7 @@ export function calcDay(
   }
 
   const half = rec.status === "half";
-  if (isSun && !half && !provisional && c.worked != null && !c.missPunch &&
+  if (isSun && !rec.holidayAdditionalDay && !half && !provisional && c.worked != null && !c.missPunch &&
     c.worked < SUNDAY_MIN_HOURS * 60) {
     c.shortMin = SUNDAY_MIN_HOURS * 60 - c.worked;
     const warning = "Sunday minimum missed by " + durationInHoursMinutes(c.shortMin);
@@ -315,6 +315,14 @@ export function calcDay(
     if (!(rec.otMarked && rec.otMode === "custom" && Number(rec.otHours) > 0)) {
       c.overtimeMin = 0;
     }
+  }
+
+  if (rec.holidayAdditionalDay) {
+    c.extraDay = !provisional && c.worked != null && c.worked > 0;
+    c.extraDayMin = c.extraDay ? c.worked! : 0;
+    c.flags.push(c.extraDay ? `Holiday Additional Day (${fmtHours(c.extraDayMin)} h)` : "Holiday work hours pending");
+    c.overtimeMin = 0;
+    return c;
   }
 
   if (extraDayType && !provisional) {

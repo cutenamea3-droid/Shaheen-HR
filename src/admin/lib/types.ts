@@ -89,6 +89,9 @@ export type DayRec = {
    * Earns at most one compensatory credit per holiday event (not per midnight cross).
    */
   holidayWorked?: boolean;
+  /** Links an automatically entered paid holiday or an explicitly confirmed call-in. */
+  companyHolidayId?: string | null;
+  holidayAdditionalDay?: boolean;
   /**
    * Temporary Month-End provisional Present — counts for salary prep, not finalized.
    */

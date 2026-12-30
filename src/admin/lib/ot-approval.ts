@@ -161,7 +161,7 @@ export function collectOtCandidates(input: {
       }
       // Also surface DayRec custom OT mark when calc somehow still 0 but mark exists (recovery).
       if (
-        c.overtimeMin <= 0 &&
+        !r.holidayAdditionalDay && c.overtimeMin <= 0 &&
         r.otMarked &&
         r.otMode === "custom" &&
         Number(r.otHours) > 0
@@ -196,7 +196,9 @@ export function collectOtCandidates(input: {
           category: gate.nonPayable ? "used_comp_off" : "ordinary_additional_day",
           audit: gate.nonPayable
             ? gate.reason
-            : r.holidayWorked
+            : r.holidayAdditionalDay
+              ? "Company-requested holiday work (Additional Day)"
+              : r.holidayWorked
               ? "Holiday worked — Additional Day only if HR explicitly marked (or credit convert)"
               : "HR-marked Additional Day (never auto from Sunday/weekday)",
         });

@@ -71,8 +71,8 @@ export function shiftVariance(
     hrVerified: false,
   };
 
-  // Flexible Sunday shifts have no scheduled arrival or departure to compare against.
-  if (weekday(opts.date) === 0) {
+  // Flexible Sundays and holiday call-ins have no scheduled times to compare.
+  if (weekday(opts.date) === 0 || r.holidayAdditionalDay) {
     return { ...empty, shiftNotConfigured: false, hrVerified: isManualOverride(r) && !!r.hrVerified };
   }
 

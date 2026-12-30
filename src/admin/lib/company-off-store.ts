@@ -26,6 +26,8 @@ export type CompanyOffEvent = {
   replacementWindowEnd: string | null;
   /** null / empty = all active employees eligible. */
   eligibleEmployeeIds: string[] | null;
+  /** Absent keeps the existing event workflow. [] selects the whole company. */
+  departmentIds?: string[];
   createdAt: number;
   createdBy: string;
 };
@@ -90,6 +92,7 @@ type CompanyOffState = {
     note?: string;
     replacementWindowEnd?: string | null;
     eligibleEmployeeIds?: string[] | null;
+    departmentIds?: string[];
     createdBy?: string;
   }) => { ok: true; event: CompanyOffEvent } | { ok: false; error: string };
   removeEvent: (id: string) => void;
@@ -166,6 +169,7 @@ function healEvent(raw: Partial<CompanyOffEvent> & { id?: string }): CompanyOffE
       ? asText(raw.replacementWindowEnd).slice(0, 10)
       : null,
     eligibleEmployeeIds: eligible,
+    ...(Array.isArray(raw.departmentIds) ? { departmentIds: raw.departmentIds.map(asText).filter(Boolean) } : {}),
     createdAt:
       typeof raw.createdAt === "number" && Number.isFinite(raw.createdAt)
         ? raw.createdAt
@@ -196,6 +200,7 @@ export const useCompanyOffStore = create<CompanyOffState>()(
             : Array.isArray(input.eligibleEmployeeIds) && input.eligibleEmployeeIds.length
               ? input.eligibleEmployeeIds.map((x) => asText(x)).filter(Boolean)
               : null;
+        const scope = input.departmentIds === undefined ? {} : { departmentIds: [...new Set(input.departmentIds)] };
         const list = Array.isArray(get().events) ? get().events : [];
         const existing = input.id
           ? list.find((e) => e.id === input.id)
@@ -203,6 +208,7 @@ export const useCompanyOffStore = create<CompanyOffState>()(
         if (existing) {
           const event: CompanyOffEvent = {
             ...existing,
+            ...scope,
             date,
             title,
             note,
@@ -217,6 +223,7 @@ export const useCompanyOffStore = create<CompanyOffState>()(
         }
         const event: CompanyOffEvent = {
           id: uid(),
+          ...scope,
           date,
           title,
           note,
