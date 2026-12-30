@@ -7,6 +7,6 @@ Recurring work is generated for the current shift while the dashboard is open. O
 ## Deployment
 
 - Apply `supabase/migrations/20261229130000_responsibility_accounts.sql` only to Driver Supabase, where `public.driver_portal_is_admin()` must exist.
-- Apply `admin-supabase/migrations/20261229130000_responsibility_accounts.sql` only to Admin Lovable Cloud, where the existing HR portal ACL migration must first be installed and the relevant accounts provisioned as active HR administrators. HR remains unavailable until these prerequisites are in place.
-- The table is additive. Its policies grant access only to an active portal administrator's own row. Neither migration writes existing driver or attendance records. No service key is used in either client.
+- Apply `admin-supabase/migrations/20261229130000_responsibility_accounts.sql` only to Admin Lovable Cloud, where the existing HR portal ACL migration must first be installed and the relevant accounts provisioned as active HR administrators. Existing dedicated HR accounts keep using that table. Where the table has not been installed, HR uses its existing per-user Lovable Cloud `app_state` row. Any account that has saved there continues to use that location.
+- The table is additive. Its policies grant access only to an active portal administrator's own row. Neither migration writes existing driver or attendance records. The HR fallback saves a dedicated accountability field and checks the cloud revision on every write so attendance saves preserve it. No service key is used in either client.
 - The application build and database migrations deploy separately. Cloudflare Pages does not apply SQL by merging the frontend branch.

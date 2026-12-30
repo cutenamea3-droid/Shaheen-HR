@@ -1,16 +1,15 @@
 import { AccountabilityCenter } from "@/components/accountability/AccountabilityCenter";
 import { createAccountRepository } from "@/lib/accountability/repository";
-import { driverSources } from "@/lib/accountability/driver-sources";
-import type { AccountData } from "@/lib/accountability/model";
+import { activeDriverTaskScope, activeDriverWork, driverSources } from "@/lib/accountability/driver-sources";
+import type { AccountData, WorkItem } from "@/lib/accountability/model";
 import { supabase } from "@/integrations/supabase/client";
 import { isPreviewIsolated } from "@/lib/preview-isolated";
 import { useCallback, useMemo } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { DashboardCheckIn, type CheckInQuestion } from "@/components/DashboardCheckIn";
 import { collectSmartAlerts, type SmartAlert } from "@/lib/alerts";
-import { isNewDriver } from "@/lib/driver-meta";
-import { allComplianceDriverIds } from "@/lib/driver-selectors";
-import { driverEmploymentStatus, type AppData } from "@/lib/sections";
+import type { AppData } from "@/lib/sections";
+import { useSyncStatus } from "@/lib/store";
 
 const repository = createAccountRepository(supabase, "driver");
 
@@ -18,23 +17,17 @@ export function ComplianceCheckIn({ accountId, data, pageTarget, viewOnly }: {
   accountId: string; data: AppData; pageTarget: HTMLElement | null; viewOnly: boolean;
 }) {
   const navigate = useNavigate();
+  const sync = useSyncStatus();
+  const active = useMemo(() => activeDriverTaskScope(data), [data]);
+  const includeTask = useCallback((task: WorkItem) => activeDriverWork(active, task), [active]);
   const questions = useMemo(() => {
-    const newIds = allComplianceDriverIds(data).filter(
-      (id) => isNewDriver(data, id) && driverEmploymentStatus(data, id) !== "Inactive",
-    );
     const drivers = new Map<string, SmartAlert[]>();
     for (const alert of collectSmartAlerts(data)) {
-      if (alert.daysLeft == null || alert.group === "incomplete") continue;
+      if (!active.drivers.has(alert.driverId) || alert.daysLeft == null || alert.group === "incomplete") continue;
       const group = drivers.get(alert.driverId) ?? [];
       drivers.set(alert.driverId, [...group, alert]);
     }
     return [
-      {
-        id: `new-drivers:${newIds.sort().join("|")}`,
-        question: "Have you added the new drivers and reviewed their onboarding files?",
-        context: `${newIds.length} in the New Drivers list.`,
-        review: () => void navigate({ to: "/drivers", search: { scope: "new", exp: "all" } }),
-      },
       ...Array.from(drivers, ([driverId, alerts]): CheckInQuestion => {
         const first = alerts[0]!;
         const docs = alerts.slice(0, 3).map((alert) => `${alert.document} (${alert.expiryLabel})`);
@@ -48,16 +41,17 @@ export function ComplianceCheckIn({ accountId, data, pageTarget, viewOnly }: {
       }),
       {
         id: "driver-records",
-        question: "Have you double-checked driver records and uploaded the missing documents you received?",
+        question: "Have you double-checked active company driver records and uploaded the missing documents you received?",
         review: () => void navigate({ to: "/alerts" }),
       },
     ] satisfies CheckInQuestion[];
-  }, [data, navigate]);
+  }, [active, data, navigate]);
 
-  const sources = useCallback((account: AccountData, day: string) => driverSources(account, day, data), [data]);
+  const sources = useCallback((account: AccountData, day: string) => driverSources(account, day, data, active), [data, active]);
   const storageKey = `shaheen-compliance-check-in:${accountId}`;
   return <AccountabilityCenter repository={repository} scope="driver"
-    ready={!isPreviewIsolated() && !viewOnly} sources={sources} pageTarget={pageTarget}
+    ready={!isPreviewIsolated() && !viewOnly} sourceReady={sync === "synced"}
+    includeTask={includeTask} sources={sources} pageTarget={pageTarget}
     openPage={() => void navigate({ to: "/accountability" })}
     unavailableReason={viewOnly
       ? "Turn off View Mode to open and update your shift responsibilities."

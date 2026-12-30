@@ -647,7 +647,7 @@ function AppShellInner({ children }: { children: ReactNode }) {
       </main>
       <DriverInactivationDialog />
       {loaded && account.role === "admin" && (!view || loc.pathname === "/accountability") && (
-        <ComplianceCheckIn key={account.user_id} accountId={account.user_id} data={deferredData}
+        <ComplianceCheckIn key={account.user_id} accountId={account.user_id} data={data}
           pageTarget={accountabilityPage} viewOnly={view} />
       )}
     </div>

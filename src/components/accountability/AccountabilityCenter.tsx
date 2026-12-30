@@ -25,6 +25,7 @@ type Props = {
   scope: Scope;
   ready: boolean;
   sourceReady?: boolean;
+  includeTask?: (task: WorkItem) => boolean;
   pageTarget?: HTMLElement | null;
   openPage: () => void;
   unavailableReason?: string;
@@ -143,7 +144,7 @@ function TaskEditor({ item, save, busy, actions }: {
   </div>;
 }
 
-export function AccountabilityCenter({ repository, scope, ready, sourceReady = true, sources, reviewSource, children, pageTarget, openPage, unavailableReason }: Props) {
+export function AccountabilityCenter({ repository, scope, ready, sourceReady = true, includeTask, sources, reviewSource, children, pageTarget, openPage, unavailableReason }: Props) {
   const [state, setState] = useState<AccountData | null>(null);
   const [user, setUser] = useState("");
   const [view, setView] = useState<"Today" | "End of shift" | "History" | "Schedules">("Today");
@@ -199,17 +200,17 @@ export function AccountabilityCenter({ repository, scope, ready, sourceReady = t
   useEffect(() => {
     if (!state || !user || !ready || locked.current) return;
     const day = shiftDay(now, state.settings);
-    const candidate = materialize(state, day, linkedSources, now, sourceReady);
+    const candidate = materialize(state, day, linkedSources, now, sourceReady, includeTask);
     if (candidate !== state) {
       void save((latest) => {
         const latestDay = shiftDay(now, latest.settings);
-        return materialize(latest, latestDay, sourceReady ? sources(latest, latestDay) : [], now, sourceReady);
+        return materialize(latest, latestDay, sourceReady ? sources(latest, latestDay) : [], now, sourceReady, includeTask);
       }, true);
     }
     // Reconcile when input records change or the shift clock advances.
-  }, [state, sources, linkedSources, now, user, ready, sourceReady]);
+  }, [state, sources, linkedSources, now, user, ready, sourceReady, includeTask]);
 
-  const items = state ? Object.values(state.work) : [];
+  const items = state ? Object.values(state.work).filter((item) => includeTask?.(item) !== false) : [];
   const assigned = items.filter((i) => i.day === today);
   const carried = items.filter((i) => i.day < today && stillRequiresAction(i));
   const urgent = items.filter((i) => i.day <= today && stillRequiresAction(i) && (i.priority === "Critical" || overdue(i, now)));
@@ -232,6 +233,10 @@ export function AccountabilityCenter({ repository, scope, ready, sourceReady = t
   const reasons = exceptions.day === today ? exceptions.reasons : {};
   const currentReview = state?.reviews[today]?.at(-1);
   const historicalReview = state?.reviews[day]?.at(-1);
+  const historicalExceptions = historicalReview?.exceptions?.filter(({ taskId }) => {
+    const item = state?.work[taskId];
+    return !includeTask || (!!item && includeTask(item));
+  }) ?? [];
   const snooze = () => { void save((old) => ({ ...old, snoozeUntil: Date.now() + 3600000 })); };
   const deadline = (item: WorkItem) => new Date(item.due).toLocaleString(undefined, { timeZone: state?.settings.zone, dateStyle: "medium", timeStyle: "short" });
   function taskList(list: WorkItem[]) {
@@ -272,7 +277,7 @@ export function AccountabilityCenter({ repository, scope, ready, sourceReady = t
   }
 
   async function finalize() {
-    if (await save((old) => finalizeShiftReview(old, today, Date.now(), reason, reasons))) {
+    if (await save((old) => finalizeShiftReview(old, today, Date.now(), reason, reasons, includeTask))) {
       setReason("");
       setExceptions({ day: "", reasons: {} });
     }
@@ -341,8 +346,8 @@ export function AccountabilityCenter({ repository, scope, ready, sourceReady = t
             {historicalReview && <section className="space-y-2 rounded-lg border p-3 text-[15px]">
               <h3 className="font-bold">End-of-shift review</h3>
               <p>{historicalReview.totals.completed} completed when finalized. {historicalReview.reason}</p>
-              {!!historicalReview.exceptions?.length && <ul className="list-inside list-disc">
-                {historicalReview.exceptions.map((item) => <li key={item.taskId}><strong>{item.taskName}</strong> · {item.reason}</li>)}
+              {historicalExceptions.length > 0 && <ul className="list-inside list-disc">
+                {historicalExceptions.map((item) => <li key={item.taskId}><strong>{item.taskName}</strong> · {item.reason}</li>)}
               </ul>}
             </section>}
             {taskList(reportItems)}
