@@ -1,7 +1,6 @@
 import { SECTIONS, rowsOf, type AppData } from "@/lib/sections";
 import {
   RATE_FIELD_DEFS,
-  RATE_PAY_METHOD_OPTIONS,
   normalizeRateInput,
   type DriverRateCard,
 } from "./rate-card-types";
@@ -31,11 +30,7 @@ export function normalizeWageRate(key: string, value: string): string | null {
 }
 
 export function missingWageFields(card: DriverRateCard): string[] {
-  const missing = WAGE_RATE_FIELDS.filter(
-    ({ key }) => !normalizeWageRate(key, card.rates?.[key] ?? ""),
-  ).map(({ label }) => label);
-  if (!card.payMethod || !RATE_PAY_METHOD_OPTIONS.some(({ value }) => value === card.payMethod)) {
-    missing.push("Pay Method");
-  }
-  return missing;
+  return WAGE_RATE_FIELDS.filter(({ key }) => key === "loadedCpm" || key === "emptyCpm")
+    .filter(({ key }) => !normalizeWageRate(key, card.rates?.[key] ?? ""))
+    .map(({ label }) => label);
 }

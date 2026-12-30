@@ -79,9 +79,10 @@ export function OnboardingWageCard({ card }: { card: WageCardResult | undefined 
     setError(false);
     try {
       const saved = await saveOnboardingWages(previous, values, actor);
+      const remaining = missingWageFields(saved);
       setMessage(
-        missingWageFields(saved).length
-          ? "Saved. Some wage details are still missing."
+        remaining.length
+          ? "Saved. Missing " + remaining.join(", ") + "."
           : "Saved. Wage details are complete.",
       );
     } catch (failure) {
@@ -102,7 +103,8 @@ export function OnboardingWageCard({ card }: { card: WageCardResult | undefined 
           {missing.length ? "Incomplete · Missing " + missing.join(", ") : "Wage details complete"}
         </p>
         <p className="text-xs text-muted-foreground">
-          Save any portion now. Enter 0 when a rate or stop count is zero.
+          Only Loaded CPM and Empty CPM are required for a complete rate card.
+          You can save a partial card and leave the other fields blank. Enter 0 for a zero rate.
           {getOnboardingWageMode() === "mock" && " Session-only preview."}
         </p>
         <fieldset disabled={view || saving} className="grid gap-3 sm:grid-cols-2">
