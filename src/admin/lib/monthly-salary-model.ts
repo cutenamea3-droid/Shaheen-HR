@@ -130,13 +130,13 @@ export function defaultNormalShiftHours(data: Data): number {
 
 function paidOffDays(emp: EmpMonth): number {
   return emp.days.filter(
-    (x) => x.rec.status === "company_off" || x.rec.status === "comp_off",
+    (x) => x.rec.status === "company_off" || x.rec.status === "comp_off" || x.rec.holidayAdditionalDay,
   ).length;
 }
 
 function workedDaysForSalary(emp: EmpMonth): number {
   return emp.days.filter(
-    (x) => x.rec.status === "present" || x.rec.status === "half" || !!x.rec.provisional,
+    (x) => !x.rec.holidayAdditionalDay && (x.rec.status === "present" || x.rec.status === "half" || !!x.rec.provisional),
   ).length;
 }
 
@@ -199,7 +199,8 @@ function buildNotes(emp: EmpMonth, unpaid: number): string {
       (x) =>
         (x.rec.status === "leave" && x.rec.leavePaid) ||
         x.rec.status === "company_off" ||
-        x.rec.status === "comp_off",
+        x.rec.status === "comp_off" ||
+        x.rec.holidayAdditionalDay,
     )
     .map((x) => shortDate(x.date));
   if (worked || paidLeave) {
@@ -208,7 +209,8 @@ function buildNotes(emp: EmpMonth, unpaid: number): string {
       line += ` + ${paidLeave} paid leave`;
       if (leaveDates.length) line += ` (${leaveDates.join(", ")})`;
     }
-    const payable = worked + paidLeave - emp.halfCount / 2;
+    const halfDays = emp.days.filter((x) => x.rec.status === "half" && !x.rec.holidayAdditionalDay).length;
+    const payable = worked + paidLeave - halfDays / 2;
     line += ` = ${payable}`;
     parts.push(line);
   }
@@ -219,6 +221,11 @@ function buildNotes(emp: EmpMonth, unpaid: number): string {
       )
       .map((x) => shortDate(x.date));
     parts.push(`${unpaid} unpaid/absent${dates.length ? ` (${dates.join(", ")})` : ""}`);
+  }
+  const companyHolidays = emp.days.filter((x) => x.rec.companyHolidayId &&
+    (x.rec.status === "company_off" || x.rec.holidayAdditionalDay));
+  if (companyHolidays.length) {
+    parts.push(`Company holidays: ${companyHolidays.map((x) => shortDate(x.date)).join(", ")}`);
   }
   const ot = emp.days.filter((x) => x.c.overtimeMin > 0);
   if (ot.length) {
@@ -314,7 +321,7 @@ export function buildMonthlySalaryModel(
     const deptLabel = asText(m?.designation).trim() || emp.deptName;
     const liveUnpaid = unpaidAbsentDays(emp);
     const liveBonus = bonus?.amountPkr ?? 0;
-    const liveHalf = emp.halfCount;
+    const liveHalf = emp.days.filter((x) => x.rec.status === "half" && !x.rec.holidayAdditionalDay).length;
     const liveClass = classifyAdditionalDays(emp);
     const resolved = resolveBasicSalary({
       employeeId: emp.employee.id,
