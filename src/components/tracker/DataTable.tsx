@@ -9,6 +9,7 @@ import {
   Check,
   X,
   Bell,
+  Clock,
   UserPlus,
   RotateCcw,
   FileDown,
@@ -151,8 +152,9 @@ export function DataTable({
         : "all",
   );
   const [alertsOnly, setAlertsOnlyState] = useState(() => defaultAlertsOnly());
-  /** Subtoggle under Only Issues — expired-date rows only (not Missing/Applied/notes). */
-  const [expiredOnly, setExpiredOnly] = useState(false);
+  const [issueWindow, setIssueWindow] = useState<"all" | "expired" | "expiring">("all");
+  const expiredOnly = issueWindow === "expired";
+  const expiringOnly = sectionId === "dmv" && issueWindow === "expiring";
   /** Only Issues: drop fixed rows immediately instead of waiting for Refresh (#27). */
   const [autoCollapseFixed, setAutoCollapseFixed] = useState(
     () => Boolean(loadDataTablePrefs(sectionId).autoCollapseFixed),
@@ -171,7 +173,7 @@ export function DataTable({
       sectionId === "queries" ? (p.clearinghouseQueryFilter ?? "all") : "all",
     );
     setAlertsOnlyState(defaultAlertsOnly());
-    setExpiredOnly(false);
+    setIssueWindow("all");
     setAutoCollapseFixed(Boolean(p.autoCollapseFixed));
     setBatchIds(new Set());
   }, [sectionId]);
@@ -203,13 +205,12 @@ export function DataTable({
     // In-section only — do not persist Issues (re-entry restores Show All).
     keepRef.current = new Set();
     setAlertsOnlyState(v);
-    if (!v) setExpiredOnly(false);
+    setIssueWindow("all");
   };
   const filtersAtDefaults =
     filter === defaultDataTableEmployment(sectionId) &&
     listScope === "company" &&
     !alertsOnly &&
-    !expiredOnly &&
     enrollmentFilter === "all" &&
     chQueryFilter === "all" &&
     !asText(q).trim();
@@ -219,7 +220,7 @@ export function DataTable({
     setEnrollmentFilterState("all");
     setChQueryFilterState("all");
     setAlertsOnlyState(false);
-    setExpiredOnly(false);
+    setIssueWindow("all");
     keepRef.current = new Set();
     setQ("");
     saveDataTablePrefs(sectionId, {
@@ -280,25 +281,31 @@ export function DataTable({
   }, [analyzed, data]);
   const searchIndex = useMemo(() => buildDriverSearchIndex(data), [data]);
   const matchSearch = driverSearch(asText(q));
-  const rows = analyzed
-    .filter((a) => {
-      // reactivated drivers no longer appear in Inactive Drivers
-      if (sectionId === "inactive" && a.active) return false;
-      // New Drivers never appear in company/OO employment lists (including Show all).
-      if (!matchesListScope(data, a.row.driverId, listScope)) return false;
-      if (listScope !== "new") {
-        if (filter === "active" && !a.active) return false;
-        if (filter === "inactive" && a.active) return false;
-      }
-      if (sectionId === "dmv" && !matchesEnrollmentFilter(a.row, enrollmentFilter)) {
-        return false;
-      }
-      if (
-        sectionId === "queries" &&
-        !matchesClearinghouseQueryFilter(a.row, chQueryFilter)
-      ) {
-        return false;
-      }
+  const scopedRows = analyzed.filter((a) => {
+    // reactivated drivers no longer appear in Inactive Drivers
+    if (sectionId === "inactive" && a.active) return false;
+    // New Drivers never appear in company/OO employment lists (including Show all).
+    if (!matchesListScope(data, a.row.driverId, listScope)) return false;
+    if (listScope !== "new") {
+      if (filter === "active" && !a.active) return false;
+      if (filter === "inactive" && a.active) return false;
+    }
+    if (sectionId === "dmv") return matchesEnrollmentFilter(a.row, enrollmentFilter);
+    if (sectionId === "queries") return matchesClearinghouseQueryFilter(a.row, chQueryFilter);
+    return true;
+  });
+  const matchesSearch = (a: (typeof analyzed)[number]) => {
+    const searchableCells = asText(q).trim()
+      ? cellsOf(a.row).filter((_, column) => def.types[column] !== "secret")
+      : [];
+    return matchSearch(searchIndex.get(a.row.driverId), searchableCells) > 0;
+  };
+  // DMV's status and expiry cell tones already apply the yellow date rules.
+  const expiringRows = sectionId === "dmv"
+    ? scopedRows.filter((a) => (a.cellTone[2] === "warn" || a.cellTone[3] === "warn") && matchesSearch(a))
+    : [];
+  const expiringCount = new Set(expiringRows.map((a) => a.row.driverId)).size;
+  const rows = (expiringOnly ? expiringRows : scopedRows.filter((a) => {
       if (alertsOnly) {
         const hasIssues = a.issues.length > 0;
         const hasExpired = a.issues.some(isExpiredIssue);
@@ -317,11 +324,8 @@ export function DataTable({
           return false;
         }
       }
-      const searchableCells = asText(q).trim()
-        ? cellsOf(a.row).filter((_, column) => def.types[column] !== "secret")
-        : [];
-      return matchSearch(searchIndex.get(a.row.driverId), searchableCells) > 0;
-    })
+      return matchesSearch(a);
+    }))
     .sort((a, b) =>
       // A–Z by the driver's main name, same in every section (display only; stored order unchanged)
       canon(a.row).localeCompare(canon(b.row), undefined, { sensitivity: "base" }),
@@ -596,11 +600,11 @@ export function DataTable({
                 type="button"
                 onClick={() => setAlertsOnly(true)}
                 onDoubleClick={() => setAlertsOnly(false)}
-                aria-pressed={alertsOnly && !expiredOnly}
+                aria-pressed={alertsOnly && issueWindow === "all"}
                 title="Show only drivers with expired, expiring, missing, applied or note items · double-click to clear"
                 className={cn(
                   "tracker-filter-btn inline-flex items-center gap-1",
-                  alertsOnly && !expiredOnly ? "bg-danger text-primary-foreground" : "text-danger",
+                  alertsOnly && issueWindow === "all" ? "bg-danger text-primary-foreground" : "text-danger",
                 )}
               >
                 <Bell className={work ? "size-3" : "size-4"} /> Only Issues ({alertCount})
@@ -610,7 +614,7 @@ export function DataTable({
                   type="button"
                   onClick={() => {
                     keepRef.current = new Set();
-                    setExpiredOnly((v) => !v);
+                    setIssueWindow(expiredOnly ? "all" : "expired");
                   }}
                   onDoubleClick={() => setAlertsOnly(false)}
                   aria-pressed={expiredOnly}
@@ -622,6 +626,23 @@ export function DataTable({
                   )}
                 >
                   Expired only ({expiredAlertCount})
+                </button>
+              )}
+              {sectionId === "dmv" && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAlertsOnly(!expiringOnly);
+                    if (!expiringOnly) setIssueWindow("expiring");
+                  }}
+                  aria-pressed={expiringOnly}
+                  title="Show drivers with a yellow DMV expiration warning"
+                  className={cn(
+                    "tracker-filter-btn inline-flex items-center gap-1",
+                    expiringOnly ? "bg-warn-soft text-warn ring-1 ring-warn" : "text-warn",
+                  )}
+                >
+                  <Clock className={work ? "size-3" : "size-4"} /> Expiring Soon ({expiringCount})
                 </button>
               )}
             </div>
@@ -910,7 +931,7 @@ export function DataTable({
                   ? "Owner Op"
                   : "New",
               filter === "all" ? "Show all" : filter === "active" ? "Active" : "Inactive",
-              alertsOnly ? (expiredOnly ? "Expired only" : "Only Issues") : null,
+              expiringOnly ? "Expiring Soon" : alertsOnly ? (expiredOnly ? "Expired only" : "Only Issues") : null,
               sectionId === "dmv" && enrollmentFilter !== "all"
                 ? `Enrollment: ${ENROLLMENT_FILTERS.find((f) => f.id === enrollmentFilter)?.label ?? enrollmentFilter}`
                 : null,
