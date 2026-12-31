@@ -53,6 +53,7 @@ test("searches linked CDL and phone numbers while retaining section-local search
 
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
   vi.restoreAllMocks();
 });
 
@@ -71,4 +72,43 @@ test("DMV table keeps the matching row visible when searched by a linked name or
   }
   fireEvent.change(search, { target: { value: "unrelated" } });
   expect(screen.getByText(/No rows match/)).toBeVisible();
+});
+
+test("DMV Expiring Soon counts and filters the yellow warnings in the current roster", () => {
+  vi.setSystemTime(new Date(2026, 11, 31, 12));
+  const data = buildSeed();
+  for (const section of Object.values(data.sections)) section.rows = [];
+  const dmv = (id: string, name: string, status: string, expires: string, state = "CA") => ({
+    id, driverId: id, status: "active" as const,
+    cells: [name, "", status, expires, "", "", "Active", "", state],
+  });
+  data.sections.dmv.rows = [
+    dmv("due-today", "Today Driver", "Valid", "2026-12-31"),
+    dmv("applied-soon", "Applied Driver", "Applied", "2027-01-19"),
+    dmv("out-of-state", "Outstate Driver", "Valid", "2027-01-19", "TX"),
+    dmv("outside-window", "Later Driver", "Valid", "2027-01-19"),
+    dmv("expired", "Expired Driver", "Applied", "2026-12-30"),
+    dmv("no-date", "Undated Driver", "Applied", "Other state"),
+    { ...dmv("owner", "Owner Example", "Applied", "2027-01-08"), driverClass: "owner_operator" },
+  ];
+  vi.spyOn(store, "useData").mockReturnValue(data);
+  render(<DataTable sectionId="dmv" />);
+
+  const soon = screen.getByRole("button", { name: "Expiring Soon (3)" });
+  fireEvent.click(soon);
+  expect(soon).toHaveAttribute("aria-pressed", "true");
+  for (const name of ["Today Driver", "Applied Driver", "Outstate Driver"]) {
+    expect(screen.getByText(name)).toBeVisible();
+  }
+  for (const name of ["Later Driver", "Expired Driver", "Undated Driver", "Owner Example"]) {
+    expect(screen.queryByText(name)).not.toBeInTheDocument();
+  }
+  const search = screen.getByRole("textbox", { name: "Search DMV Pull Notices" });
+  fireEvent.change(search, { target: { value: "Applied Driver" } });
+  expect(screen.getByRole("button", { name: "Expiring Soon (1)" })).toBeVisible();
+  fireEvent.change(search, { target: { value: "" } });
+  fireEvent.click(screen.getByRole("button", { name: /Expired only/ }));
+  expect(soon).toHaveAttribute("aria-pressed", "false");
+  expect(screen.getByText("Expired Driver")).toBeVisible();
+  expect(screen.queryByText("Applied Driver")).not.toBeInTheDocument();
 });
