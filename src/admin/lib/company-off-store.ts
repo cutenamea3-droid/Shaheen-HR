@@ -11,6 +11,7 @@ import { persist } from "zustand/middleware";
 import type { CompanyOffScenario } from "./company-off-eval";
 import { holidayDailyPayPkr, holidayEntitlementId } from "./company-off-eval";
 import type { PayrollPolicy } from "./payroll-policy";
+import type { DayRec } from "./types";
 
 export const HR_COMPANY_OFF_STORAGE_KEY = "hr-company-off-v1";
 
@@ -71,6 +72,8 @@ export type CompanyOffOutcomeRow = {
   label: string;
   approved: boolean;
   updatedAt: number;
+  attendanceChange?: { before: DayRec | null; after: DayRec };
+  grantedCreditId?: string | null;
 };
 
 export type CompCreditBalances = {
@@ -97,6 +100,8 @@ type CompanyOffState = {
   }) => { ok: true; event: CompanyOffEvent } | { ok: false; error: string };
   removeEvent: (id: string) => void;
   saveOutcome: (row: Omit<CompanyOffOutcomeRow, "id" | "updatedAt"> & { id?: string }) => void;
+  undoApproval: (eventId: string, employeeId: string) =>
+    { ok: true; outcome: CompanyOffOutcomeRow } | { ok: false; error: string };
   grantCompCredit: (input: {
     employeeId: string;
     sourceEventId: string;
@@ -253,6 +258,8 @@ export const useCompanyOffStore = create<CompanyOffState>()(
           label: row.label,
           approved: !!row.approved,
           updatedAt: Date.now(),
+          ...(row.attendanceChange ? { attendanceChange: row.attendanceChange } : {}),
+          ...(row.grantedCreditId !== undefined ? { grantedCreditId: row.grantedCreditId } : {}),
         };
         const ix = list.findIndex((o) => o.id === id);
         if (ix >= 0) {
@@ -260,6 +267,23 @@ export const useCompanyOffStore = create<CompanyOffState>()(
         } else {
           set({ outcomes: [...list, next] });
         }
+      },
+
+      undoApproval: (eventId, employeeId) => {
+        const { outcomes, credits, extraPays } = get();
+        const outcome = outcomes.find((row) => row.eventId === eventId && row.employeeId === employeeId && row.approved);
+        if (!outcome) return { ok: false, error: "This row has no approval to undo." };
+        const linkedCredits = credits.filter((credit) => credit.sourceEventId === eventId && credit.employeeId === employeeId);
+        if (linkedCredits.some((credit) => credit.status !== "available") ||
+          extraPays.some((pay) => pay.sourceEventId === eventId && pay.employeeId === employeeId && pay.status !== "rejected")) {
+          return { ok: false, error: "This approval is linked to Comp Off already used or to a holiday pay entry. Review that entry before undoing." };
+        }
+        const creditId = outcome.grantedCreditId === undefined ? linkedCredits[0]?.id : outcome.grantedCreditId;
+        set({
+          outcomes: outcomes.map((row) => row === outcome ? { ...row, approved: false, updatedAt: Date.now() } : row),
+          credits: credits.filter((credit) => credit.id !== creditId),
+        });
+        return { ok: true, outcome };
       },
 
       grantCompCredit: (input) => {
