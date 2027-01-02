@@ -1,5 +1,5 @@
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
-import { afterEach, expect, test } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import { CompanyPaidOff } from "@/admin/components/hr/CompanyPaidOff";
 import { useCompanyOffStore } from "@/admin/lib/company-off-store";
 import { useEmployeeFinanceLive } from "@/admin/lib/employee-finance-live";
@@ -20,6 +20,7 @@ afterEach(() => {
   useCompanyOffStore.setState(snapshots.company, true);
   useEmployeeFinanceLive.setState(snapshots.finance, true);
   usePayrollPolicyStore.setState(snapshots.policy, true);
+  vi.restoreAllMocks();
 });
 
 function fixture() {
@@ -54,6 +55,45 @@ test("holiday approval changes the row and using a credit reports success beside
   expect(section.getByText(/The credit is now used/)).toBeVisible();
   expect(useApp.getState().records["2026-12-30"]?.[employee.id]?.status).toBe("comp_off");
   expect(section.queryByTestId(`company-off-convert-${id}`)).toBeNull();
+  vi.spyOn(window, "confirm").mockReturnValue(true);
+  fireEvent.click(screen.getByRole("button", { name: "Undo approval" }));
+  expect(screen.getByRole("alert")).toHaveTextContent("Comp Off already used");
+  expect(useCompanyOffStore.getState().outcomes[0]?.approved).toBe(true);
+  expect(useApp.getState().records["2026-12-30"]?.[employee.id]?.status).toBe("comp_off");
+});
+
+test("undo restores the attendance and removes the unused credit for that employee", () => {
+  const { employee, date } = fixture();
+  useApp.getState().setRec(date, employee.id, { note: "Original shift note" });
+  const previous = useApp.getState().records[date]?.[employee.id];
+  vi.spyOn(window, "confirm").mockReturnValue(true);
+  render(<CompanyPaidOff />);
+  fireEvent.click(screen.getByRole("button", { name: /Earlier holiday/ }));
+  fireEvent.click(screen.getByTestId(`company-off-approve-${employee.id}`));
+  expect(useApp.getState().records[date]?.[employee.id]?.holidayWorked).toBe(true);
+
+  fireEvent.click(screen.getByRole("button", { name: "Undo approval" }));
+  expect(useApp.getState().records[date]?.[employee.id]).toEqual(previous);
+  expect(useCompanyOffStore.getState().credits).toEqual([]);
+  expect(screen.getByText("Approval undone. Previous attendance restored.")).toBeVisible();
+  fireEvent.click(screen.getByTestId(`company-off-approve-${employee.id}`));
+  expect(useCompanyOffStore.getState().credits).toHaveLength(1);
+});
+
+test("undo of an older approval leaves the original attendance for review", () => {
+  const { employee, event, date } = fixture();
+  const previous = useApp.getState().records[date]?.[employee.id];
+  useCompanyOffStore.getState().saveOutcome({
+    eventId: event.id, employeeId: employee.id, holidayDate: date, scenario: "D",
+    label: "Worked", approved: true,
+  });
+  vi.spyOn(window, "confirm").mockReturnValue(true);
+  render(<CompanyPaidOff />);
+  fireEvent.click(screen.getByRole("button", { name: /Earlier holiday/ }));
+  fireEvent.click(screen.getByRole("button", { name: "Undo approval" }));
+  expect(useCompanyOffStore.getState().outcomes[0]?.approved).toBe(false);
+  expect(useApp.getState().records[date]?.[employee.id]).toEqual(previous);
+  expect(screen.getByText(/Review this employee's attendance/)).toBeVisible();
 });
 
 test("conversion uses the credit's own holiday month and shows the amount before applying", () => {

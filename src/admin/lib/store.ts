@@ -40,7 +40,7 @@ type State = {
   updateEmployee: (id: string, p: Partial<Employee> & { deptEffectiveFrom?: string }) => void;
   removeEmployee: (id: string) => void;
   moveEmployee: (id: string, toIndex: number) => void;
-  setRec: (date: string, empId: string, p: Partial<DayRec>) => void;
+  setRec: (date: string, empId: string, p: Partial<DayRec>, replace?: boolean) => void;
   resetRec: (date: string, empId: string) => void;
   resetDay: (date: string) => void;
   setPerf: (date: string, empId: string, p: Partial<Perf>) => void;
@@ -466,11 +466,11 @@ export const useApp = create<State>()(
           list.splice(Math.max(0, Math.min(list.length, to)), 0, it);
           return { employees: list };
         }),
-      setRec: (date, empId, p) =>
+      setRec: (date, empId, p, replace) =>
         set((s) => {
           const records = objOf(s.records, {} as State["records"]);
           const day = records[date] ?? {};
-          const merged = normalizeDayRec({ ...(day[empId] ?? emptyRec()), ...p });
+          const merged = normalizeDayRec(replace ? p : { ...(day[empId] ?? emptyRec()), ...p });
           return { records: { ...records, [date]: { ...day, [empId]: merged } } };
         }),
       resetRec: (date, empId) =>

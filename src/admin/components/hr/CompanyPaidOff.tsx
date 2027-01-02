@@ -1,5 +1,5 @@
 import { useMemo, useState, useSyncExternalStore } from "react";
-import { useApp } from "@/admin/lib/store";
+import { normalizeDayRec, useApp } from "@/admin/lib/store";
 import { companyHolidayAttendance, companyOffApplies, isGeneratedCompanyHoliday } from "@/admin/lib/company-holiday-attendance";
 import { useAdminNav } from "@/admin/lib/admin-nav";
 import { useMonthClosing } from "@/admin/lib/month-closing";
@@ -54,6 +54,7 @@ export function CompanyPaidOff() {
   const upsertEvent = useCompanyOffStore((s) => s.upsertEvent);
   const removeEvent = useCompanyOffStore((s) => s.removeEvent);
   const saveOutcome = useCompanyOffStore((s) => s.saveOutcome);
+  const undoApproval = useCompanyOffStore((s) => s.undoApproval);
   const grantCompCredit = useCompanyOffStore((s) => s.grantCompCredit);
   const consumeCompCredit = useCompanyOffStore((s) => s.useCompCredit);
   const convertCompCredit = useCompanyOffStore((s) => s.convertCompCredit);
@@ -195,12 +196,14 @@ export function CompanyPaidOff() {
     const evaluation = evals.find((row) => row.employeeId === employeeId);
     if (!evaluation) return false;
     const current = useApp.getState().records[selected.date]?.[employeeId];
+    let grantedCreditId: string | null = null;
     if (evaluation.workedHoliday) {
       const credit = grantCompCredit({ employeeId, sourceEventId: selected.id, sourceDate: selected.date });
       if (!credit.ok) {
         report(approvalKey(employeeId), credit.error, true);
         return false;
       }
+      if (credit.created) grantedCreditId = credit.credit.id;
       setRec(selected.date, employeeId, applyHolidayWorkedStatus(current));
     } else {
       setRec(selected.date, employeeId, applyCompanyPaidOffStatus(current));
@@ -208,6 +211,8 @@ export function CompanyPaidOff() {
     saveOutcome({
       eventId: selected.id, employeeId, holidayDate: selected.date,
       scenario: evaluation.scenario, label: evaluation.label, approved: true,
+      attendanceChange: { before: current ?? null, after: useApp.getState().records[selected.date]![employeeId]! },
+      grantedCreditId,
     });
     addLog("HR", `Company Off approved: ${employeeName(employeeId)} ${selected.date}`);
     report(approvalKey(employeeId), evaluation.workedHoliday
@@ -215,6 +220,29 @@ export function CompanyPaidOff() {
       : "Paid holiday marked in Attendance.");
     return true;
   };
+
+  function resetApproval(employeeId: string) {
+    if (!selected || closed(selected.date.slice(0, 7))) return;
+    const name = employeeName(employeeId);
+    if (!confirm(`Undo holiday approval for ${name} on ${selected.date}?`)) return;
+    const result = undoApproval(selected.id, employeeId);
+    if (!result.ok) {
+      report(approvalKey(employeeId), result.error, true);
+      return;
+    }
+    const change = result.outcome.attendanceChange;
+    const current = useApp.getState().records[selected.date]?.[employeeId];
+    const canRestore = change && current &&
+      JSON.stringify(normalizeDayRec(current)) === JSON.stringify(normalizeDayRec(change.after));
+    if (canRestore) {
+      if (change.before) setRec(selected.date, employeeId, change.before, true);
+      else resetRec(selected.date, employeeId);
+    }
+    addLog("HR", `Company Off approval undone: ${name} ${selected.date}`);
+    report(approvalKey(employeeId), canRestore
+      ? "Approval undone. Previous attendance restored."
+      : "Approval undone. Review this employee's attendance if it also needs correcting.");
+  }
 
   const bulkApproveSafe = () => {
     const count = eligibleForBulk.filter((row) => approveEval(row.employeeId)).length;
@@ -407,7 +435,7 @@ export function CompanyPaidOff() {
           <p className="text-sm text-muted-foreground">
             Staff who took the holiday get a paid holiday in Attendance. Staff who worked can receive one holiday credit. Check the punches before approving a row marked Review needed.
           </p>
-          {eventClosed && <p role="status" className="text-sm text-muted-foreground">Reopen this payroll month to approve attendance.</p>}
+          {eventClosed && <p role="status" className="text-sm text-muted-foreground">Reopen this payroll month to change approvals.</p>}
           <ActionFeedback result={feedback[`bulk:${selected.id}`]} />
           <div className="overflow-x-auto">
             <table className="admin-table w-full min-w-[720px] text-left text-sm">
@@ -436,7 +464,11 @@ export function CompanyPaidOff() {
                         ? "Following-day attendance is incomplete. Confirm the holiday punches first."
                         : ev.workedHoliday ? "Eligible for one holiday credit." : "Regular paid holiday in Attendance."}</td>
                       <td>
-                        {approved ? <span className="font-bold text-primary">{credit ? `Credit ${credit.status}` : "Paid holiday marked"}</span>
+                        {approved ? <div className="flex flex-wrap items-center gap-2">
+                            <span className="font-bold text-primary">{credit ? `Credit ${credit.status}` : "Paid holiday marked"}</span>
+                            <button type="button" className="btn-secondary" disabled={eventClosed}
+                              onClick={() => resetApproval(ev.employeeId)}>Undo approval</button>
+                          </div>
                           : <button type="button" className="btn-primary" disabled={eventClosed}
                             onClick={() => approveEval(ev.employeeId)} data-testid={`company-off-approve-${ev.employeeId}`}>
                             {ev.workedHoliday ? "Approve holiday credit" : "Mark paid holiday"}
