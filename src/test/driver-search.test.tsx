@@ -1,5 +1,5 @@
 import { afterEach, expect, test, vi } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { DataTable } from "@/components/tracker/DataTable";
 import * as store from "@/lib/store";
 import { buildDriverSearchIndex, driverSearch } from "@/lib/driver-search";
@@ -111,4 +111,36 @@ test("DMV Expiring Soon counts and filters the yellow warnings in the current ro
   expect(soon).toHaveAttribute("aria-pressed", "false");
   expect(screen.getByText("Expired Driver")).toBeVisible();
   expect(screen.queryByText("Applied Driver")).not.toBeInTheDocument();
+});
+
+test("DMV shows a read-only Medical Exp. beside Exact Expiration without counting it as a DMV issue", () => {
+  const data = buildSeed();
+  for (const section of Object.values(data.sections)) section.rows = [];
+  data.sections.dmv.rows = [
+    { id: "dmv-one", driverId: "driver-one", cells: ["DMV Driver", "", "Valid", "2099-01-01", "NONE", "", "Active"] },
+    { id: "dmv-two", driverId: "driver-two", cells: ["Driver Without Medical", "", "Valid", "2099-01-02", "NONE", "", "Active"] },
+  ];
+  data.sections.medical.rows = [
+    { id: "med-one", driverId: "driver-one", cells: ["Medical Alias", "Expired", "2020-01-03"] },
+    { id: "med-other", driverId: "unrelated", cells: ["Driver Without Medical", "Valid", "2099-06-01"] },
+  ];
+  const saved = JSON.stringify(data);
+  vi.spyOn(store, "useData").mockReturnValue(data);
+  const { rerender } = render(<DataTable sectionId="dmv" />);
+
+  const exact = screen.getByRole("columnheader", { name: "Exact Expiration" });
+  const medical = screen.getByRole("columnheader", { name: "Medical Exp." });
+  expect(exact.nextElementSibling).toBe(medical);
+  const row = screen.getByRole("row", { name: /DMV Driver/ });
+  expect(within(row).getByText("Jan 3, 2020")).toHaveAttribute("datetime", "2020-01-03");
+  expect(within(row).queryByRole("button", { name: /Jan 3, 2020/ })).not.toBeInTheDocument();
+  const withoutMedical = screen.getByRole("row", { name: /Driver Without Medical/ });
+  const medicalColumnIndex = (medical as HTMLTableCellElement).cellIndex;
+  expect(within(withoutMedical).getAllByRole("cell")[medicalColumnIndex]).toHaveTextContent("—");
+  fireEvent.click(screen.getByRole("button", { name: "Only Issues (0)" }));
+  expect(screen.queryByText("DMV Driver")).not.toBeInTheDocument();
+  expect(JSON.stringify(data)).toBe(saved);
+
+  rerender(<DataTable sectionId="medical" />);
+  expect(screen.queryByRole("columnheader", { name: "Medical Exp." })).not.toBeInTheDocument();
 });

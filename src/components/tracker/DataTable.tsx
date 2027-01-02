@@ -21,7 +21,9 @@ import { cn } from "@/lib/utils";
 import {
   analyzeRow,
   complianceScore,
+  fmtDate,
   isExpiredIssue,
+  parseISO,
   rowIsActive,
   rowIssueBorderKind,
   rowIssueDotClass,
@@ -29,7 +31,8 @@ import {
   statusExpiryCol,
 } from "@/lib/alerts";
 import { buildDriverSearchIndex, driverSearch } from "@/lib/driver-search";
-import { suggestPlanForCell } from "@/lib/plan-dates";
+import { primaryRowForDriver } from "@/lib/driver-selectors";
+import { suggestPlanForCell, toISODateLocal } from "@/lib/plan-dates";
 import { isNewDriver, listScopeOf, matchesListScope, type ListScope } from "@/lib/driver-meta";
 import {
   enrollmentPhase,
@@ -103,6 +106,8 @@ const CH_FILTER_SHORT: Partial<Record<ClearinghouseQueryFilter, string>> = {
 type Filter = "all" | "active" | "inactive";
 /** The six main sections that must list the same drivers line by line. */
 const CORE = ["dmv", "medical", "queries", "ssccdl", "docs", "info"];
+const MEDICAL_EXPIRY_COLUMN = "medical-expiry";
+const MEDICAL_EXPIRY_WIDTH = 110;
 
 /** Compact DMV filter chips aligned to the DEL / Enrolled pills. */
 const ENROLLMENT_FILTERS: { id: EnrollmentFilterId; label: string }[] = [
@@ -450,6 +455,12 @@ export function DataTable({
   const order = def.types
     .map((_, i) => i)
     .sort((a, b) => Number(def.types[a] === "active") - Number(def.types[b] === "active"));
+  // Presentation only. The saved DMV column indices and row data stay independent.
+  const displayColumns = order.flatMap((i): (number | typeof MEDICAL_EXPIRY_COLUMN)[] => {
+    const columns = visible[i] ? [i] : [];
+    if (sectionId === "dmv" && i === 3) return [...columns, MEDICAL_EXPIRY_COLUMN];
+    return columns;
+  });
 
   function startColResize(e: React.MouseEvent, i: number) {
     e.preventDefault();
@@ -979,12 +990,17 @@ export function DataTable({
       >
         <table
           className="tracker-table table-fixed border-separate border-spacing-0"
-          style={{ width: 70 + widths.reduce((a, w, i) => a + (visible[i] ? w : 0), 0) + 60 }}
+          style={{
+            width: 70 + widths.reduce((a, w, i) => a + (visible[i] ? w : 0), 0) + 60
+              + (sectionId === "dmv" ? MEDICAL_EXPIRY_WIDTH : 0),
+          }}
           aria-label={`${asText(def.title)} driver rows`}
         >
           <colgroup>
             <col style={{ width: sectionId === "queries" && !view ? 92 : 70 }} />
-            {order.map((i) => visible[i] && <col key={i} style={{ width: widths[i] }} />)}
+            {displayColumns.map((i) => (
+              <col key={i} style={{ width: i === MEDICAL_EXPIRY_COLUMN ? MEDICAL_EXPIRY_WIDTH : widths[i] }} />
+            ))}
             <col style={{ width: 60 }} />
           </colgroup>
           <thead className="sticky top-0 z-20">
@@ -1017,11 +1033,17 @@ export function DataTable({
                   "#"
                 )}
               </th>
-              {order
-                .map((i) => [safeHeaders[i], i] as const)
-                .map(
-                  ([h, i]) =>
-                    visible[i] && (
+              {displayColumns.map((i) => {
+                if (i === MEDICAL_EXPIRY_COLUMN) {
+                  return (
+                    <th key={i} scope="col" title="Read-only date from Medical Certificate"
+                      className="border-l border-ink-foreground/10 px-2.5 py-2 text-left text-sm font-extrabold">
+                      Medical Exp.
+                    </th>
+                  );
+                }
+                const h = safeHeaders[i];
+                return (
                       <th
                         key={i}
                         scope="col"
@@ -1102,8 +1124,8 @@ export function DataTable({
                           />
                         )}
                       </th>
-                    ),
-                )}
+                );
+              })}
               <th className="px-2 py-2" />
             </tr>
           </thead>
@@ -1116,7 +1138,7 @@ export function DataTable({
                       {ri + 1}
                     </td>
                     <td
-                      colSpan={order.filter((i) => visible[i]).length + 1}
+                      colSpan={displayColumns.length + 1}
                       className="border-b border-foreground/35 bg-warn-soft px-3 py-2"
                     >
                       <div className="sticky left-[78px] flex flex-wrap items-center gap-3">
@@ -1244,10 +1266,21 @@ export function DataTable({
                       />
                     )}
                   </td>
-                  {order
-                    .map((ci) => [def.types[ci], ci] as const)
-                    .map(([t, ci]) => {
-                      if (!visible[ci]) return null;
+                  {displayColumns.map((ci) => {
+                      if (ci === MEDICAL_EXPIRY_COLUMN) {
+                        const medical = primaryRowForDriver(data, "medical", row.driverId);
+                        const raw = (cellsOf(medical)[2] ?? "").trim();
+                        const date = parseISO(raw);
+                        return (
+                          <td key={ci} className={cn(
+                            "whitespace-nowrap border-b border-r border-foreground/35 px-2 py-2 align-top text-sm tabular-nums",
+                            surface,
+                          )}>
+                            {date && toISODateLocal(date) === raw ? <time dateTime={raw}>{fmtDate(date)}</time> : "—"}
+                          </td>
+                        );
+                      }
+                      const t = def.types[ci];
                       const cells = cellsOf(row);
                       const v = cells[ci] ?? "";
                       const save = (nv: string) => setCell(sectionId, row.id, ci, nv);
@@ -1411,7 +1444,7 @@ export function DataTable({
             {!items.length && (
               <tr>
                 <td
-                  colSpan={def.types.length + 2}
+                  colSpan={displayColumns.length + 2}
                   className="p-10 text-center text-lg text-muted-foreground"
                 >
                   No rows match the search and current filters.
